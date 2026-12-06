@@ -2,6 +2,30 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useApp } from '../../context/AppContext';
 import { auth } from '../../firebase/config';
 import { AuthorizedMediaImage } from '../common/AuthorizedMediaImage';
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  BadgeCheck,
+  Camera,
+  Check,
+  CheckCircle2,
+  Circle,
+  Clock,
+  Hand,
+  Hash,
+  Info,
+  Lock,
+  PenLine,
+  PenTool,
+  RotateCcw,
+  ShieldCheck,
+  Smartphone,
+  Trash2,
+  UserCog,
+  VideoOff,
+  X,
+} from 'lucide-react';
 
 export const PODValidationModal: React.FC = () => {
   const {
@@ -198,7 +222,7 @@ export const PODValidationModal: React.FC = () => {
       if (dataUrl) {
         setPhotoDataUrl(dataUrl);
         setCameraError(null);
-        showToast('Photo directe enregistrée ✓', 'success');
+        showToast('Photo directe enregistrée', 'success');
       }
     };
     reader.readAsDataURL(file);
@@ -467,7 +491,7 @@ export const PODValidationModal: React.FC = () => {
           <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
             <div className="flex items-center gap-2.5">
               <span className="w-9 h-9 rounded-2xl bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 flex items-center justify-center shrink-0">
-                <span className="material-symbols-outlined text-xl">verified</span>
+                <BadgeCheck className="w-5 h-5" />
               </span>
               <div>
                 <div className="flex items-center gap-2">
@@ -489,13 +513,13 @@ export const PODValidationModal: React.FC = () => {
               className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl transition-colors cursor-pointer"
               title="Fermer"
             >
-              <span className="material-symbols-outlined text-xl">close</span>
+              <X className="w-5 h-5" />
             </button>
           </div>
 
           {/* Informative Security Banner */}
           <div className="p-3.5 bg-blue-50 dark:bg-blue-950/40 rounded-2xl border border-blue-200/80 dark:border-blue-900/60 text-xs text-blue-900 dark:text-blue-200 flex items-start gap-2.5">
-            <span className="material-symbols-outlined text-lg text-blue-600 shrink-0 mt-0.5">lock</span>
+            <Lock className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
             <div>
               <strong className="block font-bold">Contrôle de conformité Vendeur (Lecture seule) :</strong>
               <p className="text-[11px] text-blue-800 dark:text-blue-300 mt-0.5 leading-relaxed">
@@ -514,12 +538,13 @@ export const PODValidationModal: React.FC = () => {
                   <span className="w-6 h-6 rounded-full bg-blue-100 dark:bg-blue-900/80 text-blue-700 dark:text-blue-300 flex items-center justify-center text-[11px]">1</span>
                   <span>Code OTP enregistré par le client</span>
                 </div>
-                <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${
+                <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold inline-flex items-center gap-1 ${
                   isOtpRecorded
                     ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
                     : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800'
                 }`}>
-                  {isOtpRecorded ? '✅ OTP Validé' : '⏳ En attente client'}
+                  {isOtpRecorded ? <CheckCircle2 className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
+                  <span>{isOtpRecorded ? 'OTP Validé' : 'En attente client'}</span>
                 </span>
               </div>
 
@@ -532,12 +557,12 @@ export const PODValidationModal: React.FC = () => {
 
               {isOtpRecorded ? (
                 <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium flex items-center gap-1.5 pt-0.5">
-                  <span className="material-symbols-outlined text-sm">check_circle</span>
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                   <span>Code OTP saisi par le client à la remise et certifié par le système.</span>
                 </p>
               ) : (
                 <p className="text-[11px] text-amber-700 dark:text-amber-400 font-medium flex items-center gap-1.5 pt-0.5">
-                  <span className="material-symbols-outlined text-sm">schedule</span>
+                  <Clock className="w-3.5 h-3.5 shrink-0" />
                   <span>Le client devra taper ce code à 4 chiffres sur le téléphone du livreur.</span>
                 </p>
               )}
@@ -550,12 +575,13 @@ export const PODValidationModal: React.FC = () => {
                   <span className="w-6 h-6 rounded-full bg-blue-100 dark:bg-blue-900/80 text-blue-700 dark:text-blue-300 flex items-center justify-center text-[11px]">2</span>
                   <span>Photo du colis prise par le livreur</span>
                 </div>
-                <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${
+                <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold inline-flex items-center gap-1 ${
                   photoUrl || isDelivered
                     ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
                     : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800'
                 }`}>
-                  {photoUrl || isDelivered ? '✅ Photo Enregistrée' : '⏳ En attente photo'}
+                  {photoUrl || isDelivered ? <CheckCircle2 className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
+                  <span>{photoUrl || isDelivered ? 'Photo Enregistrée' : 'En attente photo'}</span>
                 </span>
               </div>
 
@@ -570,7 +596,7 @@ export const PODValidationModal: React.FC = () => {
               ) : isDelivered ? (
                 <div className="p-3 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 space-y-1">
                   <div className="font-bold flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
-                    <span className="material-symbols-outlined text-base">photo_camera</span>
+                    <Camera className="w-4 h-4" />
                     <span>Photo du colis enregistrée par le livreur</span>
                   </div>
                   <p className="text-[11px] text-slate-500">
@@ -579,7 +605,7 @@ export const PODValidationModal: React.FC = () => {
                 </div>
               ) : (
                 <div className="p-3.5 bg-white dark:bg-slate-900 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-center text-xs text-slate-500">
-                  <span className="material-symbols-outlined text-2xl text-slate-400 block mb-1">photo_camera</span>
+                  <Camera className="w-6 h-6 text-slate-400 mx-auto mb-1" />
                   <span>La photo du colis sera prise en direct par le livreur lors de la livraison.</span>
                 </div>
               )}
@@ -592,12 +618,13 @@ export const PODValidationModal: React.FC = () => {
                   <span className="w-6 h-6 rounded-full bg-blue-100 dark:bg-blue-900/80 text-blue-700 dark:text-blue-300 flex items-center justify-center text-[11px]">3</span>
                   <span>Signature tactile du client</span>
                 </div>
-                <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${
+                <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold inline-flex items-center gap-1 ${
                   signatureUrl || isDelivered
                     ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
                     : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800'
                 }`}>
-                  {signatureUrl || isDelivered ? '✅ Signature Enregistrée' : '⏳ En attente signature'}
+                  {signatureUrl || isDelivered ? <CheckCircle2 className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
+                  <span>{signatureUrl || isDelivered ? 'Signature Enregistrée' : 'En attente signature'}</span>
                 </span>
               </div>
 
@@ -606,22 +633,29 @@ export const PODValidationModal: React.FC = () => {
                   <AuthorizedMediaImage src={signatureUrl} alt="Signature client" className="w-full h-20 object-contain bg-slate-50 dark:bg-slate-800 rounded-lg p-2 border border-slate-100 dark:border-slate-800" />
                   <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400 pt-1 border-t border-slate-100 dark:border-slate-800">
                     <span>Signataire : <strong className="text-slate-900 dark:text-white">{signedByName}</strong></span>
-                    <span className="font-mono text-[10px] text-emerald-700 dark:text-emerald-400 font-bold">✅ Certifiée tactile</span>
+                    <span className="font-mono text-[10px] text-emerald-700 dark:text-emerald-400 font-bold inline-flex items-center gap-1">
+                      <CheckCircle2 className="w-3 h-3" />
+                      <span>Certifiée tactile</span>
+                    </span>
                   </div>
                 </div>
               ) : isDelivered ? (
                 <div className="p-3 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 space-y-1.5">
-                  <div className="font-serif italic font-bold text-indigo-900 dark:text-indigo-300 text-xs bg-indigo-50/70 dark:bg-indigo-950/40 p-2.5 rounded-lg border border-indigo-100 dark:border-indigo-900 text-center">
-                    ✍️ Signature tactile enregistrée pour {signedByName}
+                  <div className="font-serif italic font-bold text-indigo-900 dark:text-indigo-300 text-xs bg-indigo-50/70 dark:bg-indigo-950/40 p-2.5 rounded-lg border border-indigo-100 dark:border-indigo-900 text-center flex items-center justify-center gap-1.5">
+                    <PenTool className="w-3.5 h-3.5" />
+                    <span>Signature tactile enregistrée pour {signedByName}</span>
                   </div>
                   <div className="flex items-center justify-between text-[11px] text-slate-500">
                     <span>Destinataire : <strong className="text-slate-800 dark:text-slate-200">{signedByName}</strong></span>
-                    <span className="text-emerald-700 dark:text-emerald-400 font-bold">✅ Valide</span>
+                    <span className="text-emerald-700 dark:text-emerald-400 font-bold inline-flex items-center gap-1">
+                      <CheckCircle2 className="w-3 h-3" />
+                      <span>Valide</span>
+                    </span>
                   </div>
                 </div>
               ) : (
                 <div className="p-3.5 bg-white dark:bg-slate-900 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-center text-xs text-slate-500">
-                  <span className="material-symbols-outlined text-2xl text-slate-400 block mb-1">draw</span>
+                  <PenTool className="w-6 h-6 text-slate-400 mx-auto mb-1" />
                   <span>Le client apposera sa signature tactile sur le smartphone du livreur.</span>
                 </div>
               )}
@@ -632,7 +666,7 @@ export const PODValidationModal: React.FC = () => {
           {/* Global Status Banner */}
           <div className="p-3 bg-slate-100 dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 flex items-center justify-between text-xs">
             <div className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-              <span className="material-symbols-outlined text-base text-blue-600">verified_user</span>
+              <ShieldCheck className="w-4 h-4 text-blue-600" />
               <span>Statut du certificat :</span>
             </div>
             <span className={`font-extrabold px-2.5 py-1 rounded-lg text-[10px] ${
@@ -651,7 +685,7 @@ export const PODValidationModal: React.FC = () => {
               onClick={() => setIsPODModalOpen(false)}
               className="w-full py-3 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 text-white font-bold text-xs transition-all active:scale-95 cursor-pointer flex items-center justify-center gap-2 shadow-md"
             >
-              <span className="material-symbols-outlined text-base">check</span>
+              <Check className="w-4 h-4" />
               <span>Fermer la vérification</span>
             </button>
           </div>
@@ -693,7 +727,7 @@ export const PODValidationModal: React.FC = () => {
           <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
             <div className="flex items-center gap-2.5">
               <span className="w-9 h-9 rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
-                <span className="material-symbols-outlined text-xl">admin_panel_settings</span>
+                <UserCog className="w-5 h-5" />
               </span>
               <div>
                 <h3 className="font-extrabold text-slate-900 dark:text-white text-base leading-snug">
@@ -710,7 +744,7 @@ export const PODValidationModal: React.FC = () => {
               className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl transition-colors cursor-pointer"
               title="Fermer"
             >
-              <span className="material-symbols-outlined text-xl">close</span>
+              <X className="w-5 h-5" />
             </button>
           </div>
 
@@ -748,8 +782,8 @@ export const PODValidationModal: React.FC = () => {
               onClick={handleAdminDirectOverride}
               className="flex-1 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-xs cursor-pointer flex items-center justify-center gap-1.5 shadow-md"
             >
-              <span className="material-symbols-outlined text-base">verified</span>
-              <span>{isSubmitting ? 'Certification...' : 'Clôturer (Override Admin)'}</span>
+              <BadgeCheck className="w-4 h-4" />
+              <span>{isSubmitting ? 'Certification...' : 'Clôturer (Validation Admin)'}</span>
             </button>
           </div>
         </div>
@@ -770,7 +804,7 @@ export const PODValidationModal: React.FC = () => {
         <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-2.5">
             <span className="w-9 h-9 rounded-2xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-xl" data-icon="verified_user">verified_user</span>
+              <ShieldCheck className="w-5 h-5" />
             </span>
             <div>
               <h3 className="font-extrabold text-slate-900 dark:text-white text-base leading-snug">
@@ -789,7 +823,7 @@ export const PODValidationModal: React.FC = () => {
             className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl transition-colors cursor-pointer"
             title="Fermer la fenêtre"
           >
-            <span className="material-symbols-outlined text-xl" data-icon="close">close</span>
+            <X className="w-5 h-5" />
           </button>
         </div>
 
@@ -816,13 +850,11 @@ export const PODValidationModal: React.FC = () => {
               }`}
             >
               <div className="flex items-center gap-1">
-                <span className="material-symbols-outlined text-sm">
-                  {isOtpVerified ? 'check_circle' : 'pin'}
-                </span>
+                {isOtpVerified ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Hash className="w-3.5 h-3.5" />}
                 <span>1. Code OTP</span>
               </div>
               <span className="text-[10px] font-medium opacity-90">
-                {isOtpVerified ? 'Vérifié ✓' : 'Obligatoire'}
+                {isOtpVerified ? 'Vérifié' : 'Obligatoire'}
               </span>
             </button>
 
@@ -839,13 +871,11 @@ export const PODValidationModal: React.FC = () => {
               }`}
             >
               <div className="flex items-center gap-1">
-                <span className="material-symbols-outlined text-sm">
-                  {photoDataUrl ? 'check_circle' : 'photo_camera'}
-                </span>
+                {photoDataUrl ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Camera className="w-3.5 h-3.5" />}
                 <span>2. Photo Directe</span>
               </div>
               <span className="text-[10px] font-medium opacity-90">
-                {photoDataUrl ? 'Capturée ✓' : 'Sans visage'}
+                {photoDataUrl ? 'Capturée' : 'Sans visage'}
               </span>
             </button>
 
@@ -862,13 +892,11 @@ export const PODValidationModal: React.FC = () => {
               }`}
             >
               <div className="flex items-center gap-1">
-                <span className="material-symbols-outlined text-sm">
-                  {hasSignaturePoints && signerName.trim() ? 'check_circle' : 'draw'}
-                </span>
+                {hasSignaturePoints && signerName.trim() ? <CheckCircle2 className="w-3.5 h-3.5" /> : <PenTool className="w-3.5 h-3.5" />}
                 <span>3. Signature</span>
               </div>
               <span className="text-[10px] font-medium opacity-90">
-                {hasSignaturePoints ? 'Signé ✓' : 'Tactile & Nom'}
+                {hasSignaturePoints ? 'Signé' : 'Tactile & Nom'}
               </span>
             </button>
           </div>
@@ -879,7 +907,7 @@ export const PODValidationModal: React.FC = () => {
           <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-b from-blue-50/50 to-slate-50 border border-blue-200 space-y-4">
             <div className="flex items-start gap-3">
               <span className="w-8 h-8 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
-                <span className="material-symbols-outlined text-lg">pin</span>
+                <Hash className="w-4 h-4" />
               </span>
               <div className="space-y-1">
                 <h4 className="font-extrabold text-slate-900 text-sm">
@@ -926,21 +954,21 @@ export const PODValidationModal: React.FC = () => {
 
             {isOtpVerified && (
               <div className="p-3 bg-emerald-100/80 rounded-xl text-emerald-800 text-xs font-bold flex items-center justify-center gap-2 border border-emerald-300">
-                <span className="material-symbols-outlined text-base">verified</span>
+                <BadgeCheck className="w-4 h-4 shrink-0" />
                 <span>Code OTP #{otpDigits.join('')} validé et conforme au vendeur !</span>
               </div>
             )}
 
             {otpError && (
               <div className="p-3 bg-red-50 rounded-xl text-red-700 text-xs font-bold flex items-center gap-2 border border-red-200">
-                <span className="material-symbols-outlined text-base shrink-0">error</span>
+                <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{otpError}</span>
               </div>
             )}
 
             {/* Security notice for OTP verification */}
             <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center gap-2.5 text-xs text-slate-600 dark:text-slate-300">
-              <span className="material-symbols-outlined text-blue-600 dark:text-blue-400 text-lg shrink-0">info</span>
+              <Info className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
               <p className="text-[11px] leading-relaxed">
                 Le code secret OTP à 4 chiffres est confidentiel et disponible uniquement chez le vendeur. Demandez au client de vous communiquer le code qu'il a reçu pour le saisir ci-dessus.
               </p>
@@ -955,7 +983,7 @@ export const PODValidationModal: React.FC = () => {
                 className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm active:scale-95"
               >
                 <span>Continuer vers Étape 2 (Photo Directe)</span>
-                <span className="material-symbols-outlined text-sm">arrow_forward</span>
+                <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
@@ -978,8 +1006,9 @@ export const PODValidationModal: React.FC = () => {
               </div>
 
               {photoDataUrl && (
-                <span className="px-2.5 py-1 bg-emerald-500/20 text-emerald-400 border border-emerald-500/50 rounded-full text-[10px] font-bold shrink-0">
-                  Photo validée ✓
+                <span className="px-2.5 py-1 bg-emerald-500/20 text-emerald-400 border border-emerald-500/50 rounded-full text-[10px] font-bold shrink-0 inline-flex items-center gap-1">
+                  <Check className="w-3 h-3" />
+                  <span>Photo validée</span>
                 </span>
               )}
             </div>
@@ -997,7 +1026,7 @@ export const PODValidationModal: React.FC = () => {
                     className="w-full h-full object-cover"
                   />
                   <div className="absolute top-2 left-2 bg-emerald-600/90 text-white px-2.5 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 shadow-md">
-                    <span className="material-symbols-outlined text-xs">verified</span>
+                    <BadgeCheck className="w-3.5 h-3.5" />
                     <span>Photo certifiée horodatée</span>
                   </div>
                 </div>
@@ -1013,8 +1042,9 @@ export const PODValidationModal: React.FC = () => {
                   />
                   {/* Viewfinder Overlay Guide */}
                   <div className="absolute inset-4 border-2 border-dashed border-white/60 rounded-xl pointer-events-none flex flex-col justify-between p-2">
-                    <div className="text-center bg-black/60 text-amber-300 font-bold text-[10px] py-1 px-2 rounded-md self-center backdrop-blur-xs">
-                      ✋ Cadrez le colis entre les mains du client • PAS DE VISAGE
+                    <div className="text-center bg-black/60 text-amber-300 font-bold text-[10px] py-1 px-2 rounded-md self-center backdrop-blur-xs inline-flex items-center gap-1">
+                      <Hand className="w-3 h-3 shrink-0" />
+                      <span>Cadrez le colis entre les mains du client • PAS DE VISAGE</span>
                     </div>
                     <div className="text-center bg-black/60 text-white/80 text-[9px] py-0.5 px-2 rounded-md self-center">
                       Capture directe live obligatoire (Aucun import galerie permis)
@@ -1024,7 +1054,7 @@ export const PODValidationModal: React.FC = () => {
               ) : (
                 // Camera Inactive / Error Fallback
                 <div className="p-6 text-center space-y-3">
-                  <span className="material-symbols-outlined text-4xl text-amber-400">videocam_off</span>
+                  <VideoOff className="w-9 h-9 text-amber-400 mx-auto" />
                   <p className="text-xs text-slate-300">
                     {cameraError || 'La caméra directe n\'est pas encore active.'}
                   </p>
@@ -1060,7 +1090,7 @@ export const PODValidationModal: React.FC = () => {
                     }}
                     className="flex-1 py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-all border border-slate-700"
                   >
-                    <span className="material-symbols-outlined text-sm">replay</span>
+                    <RotateCcw className="w-3.5 h-3.5" />
                     <span>Reprendre la photo</span>
                   </button>
                   <button
@@ -1069,7 +1099,7 @@ export const PODValidationModal: React.FC = () => {
                     className="flex-1 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-all shadow-md active:scale-95"
                   >
                     <span>Valider &amp; Passer à l'Étape 3</span>
-                    <span className="material-symbols-outlined text-sm">arrow_forward</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
               ) : (
@@ -1079,7 +1109,7 @@ export const PODValidationModal: React.FC = () => {
                     onClick={() => setCurrentStep(1)}
                     className="py-2 px-3 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold flex items-center gap-1 hover:text-white"
                   >
-                    <span className="material-symbols-outlined text-sm">arrow_back</span>
+                    <ArrowLeft className="w-3.5 h-3.5" />
                     <span>Étape 1</span>
                   </button>
 
@@ -1109,7 +1139,7 @@ export const PODValidationModal: React.FC = () => {
                     className="py-2 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-[11px] font-bold flex items-center gap-1"
                     title="Déclencher directement l'appareil photo du smartphone"
                   >
-                    <span className="material-symbols-outlined text-sm">photo_camera</span>
+                    <Camera className="w-3.5 h-3.5" />
                     <span>Caméra mobile</span>
                   </button>
                 </div>
@@ -1123,15 +1153,16 @@ export const PODValidationModal: React.FC = () => {
           <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-b from-indigo-50/50 to-slate-50 border border-indigo-200 space-y-4">
             <div className="flex items-start gap-3">
               <span className="w-8 h-8 rounded-2xl bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
-                <span className="material-symbols-outlined text-xl">draw</span>
+                <PenTool className="w-4 h-4" />
               </span>
               <div className="space-y-1">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <h4 className="font-extrabold text-slate-900 text-sm">
                     Étape 3 : Signature Tactile &amp; Nom du Destinataire
                   </h4>
-                  <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-bold">
-                    📱 Donnez le smartphone au client
+                  <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-bold inline-flex items-center gap-1">
+                    <Smartphone className="w-3 h-3" />
+                    <span>Donnez le smartphone au client</span>
                   </span>
                 </div>
                 <p className="text-xs text-slate-600">
@@ -1163,7 +1194,7 @@ export const PODValidationModal: React.FC = () => {
                   onClick={clearSignatureCanvas}
                   className="text-slate-500 hover:text-red-600 font-bold text-[11px] flex items-center gap-1 cursor-pointer transition-colors"
                 >
-                  <span className="material-symbols-outlined text-xs">delete</span>
+                  <Trash2 className="w-3 h-3" />
                   <span>Effacer</span>
                 </button>
               </div>
@@ -1180,7 +1211,7 @@ export const PODValidationModal: React.FC = () => {
                 />
                 {!hasSignaturePoints && (
                   <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-center text-slate-400 gap-1">
-                    <span className="material-symbols-outlined text-2xl text-indigo-400/80">edit</span>
+                    <PenLine className="w-6 h-6 text-indigo-400/80" />
                     <span className="text-xs italic font-medium">
                       Apposez votre signature ici avec votre doigt
                     </span>
@@ -1194,8 +1225,8 @@ export const PODValidationModal: React.FC = () => {
 
             {hasSignaturePoints && (
               <div className="p-2.5 bg-emerald-50 rounded-xl border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2">
-                <span className="material-symbols-outlined text-sm">check_circle</span>
-                <span>Signature tactile enregistrée ✓</span>
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>Signature tactile enregistrée</span>
               </div>
             )}
           </div>
@@ -1210,27 +1241,21 @@ export const PODValidationModal: React.FC = () => {
             <div className={`p-2 rounded-xl flex items-center gap-1.5 font-bold ${
               isOtpVerified ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'
             }`}>
-              <span className="material-symbols-outlined text-sm">
-                {isOtpVerified ? 'check_circle' : 'radio_button_unchecked'}
-              </span>
+              {isOtpVerified ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Circle className="w-3.5 h-3.5" />}
               <span>1. Code OTP</span>
             </div>
 
             <div className={`p-2 rounded-xl flex items-center gap-1.5 font-bold ${
               photoDataUrl ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'
             }`}>
-              <span className="material-symbols-outlined text-sm">
-                {photoDataUrl ? 'check_circle' : 'radio_button_unchecked'}
-              </span>
+              {photoDataUrl ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Circle className="w-3.5 h-3.5" />}
               <span>2. Photo directe</span>
             </div>
 
             <div className={`p-2 rounded-xl flex items-center gap-1.5 font-bold ${
               hasSignaturePoints && signerName.trim() ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'
             }`}>
-              <span className="material-symbols-outlined text-sm">
-                {hasSignaturePoints && signerName.trim() ? 'check_circle' : 'radio_button_unchecked'}
-              </span>
+              {hasSignaturePoints && signerName.trim() ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Circle className="w-3.5 h-3.5" />}
               <span>3. Signature</span>
             </div>
           </div>
@@ -1267,7 +1292,7 @@ export const PODValidationModal: React.FC = () => {
               </>
             ) : (
               <>
-                <span className="material-symbols-outlined text-base">task_alt</span>
+                <CheckCircle2 className="w-4 h-4" />
                 <span>Certifier la livraison (3/3)</span>
               </>
             )}

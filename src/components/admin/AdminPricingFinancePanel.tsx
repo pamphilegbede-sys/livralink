@@ -8,6 +8,8 @@ import {
 import { useApp } from '../../context/AppContext';
 import { calculateDynamicDeliveryQuote, calculateCourierRemuneration, calculateCommissionBreakdown } from '../../utils/pricingCalculator';
 import { downloadCsvFile } from '../../utils/csvExport';
+import { formatFCFA, normalizeFinanceSummary } from '../../utils/financeSummaryNormalizer';
+import { Calculator } from 'lucide-react';
 
 export const AdminPricingFinancePanel: React.FC<{
   mode: 'pricing' | 'finance';
@@ -45,6 +47,7 @@ export const AdminPricingFinancePanel: React.FC<{
   // Finance summary + refunds
   const [financeSummary, setFinanceSummary] = useState<any | null>(null);
   const [loadingFinance, setLoadingFinance] = useState(false);
+  const [financeError, setFinanceError] = useState<string | null>(null);
   const [refundForm, setRefundForm] = useState({
     targetUid: '',
     orderId: '',
@@ -61,16 +64,27 @@ export const AdminPricingFinancePanel: React.FC<{
 
   const loadFinanceSummary = async () => {
     setLoadingFinance(true);
+    setFinanceError(null);
     try {
       const token = await authorizedGetIdToken();
-      if (!token) return;
+      if (!token) {
+        setFinanceError('Authentification requise pour charger le bilan financier.');
+        return;
+      }
       const res = await fetch('/api/admin/finance/summary', {
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success) {
         setFinanceSummary(data);
+        setFinanceError(null);
+      } else {
+        setFinanceSummary(null);
+        setFinanceError(data?.error || `Erreur serveur lors du chargement du bilan financier (HTTP ${res.status}).`);
       }
+    } catch {
+      setFinanceSummary(null);
+      setFinanceError('Erreur réseau lors du chargement du bilan financier.');
     } finally {
       setLoadingFinance(false);
     }
@@ -185,7 +199,7 @@ export const AdminPricingFinancePanel: React.FC<{
       if (!res.ok || !data?.success) {
         showToast(data?.error || 'Échec du remboursement.', 'error');
       } else {
-        showToast(`Remboursement crédité avec succès (Nouveau solde : ${(data.balanceAfter ?? 0).toLocaleString('fr-FR')} FCFA).`, 'success');
+        showToast(`Remboursement crédité avec succès (Nouveau solde : ${formatFCFA(data.balanceAfter)} FCFA).`, 'success');
         setRefundForm({ targetUid: '', orderId: '', amountFCFA: '1000', reason: '' });
         void loadFinanceSummary();
       }
@@ -221,27 +235,36 @@ export const AdminPricingFinancePanel: React.FC<{
   };
 
   if (mode === 'finance') {
-    const kpis = financeSummary?.kpis || {
-      turnoverCODFCFA: 0,
-      deliveryFeesFCFA: 0,
-      platformCommissionsFCFA: 0,
-      vendorCommissionsFCFA: 0,
-      courierEarningsFCFA: 0,
-      totalRefundsFCFA: 0,
-      deliveredCount: 0,
-    };
+    const normalizedFinance = normalizeFinanceSummary(financeSummary);
+    const kpis = normalizedFinance?.kpis || null;
 
     return (
       <div className="space-y-6 animate-in fade-in duration-200">
+        {financeError && (
+          <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-900 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <p className="font-extrabold">Impossible de charger le bilan financier serveur</p>
+              <p className="text-red-700 mt-0.5">{financeError}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadFinanceSummary()}
+              className="px-3.5 py-2 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl cursor-pointer shrink-0"
+            >
+              Réessayer
+            </button>
+          </div>
+        )}
+
         {/* Financial KPIs */}
         <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
           {[
-            { label: 'CA COD Livré', val: `${kpis.turnoverCODFCFA.toLocaleString('fr-FR')} F`, cls: 'bg-white border-slate-200 text-slate-900' },
-            { label: 'Frais Livraison', val: `${kpis.deliveryFeesFCFA.toLocaleString('fr-FR')} F`, cls: 'bg-white border-slate-200 text-blue-700' },
-            { label: 'Comm. Plateforme', val: `${kpis.platformCommissionsFCFA.toLocaleString('fr-FR')} F`, cls: 'bg-emerald-50 border-emerald-200 text-emerald-800' },
-            { label: 'Comm. Vendeurs', val: `${kpis.vendorCommissionsFCFA.toLocaleString('fr-FR')} F`, cls: 'bg-indigo-50 border-indigo-200 text-indigo-800' },
-            { label: 'Revenus Livreurs', val: `${kpis.courierEarningsFCFA.toLocaleString('fr-FR')} F`, cls: 'bg-purple-50 border-purple-200 text-purple-800' },
-            { label: 'Remboursements', val: `${kpis.totalRefundsFCFA.toLocaleString('fr-FR')} F`, cls: 'bg-red-50 border-red-200 text-red-800' },
+            { label: 'CA COD Livré', val: kpis ? `${formatFCFA(kpis.totalTurnoverCOD)} F` : '—', cls: 'bg-white border-slate-200 text-slate-900' },
+            { label: 'Frais Livraison', val: kpis ? `${formatFCFA(kpis.totalDeliveryFees)} F` : '—', cls: 'bg-white border-slate-200 text-blue-700' },
+            { label: 'Comm. Plateforme', val: kpis ? `${formatFCFA(kpis.totalPlatformCommissions)} F` : '—', cls: 'bg-emerald-50 border-emerald-200 text-emerald-800' },
+            { label: 'Comm. Vendeurs', val: kpis ? `${formatFCFA(kpis.totalVendorCommissions)} F` : '—', cls: 'bg-indigo-50 border-indigo-200 text-indigo-800' },
+            { label: 'Revenus Livreurs', val: kpis ? `${formatFCFA(kpis.totalCourierEarnings)} F` : '—', cls: 'bg-purple-50 border-purple-200 text-purple-800' },
+            { label: 'Remboursements', val: kpis ? `${formatFCFA(kpis.totalRefundsFCFA)} F` : '—', cls: 'bg-red-50 border-red-200 text-red-800' },
           ].map((k) => (
             <div key={k.label} className={`p-4 rounded-2xl border shadow-2xs ${k.cls}`}>
               <span className="text-[10px] font-bold uppercase opacity-75 block">{k.label}</span>
@@ -361,12 +384,12 @@ export const AdminPricingFinancePanel: React.FC<{
                   <option value="">-- Sélectionner un compte --</option>
                   {merchants.map((m) => (
                     <option key={m.id} value={m.id}>
-                      🏪 {m.storeName} ({m.managerName})
+                      {m.storeName} ({m.managerName})
                     </option>
                   ))}
                   {couriers.map((c) => (
                     <option key={c.id} value={c.id}>
-                      🛵 {c.name} ({c.walletBalanceFCFA} F)
+                      {c.name} ({formatFCFA(c.walletBalanceFCFA)} F)
                     </option>
                   ))}
                 </select>
@@ -425,19 +448,19 @@ export const AdminPricingFinancePanel: React.FC<{
         <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-2xs space-y-4 text-xs">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-extrabold text-slate-900">
-              Journal des Transactions &amp; Remboursements ({(financeSummary?.recentTransactions || []).length})
+              Journal des Transactions &amp; Remboursements ({(normalizedFinance?.transactions || []).length})
             </h3>
             <button
               type="button"
               onClick={() => {
-                const rows = (financeSummary?.recentTransactions || []).map((t: any) => [
+                const rows = (normalizedFinance?.transactions || []).map((t) => [
                   t.id,
                   t.uid,
                   t.type,
                   t.direction,
                   t.amountFCFA,
                   t.note,
-                  t.createdAtIso || '',
+                  t.createdAtIso,
                 ]);
                 downloadCsvFile(
                   `livralink-finance-${new Date().toISOString().slice(0, 10)}.csv`,
@@ -462,21 +485,21 @@ export const AdminPricingFinancePanel: React.FC<{
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {(financeSummary?.recentTransactions || []).map((tx: any) => (
+                {(normalizedFinance?.transactions || []).map((tx) => (
                   <tr key={tx.id}>
                     <td className="px-3 py-2 font-mono text-[11px]">{tx.id}</td>
                     <td className="px-3 py-2">{tx.uid}</td>
                     <td className="px-3 py-2 font-bold">{tx.type}</td>
                     <td className="px-3 py-2 text-slate-600">{tx.note}</td>
                     <td className={`px-3 py-2 text-right font-extrabold ${tx.direction === 'credit' ? 'text-emerald-700' : 'text-red-700'}`}>
-                      {tx.direction === 'credit' ? '+' : '-'}{Number(tx.amountFCFA || 0).toLocaleString('fr-FR')} F
+                      {tx.direction === 'credit' ? '+' : '-'}{formatFCFA(tx.amountFCFA)} F
                     </td>
                   </tr>
                 ))}
-                {(!financeSummary?.recentTransactions || financeSummary.recentTransactions.length === 0) && (
+                {(!normalizedFinance || normalizedFinance.transactions.length === 0) && (
                   <tr>
                     <td colSpan={5} className="p-6 text-center text-slate-400">
-                      Aucune transaction enregistrée dans le grand livre.
+                      {financeError ? 'Données indisponibles suite à une erreur serveur.' : 'Aucune transaction enregistrée dans le grand livre.'}
                     </td>
                   </tr>
                 )}
@@ -825,7 +848,7 @@ export const AdminPricingFinancePanel: React.FC<{
           {/* Live Simulator */}
           <div className="bg-slate-900 text-white p-5 rounded-3xl border border-slate-800 space-y-4">
             <h3 className="text-sm font-extrabold text-amber-300 flex items-center gap-2">
-              <span className="material-symbols-outlined text-base">calculate</span>
+              <Calculator className="w-4 h-4" />
               <span>Simulateur Tarifaire en Direct</span>
             </h3>
             <div className="grid grid-cols-2 gap-2.5">

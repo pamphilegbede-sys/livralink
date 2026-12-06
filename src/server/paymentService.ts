@@ -718,7 +718,7 @@ export async function handleMobileMoneyWebhook(
           senderId: 'system_backend',
           recipientId: deliveryData.merchantId,
           type: 'payment_confirmed',
-          title: `💳 Paiement confirmé (${deliveryData.id || cleanOrderDocId})`,
+          title: `Paiement confirmé (${deliveryData.id || cleanOrderDocId})`,
           message: `Encaissement certifié de ${rawAmount.toLocaleString('fr-FR')} FCFA via ${provider.toUpperCase()} (Réf : ${providerReference}).`,
           orderId: String(deliveryData.id || `#${cleanOrderDocId}`),
           orderDocId: cleanOrderDocId,

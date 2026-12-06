@@ -7,6 +7,7 @@ import {
   DispatchCourierInput,
   evaluateCourierGpsFreshness,
   isCourierEligibleForDispatch,
+  isNonTerminalOrderStatus,
   isValidGpsCoordinate,
   rankDispatchCandidates,
   RankedCourierCandidate,
@@ -127,6 +128,8 @@ export async function listSanitizedCouriersForVendors(activeDb: any, nowMs: numb
     .filter((c) => Boolean(c.isKycVerified || c.kycStatus === 'valide') && c.status !== 'suspendu')
     .map((c) => {
       const gpsEval = evaluateCourierGpsFreshness(c, nowMs, DEFAULT_GPS_MAX_AGE_MS);
+      const isOnlineAndAvailable = c.status === 'en_ligne' && c.isAvailable !== false;
+      const exposeLiveGps = Boolean(isOnlineAndAvailable && gpsEval.valid && gpsEval.coords);
       const name = String(c.fullName || c.name || 'Livreur LivraLink').trim();
       const initials =
         name
@@ -139,7 +142,7 @@ export async function listSanitizedCouriersForVendors(activeDb: any, nowMs: numb
       return {
         id: c.id,
         name,
-        phone: c.phone || '',
+        phone: '',
         avatarInitials: initials,
         rating: c.rating ?? 5.0,
         totalDeliveries: c.totalDeliveries ?? 0,
@@ -152,15 +155,30 @@ export async function listSanitizedCouriersForVendors(activeDb: any, nowMs: numb
         priceFCFA: 2000,
         commissionFCFA: 0,
         netEarningFCFA: 2000,
-        badge: 'Livreur Vérifié KYC ★',
+        badge: 'Livreur Vérifié KYC',
         isKycVerified: true,
         kycStatus: 'valide' as const,
-        locationLat: gpsEval.coords?.lat ?? c.locationLat,
-        locationLng: gpsEval.coords?.lng ?? c.locationLng,
-        locationUpdatedAt: typeof c.locationUpdatedAt === 'string' ? c.locationUpdatedAt : undefined,
-        locationSource: c.locationSource,
-        locationAccuracyMeters: c.locationAccuracyMeters,
-        gpsFresh: gpsEval.valid,
+        ...(exposeLiveGps && gpsEval.coords
+          ? {
+              locationLat: gpsEval.coords.lat,
+              locationLng: gpsEval.coords.lng,
+              locationUpdatedAt:
+                typeof c.locationUpdatedAt === 'string'
+                  ? c.locationUpdatedAt
+                  : gpsEval.updatedAtMs
+                  ? new Date(gpsEval.updatedAtMs).toISOString()
+                  : undefined,
+              locationSource: c.locationSource,
+              locationAccuracyMeters: c.locationAccuracyMeters,
+            }
+          : {
+              locationLat: undefined,
+              locationLng: undefined,
+              locationUpdatedAt: undefined,
+              locationSource: undefined,
+              locationAccuracyMeters: undefined,
+            }),
+        gpsFresh: exposeLiveGps,
       };
     });
 }
@@ -192,7 +210,7 @@ function buildTargetedOfferNotification(params: {
       senderId,
       recipientId: target.courierId,
       type: 'priority_mission',
-      title: `${target.isPreferred ? '⭐ Mission prioritaire' : '📍 Nouvelle proposition de course'} (${orderDisplayId})`,
+      title: `${target.isPreferred ? 'Mission prioritaire' : 'Nouvelle proposition de course'} (${orderDisplayId})`,
       message: `${prefTag}Course ${orderDisplayId} (${distText}) : ${pickupCommune} → ${dropoffCommune} • Gain : ${fee.toLocaleString('fr-FR')} FCFA. Répondez sous ${offerTimeoutSeconds}s.`,
       orderId: orderDisplayId,
       orderDocId,
@@ -222,7 +240,7 @@ function buildExhaustedVendorNotification(params: {
       senderId,
       recipientId: merchantId,
       type: 'order_status',
-      title: `⚠️ Aucun livreur disponible (${orderDisplayId})`,
+      title: `Aucun livreur disponible (${orderDisplayId})`,
       message: `${reason} Votre commande ${orderDisplayId} reste enregistrée en attente. Vous pouvez relancer la recherche à tout moment.`,
       orderId: orderDisplayId,
       orderDocId,
@@ -252,7 +270,7 @@ function buildAcceptedVendorNotification(params: {
       senderId: courierUid,
       recipientId: merchantId,
       type: 'order_accepted',
-      title: `✅ Livreur trouvé pour ${orderDisplayId}`,
+      title: `Livreur trouvé pour ${orderDisplayId}`,
       message: `${courierName} a accepté votre course ${orderDisplayId} et prend en charge la collecte.`,
       orderId: orderDisplayId,
       orderDocId,
@@ -595,6 +613,17 @@ export async function respondToDeliveryOffer(
           : delivery.targetCourierDistanceKm ?? 1.0;
 
       const courierSnapshot = buildCourierSnapshotFromUser(courierUid, courierData, fee, distKm);
+      const courierGpsEval = evaluateCourierGpsFreshness(
+        {
+          id: courierUid,
+          locationLat: courierData.locationLat,
+          locationLng: courierData.locationLng,
+          locationUpdatedAt: normalizeLocationUpdatedAtForApi(courierData.locationUpdatedAt),
+          locationSource: courierData.locationSource,
+        },
+        nowMs,
+        DEFAULT_GPS_MAX_AGE_MS
+      );
 
       tx.update(deliveryRef, {
         courierId: courierUid,
@@ -606,6 +635,15 @@ export async function respondToDeliveryOffer(
         targetCourierName: null,
         assignedAt: nowIso,
         updatedAt: nowIso,
+        ...(courierGpsEval.valid && courierGpsEval.coords
+          ? {
+              courierLat: courierGpsEval.coords.lat,
+              courierLng: courierGpsEval.coords.lng,
+              courierLocationUpdatedAt: courierGpsEval.updatedAtMs
+                ? new Date(courierGpsEval.updatedAtMs).toISOString()
+                : nowIso,
+            }
+          : {}),
         statusNote: `Acceptée par ${courierSnapshot.name}${delivery.targetIsPreferred ? ' (Livreur préféré)' : ''}`,
       });
 
@@ -1077,6 +1115,35 @@ export async function updateCourierAvailabilityAndGps(
 
   await userRef.set(updatePayload, { merge: true });
 
+  // Propagate live courier GPS coordinates to all active non-terminal assigned deliveries
+  const updatedDeliveryIds: string[] = [];
+  if (isValidGpsCoordinate(lat, lng)) {
+    try {
+      const deliveriesCol = activeDb.collection('deliveries');
+      const assignedSnap =
+        typeof deliveriesCol.where === 'function'
+          ? await deliveriesCol.where('courierId', '==', courierUid).get()
+          : await deliveriesCol.get();
+      const docs = Array.isArray(assignedSnap?.docs) ? assignedSnap.docs : [];
+      for (const docSnap of docs) {
+        const d = (typeof docSnap.data === 'function' ? docSnap.data() : docSnap.data) || {};
+        const docCourierId = getAssignedCourierIdFromOrder(d);
+        if (docCourierId === courierUid && isNonTerminalOrderStatus(d.status)) {
+          await deliveriesCol.doc(docSnap.id).set(
+            {
+              courierLat: lat,
+              courierLng: lng,
+              courierLocationUpdatedAt: nowIso,
+              updatedAt: nowIso,
+            },
+            { merge: true }
+          ).catch(() => {});
+          updatedDeliveryIds.push(docSnap.id);
+        }
+      }
+    } catch {}
+  }
+
   // If courier just went offline/unavailable, advance any pending offer currently waiting on them
   const becameUnavailable =
     updatePayload.status === 'hors_ligne' || updatePayload.isAvailable === false;
@@ -1115,5 +1182,6 @@ export async function updateCourierAvailabilityAndGps(
     locationUpdatedAt: updatePayload.locationUpdatedAt ?? userData.locationUpdatedAt,
     locationSource: updatePayload.locationSource ?? userData.locationSource,
     advancedOrders,
+    updatedDeliveryIds,
   };
 }

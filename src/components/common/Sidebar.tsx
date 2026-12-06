@@ -1,7 +1,32 @@
 import React from 'react';
+import {
+  AlertTriangle,
+  BarChart3,
+  Bike,
+  Crown,
+  FlaskConical,
+  HelpCircle,
+  History,
+  LayoutDashboard,
+  LogOut,
+  MessageSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  Settings,
+  ShieldCheck,
+  Sliders,
+  Store,
+  ToggleRight,
+  Truck,
+  UserCheck,
+  Users,
+  Wallet,
+} from 'lucide-react';
 import { useApp, type AppView } from '../../context/AppContext';
 import { LivraLinkLogo } from './LivraLinkLogo';
 import { preloadView } from '../../utils/viewPreloader';
+import { useSidebarCollapsed } from '../../hooks/useSidebarCollapsed';
 
 const preloadHandlers = (view: AppView) => ({
   onMouseEnter: () => {
@@ -40,11 +65,12 @@ export const Sidebar: React.FC = () => {
     platformConfig,
   } = useApp();
 
+  const { isCollapsed, toggleCollapsed } = useSidebarCollapsed();
+
   const isUserSuperAdmin = isUserMasterAdmin;
   const activeUid = userProfile?.uid || firebaseUser?.uid || '';
   const isSupervisory = isAdminAuthenticated && isUserMasterAdmin;
 
-  // Résolution déterministe du rôle affiché dans la barre latérale afin que le menu ne disparaisse jamais
   const effectiveNavRole: 'vendeur' | 'livreur' | 'admin' =
     currentView === 'admin_console'
       ? 'admin'
@@ -70,63 +96,131 @@ export const Sidebar: React.FC = () => {
     await logout();
   };
 
+  const navItemClass = (isActive: boolean, activeVariant: 'blue' | 'emerald' | 'amber' | 'red' | 'purple' | 'indigo' | 'slate' = 'blue') => {
+    const base = `w-full flex items-center ${
+      isCollapsed ? 'justify-center px-2' : 'justify-between px-3'
+    } py-2.5 rounded-xl text-xs transition-all cursor-pointer`;
+    if (!isActive) {
+      return `${base} font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100`;
+    }
+    switch (activeVariant) {
+      case 'emerald':
+        return `${base} bg-emerald-50 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 font-bold shadow-xs`;
+      case 'amber':
+        return `${base} bg-amber-600 text-white font-bold shadow-xs`;
+      case 'red':
+        return `${base} bg-red-600 text-white font-bold shadow-xs`;
+      case 'purple':
+        return `${base} bg-purple-600 text-white font-bold shadow-xs`;
+      case 'indigo':
+        return `${base} bg-indigo-600 text-white font-bold shadow-xs`;
+      case 'slate':
+        return `${base} bg-slate-800 text-white font-bold shadow-xs`;
+      default:
+        return effectiveNavRole === 'admin'
+          ? `${base} bg-blue-600 text-white font-bold shadow-xs`
+          : `${base} bg-blue-50 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 font-bold shadow-xs`;
+    }
+  };
+
   return (
-    <aside className="hidden sm:flex flex-col justify-between h-screen sm:w-56 lg:w-64 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 shadow-sm z-30 shrink-0 select-none sticky top-0 transition-colors">
-      {/* Top Part: Logo, CTA, Navigation (Scrollable) */}
-      <div className="flex-1 flex flex-col p-4 overflow-y-auto custom-scrollbar">
-        {/* Brand Logo & Switcher */}
-        <div className="flex items-center justify-between px-2 py-3 mb-4">
+    <aside
+      aria-label="Navigation latérale"
+      className={`hidden sm:flex flex-col justify-between h-screen ${
+        isCollapsed ? 'sm:w-[76px]' : 'sm:w-56 lg:w-64'
+      } bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 shadow-sm z-30 shrink-0 select-none sticky top-0 transition-[width,colors] duration-200 ease-in-out`}
+    >
+      {/* Top Part: Logo, Collapse Toggle, CTA, Navigation */}
+      <div className={`flex-1 flex flex-col ${isCollapsed ? 'p-2.5' : 'p-4'} overflow-y-auto custom-scrollbar overflow-x-hidden`}>
+        {/* Brand Logo & Collapse Button */}
+        <div className={`flex items-center ${isCollapsed ? 'flex-col gap-2 py-2 mb-3' : 'justify-between px-1 py-2 mb-4'}`}>
           <button
             type="button"
             onClick={() => setCurrentView('landing')}
-            className="inline-flex items-center group text-left transition-transform active:scale-95"
+            className="inline-flex items-center group text-left transition-transform active:scale-95 cursor-pointer"
             title="Retour à l'accueil LivraLink"
           >
-            <LivraLinkLogo size="md" subtitle="CONNECT & DELIVER" />
+            <LivraLinkLogo size={isCollapsed ? 'sm' : 'md'} subtitle="CONNECT & DELIVER" showText={!isCollapsed} />
           </button>
-          <span className="px-2 py-0.5 text-[10px] font-bold uppercase rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-            {effectiveNavRole}
-          </span>
+
+          <div className="flex items-center gap-1.5">
+            {!isCollapsed && (
+              <span className="px-2 py-0.5 text-[10px] font-bold uppercase rounded-full bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                {effectiveNavRole}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={toggleCollapsed}
+              aria-label={isCollapsed ? 'Déplier la barre latérale' : 'Réduire la barre latérale'}
+              aria-expanded={!isCollapsed}
+              title={isCollapsed ? 'Déplier le menu' : 'Réduire le menu'}
+              className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+            >
+              {isCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+            </button>
+          </div>
         </div>
 
-        {/* Primary Action Button (New delivery for vendor / Status for driver) */}
+        {/* Primary Action Button / Status */}
         {effectiveNavRole === 'vendeur' && (
           <button
+            type="button"
             onClick={() => setCurrentView('vendeur_new_delivery')}
             {...preloadHandlers('vendeur_new_delivery')}
-            className="mb-5 w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-sm active:scale-95 transition-all"
+            title="Nouvelle livraison"
+            aria-label="Nouvelle livraison"
+            className={`mb-5 w-full flex items-center justify-center gap-2 ${
+              isCollapsed ? 'py-2.5 px-2' : 'py-3 px-4'
+            } rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-sm active:scale-95 transition-all cursor-pointer`}
           >
-            <span className="material-symbols-outlined text-lg">add</span>
-            <span>+ Nouvelle livraison</span>
+            <Plus className="w-4 h-4 shrink-0" />
+            {!isCollapsed && <span>Nouvelle livraison</span>}
           </button>
         )}
 
         {effectiveNavRole === 'livreur' && (
-          <div className="mb-5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-between">
+          <div
+            title={`${courierSettings.isAvailable ? 'Disponible' : 'En pause'} — ${userProfile?.locationCommune || 'Cotonou'}`}
+            className={`mb-5 ${
+              isCollapsed ? 'p-2.5 justify-center' : 'p-3 justify-between'
+            } rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center`}
+          >
             <div className="flex items-center gap-2">
-              <span className="relative flex h-2.5 w-2.5">
+              <span className="relative flex h-2.5 w-2.5 shrink-0">
                 <span className={`animate-ping absolute inline-flex h-full w-full rounded-full ${courierSettings.isAvailable ? 'bg-emerald-400' : 'bg-slate-400'} opacity-75`}></span>
                 <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${courierSettings.isAvailable ? 'bg-emerald-500' : 'bg-slate-500'}`}></span>
               </span>
-              <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                {courierSettings.isAvailable ? 'Disponible 🟢' : 'En pause ⏸️'}
-              </span>
+              {!isCollapsed && (
+                <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                  {courierSettings.isAvailable ? 'Disponible' : 'En pause'}
+                </span>
+              )}
             </div>
-            <span className="text-[10px] font-bold text-blue-700 dark:text-blue-300">Cotonou Littoral</span>
+            {!isCollapsed && (
+              <span className="text-[10px] font-bold text-blue-700 dark:text-blue-300 truncate">
+                {userProfile?.locationCommune || 'Cotonou'}
+              </span>
+            )}
           </div>
         )}
 
         {effectiveNavRole === 'admin' && (
-          <div className="mb-5 p-3 rounded-xl bg-slate-900 text-white flex items-center justify-between shadow-sm">
+          <div
+            title="Réseau Opérationnel"
+            className={`mb-5 ${
+              isCollapsed ? 'p-2.5 justify-center' : 'p-3 justify-between'
+            } rounded-xl bg-slate-900 text-white flex items-center shadow-sm`}
+          >
             <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-              <span className="text-xs font-bold">Réseau Opérationnel</span>
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+              {!isCollapsed && <span className="text-xs font-bold">Réseau actif</span>}
             </div>
-            <span className="text-[10px] font-mono text-slate-400">HUB BJ</span>
+            {!isCollapsed && <span className="text-[10px] font-mono text-slate-400">BJ</span>}
           </div>
         )}
 
-        {/* Navigation Tabs - Role-specific */}
+        {/* Navigation Tabs */}
         <nav className="space-y-1">
           {/* VENDEUR TABS */}
           {effectiveNavRole === 'vendeur' && (
@@ -135,92 +229,87 @@ export const Sidebar: React.FC = () => {
                 type="button"
                 onClick={() => setCurrentView('vendeur_dashboard')}
                 {...preloadHandlers('vendeur_dashboard')}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                  currentView === 'vendeur_dashboard'
-                    ? 'bg-blue-50 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 font-bold shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
-                }`}
+                title="Tableau de bord"
+                className={navItemClass(currentView === 'vendeur_dashboard')}
               >
-                <span className="material-symbols-outlined text-xl">dashboard</span>
-                <span>Tableau de bord</span>
+                <div className="flex items-center gap-3">
+                  <LayoutDashboard className="w-[18px] h-[18px] shrink-0" />
+                  {!isCollapsed && <span>Tableau de bord</span>}
+                </div>
               </button>
 
               <button
                 type="button"
                 onClick={() => setCurrentView('vendeur_tracking')}
                 {...preloadHandlers('vendeur_tracking')}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                  currentView === 'vendeur_tracking'
-                    ? 'bg-blue-50 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 font-bold shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
-                }`}
+                title="Mes Livraisons"
+                className={navItemClass(currentView === 'vendeur_tracking')}
               >
-                <div className="flex items-center gap-3">
-                  <span className="material-symbols-outlined text-xl">local_shipping</span>
-                  <span>Mes Livraisons</span>
+                <div className="flex items-center gap-3 relative">
+                  <Truck className="w-[18px] h-[18px] shrink-0" />
+                  {!isCollapsed && <span>Mes Livraisons</span>}
                 </div>
-                <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse"></span>
+                {!isCollapsed && <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse"></span>}
               </button>
 
               <button
                 type="button"
                 onClick={() => setCurrentView('vendeur_reports')}
                 {...preloadHandlers('vendeur_reports')}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                  currentView === 'vendeur_reports'
-                    ? 'bg-blue-50 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 font-bold shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
-                }`}
+                title="Rapports et statistiques"
+                className={navItemClass(currentView === 'vendeur_reports')}
               >
-                <span className="material-symbols-outlined text-xl">analytics</span>
-                <span>Rapports &amp; Statistiques</span>
+                <div className="flex items-center gap-3">
+                  <BarChart3 className="w-[18px] h-[18px] shrink-0" />
+                  {!isCollapsed && <span>Rapports &amp; Stats</span>}
+                </div>
               </button>
 
               <button
                 type="button"
                 onClick={() => setCurrentView('vendeur_chat')}
                 {...preloadHandlers('vendeur_chat')}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                  currentView === 'vendeur_chat'
-                    ? 'bg-blue-50 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 font-bold shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
-                }`}
+                title="Messagerie"
+                className={navItemClass(currentView === 'vendeur_chat')}
               >
                 <div className="flex items-center gap-3">
-                  <span className="material-symbols-outlined text-xl">forum</span>
-                  <span>Messagerie Chat</span>
+                  <MessageSquare className="w-[18px] h-[18px] shrink-0" />
+                  {!isCollapsed && <span>Messagerie</span>}
                 </div>
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                {!isCollapsed && <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>}
               </button>
 
               <button
                 type="button"
                 onClick={() => setCurrentView('vendeur_settings')}
                 {...preloadHandlers('vendeur_settings')}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                  currentView === 'vendeur_settings'
-                    ? 'bg-blue-50 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 font-bold shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
-                }`}
+                title="Paramètres Vendeur"
+                className={navItemClass(currentView === 'vendeur_settings')}
               >
-                <span className="material-symbols-outlined text-xl">settings</span>
-                <span>Paramètres Vendeur</span>
+                <div className="flex items-center gap-3">
+                  <Settings className="w-[18px] h-[18px] shrink-0" />
+                  {!isCollapsed && <span>Paramètres</span>}
+                </div>
               </button>
 
-              {/* Super-Admin Dashboard & Multi-Space Buttons exclusively for pamphile.gbede@gmail.com */}
               {isUserSuperAdmin && (
                 <div className="pt-2 mt-2 border-t border-amber-200 dark:border-amber-900/40 space-y-1.5">
-                  <p className="px-3 text-[10px] font-extrabold text-amber-600 dark:text-amber-400 uppercase tracking-wider mb-1">Privilège Super-Admin</p>
+                  {!isCollapsed && (
+                    <p className="px-3 text-[10px] font-extrabold text-amber-600 dark:text-amber-400 uppercase tracking-wider mb-1">
+                      Super-Admin
+                    </p>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
                       setCurrentRole('livreur');
                       setCurrentView('livreur_dashboard');
                     }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-300 hover:bg-emerald-100 border border-emerald-300/60 dark:border-emerald-700/50 transition-all"
+                    title="Espace Livreur"
+                    className={`w-full flex items-center ${isCollapsed ? 'justify-center px-2' : 'gap-2.5 px-3'} py-2 rounded-xl text-xs font-bold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-300 hover:bg-emerald-100 border border-emerald-300/60 dark:border-emerald-700/50 transition-all cursor-pointer`}
                   >
-                    <span className="material-symbols-outlined text-base text-emerald-600 dark:text-emerald-400">two_wheeler</span>
-                    <span>Espace Livreur</span>
+                    <Bike className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    {!isCollapsed && <span>Espace Livreur</span>}
                   </button>
                   <button
                     type="button"
@@ -233,31 +322,31 @@ export const Sidebar: React.FC = () => {
                         setCurrentView('admin_console');
                       }
                     }}
-                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition-all ${
+                    title={currentView === 'admin_console' ? 'Quitter Admin' : 'Dashboard Admin'}
+                    className={`w-full flex items-center ${isCollapsed ? 'justify-center px-2' : 'justify-between px-3'} py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                       currentView === 'admin_console'
                         ? 'bg-amber-500 text-slate-950 font-black shadow-md'
                         : 'bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-300 hover:bg-amber-100 border border-amber-300/60 dark:border-amber-700/50'
                     }`}
                   >
                     <div className="flex items-center gap-2.5">
-                      <span className="text-base">👑</span>
-                      <span>{currentView === 'admin_console' ? 'Quitter Admin' : 'Dashboard Admin'}</span>
+                      <Crown className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                      {!isCollapsed && <span>{currentView === 'admin_console' ? 'Quitter Admin' : 'Console Admin'}</span>}
                     </div>
-                    <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping"></span>
+                    {!isCollapsed && <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping"></span>}
                   </button>
                 </div>
               )}
 
-              {/* Bouton Déconnexion dans la barre latérale Vendeur */}
               <div className="pt-2 mt-2 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 hover:text-red-700 dark:hover:text-red-300 transition-all active:scale-95 group"
-                  title="Déconnexion de votre espace vendeur"
+                  className={`w-full flex items-center ${isCollapsed ? 'justify-center px-2' : 'gap-3 px-3'} py-2.5 rounded-xl text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 hover:text-red-700 dark:hover:text-red-300 transition-all active:scale-95 group cursor-pointer`}
+                  title="Déconnexion"
                 >
-                  <span className="material-symbols-outlined text-xl text-red-500 group-hover:translate-x-0.5 transition-transform">logout</span>
-                  <span>Déconnexion</span>
+                  <LogOut className="w-[18px] h-[18px] text-red-500 shrink-0" />
+                  {!isCollapsed && <span>Déconnexion</span>}
                 </button>
               </div>
             </>
@@ -270,14 +359,13 @@ export const Sidebar: React.FC = () => {
                 type="button"
                 onClick={() => setCurrentView('livreur_dashboard')}
                 {...preloadHandlers('livreur_dashboard')}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                  currentView === 'livreur_dashboard'
-                    ? 'bg-blue-50 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 font-bold shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
-                }`}
+                title="Tableau de bord"
+                className={navItemClass(currentView === 'livreur_dashboard')}
               >
-                <span className="material-symbols-outlined text-xl">dashboard</span>
-                <span>Tableau de bord</span>
+                <div className="flex items-center gap-3">
+                  <LayoutDashboard className="w-[18px] h-[18px] shrink-0" />
+                  {!isCollapsed && <span>Tableau de bord</span>}
+                </div>
               </button>
 
               <button
@@ -287,17 +375,20 @@ export const Sidebar: React.FC = () => {
                   setCurrentView('livreur_missions');
                 }}
                 {...preloadHandlers('livreur_missions')}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                  currentView === 'livreur_missions' && (courierMissionsFilter === 'en_attente' || courierMissionsFilter === 'all')
-                    ? 'bg-emerald-50 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 font-bold shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
-                }`}
+                title={`Missions disponibles${availableCourierMissionsCount > 0 ? ` (${availableCourierMissionsCount})` : ''}`}
+                className={navItemClass(
+                  currentView === 'livreur_missions' && (courierMissionsFilter === 'en_attente' || courierMissionsFilter === 'all'),
+                  'emerald'
+                )}
               >
-                <div className="flex items-center gap-3">
-                  <span className="material-symbols-outlined text-xl">two_wheeler</span>
-                  <span>Missions disponibles</span>
+                <div className="flex items-center gap-3 relative">
+                  <Bike className="w-[18px] h-[18px] shrink-0" />
+                  {isCollapsed && availableCourierMissionsCount > 0 && (
+                    <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-emerald-500" />
+                  )}
+                  {!isCollapsed && <span>Missions disponibles</span>}
                 </div>
-                {availableCourierMissionsCount > 0 && (
+                {!isCollapsed && availableCourierMissionsCount > 0 && (
                   <span className="px-1.5 py-0.2 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
                     {availableCourierMissionsCount}
                   </span>
@@ -310,17 +401,17 @@ export const Sidebar: React.FC = () => {
                   setCourierMissionsFilter('en_cours');
                   setCurrentView('livreur_missions');
                 }}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                  currentView === 'livreur_missions' && courierMissionsFilter === 'en_cours'
-                    ? 'bg-blue-50 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 font-bold shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
-                }`}
+                title={`Mes livraisons${activeCourierMissionsCount > 0 ? ` (${activeCourierMissionsCount})` : ''}`}
+                className={navItemClass(currentView === 'livreur_missions' && courierMissionsFilter === 'en_cours')}
               >
-                <div className="flex items-center gap-3">
-                  <span className="material-symbols-outlined text-xl">local_shipping</span>
-                  <span>Mes livraisons</span>
+                <div className="flex items-center gap-3 relative">
+                  <Truck className="w-[18px] h-[18px] shrink-0" />
+                  {isCollapsed && activeCourierMissionsCount > 0 && (
+                    <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-blue-600" />
+                  )}
+                  {!isCollapsed && <span>Mes livraisons</span>}
                 </div>
-                {activeCourierMissionsCount > 0 && (
+                {!isCollapsed && activeCourierMissionsCount > 0 && (
                   <span className="px-1.5 py-0.2 rounded-full bg-blue-600 text-white text-[10px] font-bold">
                     {activeCourierMissionsCount}
                   </span>
@@ -333,75 +424,73 @@ export const Sidebar: React.FC = () => {
                   setCourierMissionsFilter('livree');
                   setCurrentView('livreur_missions');
                 }}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                  currentView === 'livreur_missions' && courierMissionsFilter === 'livree'
-                    ? 'bg-blue-50 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 font-bold shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
-                }`}
+                title="Historique"
+                className={navItemClass(currentView === 'livreur_missions' && courierMissionsFilter === 'livree')}
               >
-                <span className="material-symbols-outlined text-xl">history</span>
-                <span>Historique</span>
+                <div className="flex items-center gap-3">
+                  <History className="w-[18px] h-[18px] shrink-0" />
+                  {!isCollapsed && <span>Historique</span>}
+                </div>
               </button>
 
               <button
                 type="button"
                 onClick={() => setCurrentView('livreur_wallet')}
                 {...preloadHandlers('livreur_wallet')}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                  currentView === 'livreur_wallet'
-                    ? 'bg-blue-50 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 font-bold shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
-                }`}
+                title="Portefeuille"
+                className={navItemClass(currentView === 'livreur_wallet')}
               >
-                <span className="material-symbols-outlined text-xl">account_balance_wallet</span>
-                <span>Portefeuille (0% MVP)</span>
+                <div className="flex items-center gap-3">
+                  <Wallet className="w-[18px] h-[18px] shrink-0" />
+                  {!isCollapsed && <span>Portefeuille</span>}
+                </div>
               </button>
 
               <button
                 type="button"
                 onClick={() => setCurrentView('livreur_chat')}
                 {...preloadHandlers('livreur_chat')}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                  currentView === 'livreur_chat'
-                    ? 'bg-blue-50 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 font-bold shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
-                }`}
+                title="Messagerie"
+                className={navItemClass(currentView === 'livreur_chat')}
               >
                 <div className="flex items-center gap-3">
-                  <span className="material-symbols-outlined text-xl">forum</span>
-                  <span>Messagerie Chat</span>
+                  <MessageSquare className="w-[18px] h-[18px] shrink-0" />
+                  {!isCollapsed && <span>Messagerie</span>}
                 </div>
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                {!isCollapsed && <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>}
               </button>
 
               <button
                 type="button"
                 onClick={() => setCurrentView('livreur_settings')}
                 {...preloadHandlers('livreur_settings')}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                  currentView === 'livreur_settings'
-                    ? 'bg-blue-50 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 font-bold shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
-                }`}
+                title="Paramètres Livreur"
+                className={navItemClass(currentView === 'livreur_settings')}
               >
-                <span className="material-symbols-outlined text-xl">settings</span>
-                <span>Paramètres Livreur</span>
+                <div className="flex items-center gap-3">
+                  <Settings className="w-[18px] h-[18px] shrink-0" />
+                  {!isCollapsed && <span>Paramètres</span>}
+                </div>
               </button>
 
-              {/* Super-Admin Dashboard & Multi-Space Buttons exclusively for pamphile.gbede@gmail.com */}
               {isUserSuperAdmin && (
                 <div className="pt-2 mt-2 border-t border-amber-200 dark:border-amber-900/40 space-y-1.5">
-                  <p className="px-3 text-[10px] font-extrabold text-amber-600 dark:text-amber-400 uppercase tracking-wider mb-1">Privilège Super-Admin</p>
+                  {!isCollapsed && (
+                    <p className="px-3 text-[10px] font-extrabold text-amber-600 dark:text-amber-400 uppercase tracking-wider mb-1">
+                      Super-Admin
+                    </p>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
                       setCurrentRole('vendeur');
                       setCurrentView('vendeur_dashboard');
                     }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold bg-blue-50 dark:bg-blue-950/40 text-blue-900 dark:text-blue-300 hover:bg-blue-100 border border-blue-300/60 dark:border-blue-700/50 transition-all"
+                    title="Espace Vendeur"
+                    className={`w-full flex items-center ${isCollapsed ? 'justify-center px-2' : 'gap-2.5 px-3'} py-2 rounded-xl text-xs font-bold bg-blue-50 dark:bg-blue-950/40 text-blue-900 dark:text-blue-300 hover:bg-blue-100 border border-blue-300/60 dark:border-blue-700/50 transition-all cursor-pointer`}
                   >
-                    <span className="material-symbols-outlined text-base text-blue-600 dark:text-blue-400">storefront</span>
-                    <span>Espace Vendeur</span>
+                    <Store className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                    {!isCollapsed && <span>Espace Vendeur</span>}
                   </button>
                   <button
                     type="button"
@@ -414,31 +503,31 @@ export const Sidebar: React.FC = () => {
                         setCurrentView('admin_console');
                       }
                     }}
-                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition-all ${
+                    title={currentView === 'admin_console' ? 'Quitter Admin' : 'Console Admin'}
+                    className={`w-full flex items-center ${isCollapsed ? 'justify-center px-2' : 'justify-between px-3'} py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                       currentView === 'admin_console'
                         ? 'bg-amber-500 text-slate-950 font-black shadow-md'
                         : 'bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-300 hover:bg-amber-100 border border-amber-300/60 dark:border-amber-700/50'
                     }`}
                   >
                     <div className="flex items-center gap-2.5">
-                      <span className="text-base">👑</span>
-                      <span>{currentView === 'admin_console' ? 'Quitter Admin' : 'Dashboard Admin'}</span>
+                      <Crown className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                      {!isCollapsed && <span>{currentView === 'admin_console' ? 'Quitter Admin' : 'Console Admin'}</span>}
                     </div>
-                    <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping"></span>
+                    {!isCollapsed && <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping"></span>}
                   </button>
                 </div>
               )}
 
-              {/* Bouton Déconnexion dans la barre latérale Livreur */}
               <div className="pt-2 mt-2 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 hover:text-red-700 dark:hover:text-red-300 transition-all active:scale-95 group"
-                  title="Déconnexion de votre espace coursier"
+                  className={`w-full flex items-center ${isCollapsed ? 'justify-center px-2' : 'gap-3 px-3'} py-2.5 rounded-xl text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 hover:text-red-700 dark:hover:text-red-300 transition-all active:scale-95 group cursor-pointer`}
+                  title="Déconnexion"
                 >
-                  <span className="material-symbols-outlined text-xl text-red-500 group-hover:translate-x-0.5 transition-transform">logout</span>
-                  <span>Déconnexion</span>
+                  <LogOut className="w-[18px] h-[18px] text-red-500 shrink-0" />
+                  {!isCollapsed && <span>Déconnexion</span>}
                 </button>
               </div>
             </>
@@ -455,14 +544,13 @@ export const Sidebar: React.FC = () => {
                   setAdminActiveTab('overview');
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs transition-all ${
-                  currentView === 'admin_console' && adminActiveTab === 'overview'
-                    ? 'bg-blue-600 text-white font-bold shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 font-medium'
-                }`}
+                title="Tableau de bord"
+                className={navItemClass(currentView === 'admin_console' && adminActiveTab === 'overview')}
               >
-                <span className="material-symbols-outlined text-xl">dashboard</span>
-                <span>Tableau de bord</span>
+                <div className="flex items-center gap-3">
+                  <LayoutDashboard className="w-[18px] h-[18px] shrink-0" />
+                  {!isCollapsed && <span>Tableau de bord</span>}
+                </div>
               </button>
 
               <button
@@ -473,23 +561,22 @@ export const Sidebar: React.FC = () => {
                   setAdminActiveTab('deliveries');
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition-all ${
-                  currentView === 'admin_console' && adminActiveTab === 'deliveries'
-                    ? 'bg-blue-600 text-white font-bold shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 font-medium'
-                }`}
+                title={`Supervision Courses (${deliveries.length})`}
+                className={navItemClass(currentView === 'admin_console' && adminActiveTab === 'deliveries')}
               >
                 <div className="flex items-center gap-3">
-                  <span className="material-symbols-outlined text-xl">local_shipping</span>
-                  <span>Supervision Courses</span>
+                  <Truck className="w-[18px] h-[18px] shrink-0" />
+                  {!isCollapsed && <span>Supervision Courses</span>}
                 </div>
-                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                  currentView === 'admin_console' && adminActiveTab === 'deliveries'
-                    ? 'bg-white text-blue-700'
-                    : 'bg-blue-600 text-white'
-                }`}>
-                  {deliveries.length}
-                </span>
+                {!isCollapsed && (
+                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                    currentView === 'admin_console' && adminActiveTab === 'deliveries'
+                      ? 'bg-white text-blue-700'
+                      : 'bg-blue-600 text-white'
+                  }`}>
+                    {deliveries.length}
+                  </span>
+                )}
               </button>
 
               <button
@@ -499,23 +586,13 @@ export const Sidebar: React.FC = () => {
                   setCurrentView('admin_console');
                   setAdminActiveTab('users');
                 }}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition-all ${
-                  currentView === 'admin_console' && adminActiveTab === 'users'
-                    ? 'bg-blue-600 text-white font-bold shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 font-medium'
-                }`}
+                title={`Utilisateurs (${couriers.length + merchants.length})`}
+                className={navItemClass(currentView === 'admin_console' && adminActiveTab === 'users')}
               >
                 <div className="flex items-center gap-3">
-                  <span className="material-symbols-outlined text-xl">group</span>
-                  <span>Utilisateurs ({couriers.length + merchants.length})</span>
+                  <Users className="w-[18px] h-[18px] shrink-0" />
+                  {!isCollapsed && <span>Utilisateurs ({couriers.length + merchants.length})</span>}
                 </div>
-                <span className={`px-1.5 py-0.2 rounded text-[10px] font-bold ${
-                  currentView === 'admin_console' && adminActiveTab === 'users'
-                    ? 'bg-white text-blue-700'
-                    : 'bg-slate-100 text-slate-700'
-                }`}>
-                  Tous
-                </span>
               </button>
 
               <button
@@ -525,23 +602,22 @@ export const Sidebar: React.FC = () => {
                   setCurrentView('admin_console');
                   setAdminActiveTab('kyc');
                 }}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition-all ${
-                  currentView === 'admin_console' && adminActiveTab === 'kyc'
-                    ? 'bg-amber-600 text-white font-bold shadow-xs'
-                    : 'text-amber-800 hover:bg-amber-50 hover:text-amber-950 font-medium'
-                }`}
+                title={`Vérifications KYC (${kycRequests.filter(k => k.status === 'en_attente').length} en attente)`}
+                className={navItemClass(currentView === 'admin_console' && adminActiveTab === 'kyc', 'amber')}
               >
                 <div className="flex items-center gap-3">
-                  <span className="material-symbols-outlined text-xl">verified_user</span>
-                  <span>Vérifications KYC</span>
+                  <ShieldCheck className="w-[18px] h-[18px] shrink-0" />
+                  {!isCollapsed && <span>Vérifications KYC</span>}
                 </div>
-                <span className={`px-1.5 py-0.2 rounded text-[10px] font-bold ${
-                  currentView === 'admin_console' && adminActiveTab === 'kyc'
-                    ? 'bg-white text-amber-800'
-                    : 'bg-amber-100 text-amber-800'
-                }`}>
-                  {kycRequests.filter(k => k.status === 'en_attente').length} En attente
-                </span>
+                {!isCollapsed && (
+                  <span className={`px-1.5 py-0.2 rounded text-[10px] font-bold ${
+                    currentView === 'admin_console' && adminActiveTab === 'kyc'
+                      ? 'bg-white text-amber-800'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}>
+                    {kycRequests.filter(k => k.status === 'en_attente').length}
+                  </span>
+                )}
               </button>
 
               <button
@@ -551,23 +627,22 @@ export const Sidebar: React.FC = () => {
                   setCurrentView('admin_console');
                   setAdminActiveTab('couriers');
                 }}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition-all ${
-                  currentView === 'admin_console' && adminActiveTab === 'couriers'
-                    ? 'bg-blue-600 text-white font-bold shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 font-medium'
-                }`}
+                title={`Flotte Livreurs (${couriers.length})`}
+                className={navItemClass(currentView === 'admin_console' && adminActiveTab === 'couriers')}
               >
                 <div className="flex items-center gap-3">
-                  <span className="material-symbols-outlined text-xl">two_wheeler</span>
-                  <span>Flotte Livreurs</span>
+                  <Bike className="w-[18px] h-[18px] shrink-0" />
+                  {!isCollapsed && <span>Flotte Livreurs</span>}
                 </div>
-                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                  currentView === 'admin_console' && adminActiveTab === 'couriers'
-                    ? 'bg-white text-blue-700'
-                    : 'bg-emerald-100 text-emerald-800'
-                }`}>
-                  {couriers.length}
-                </span>
+                {!isCollapsed && (
+                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                    currentView === 'admin_console' && adminActiveTab === 'couriers'
+                      ? 'bg-white text-blue-700'
+                      : 'bg-emerald-100 text-emerald-800'
+                  }`}>
+                    {couriers.length}
+                  </span>
+                )}
               </button>
 
               <button
@@ -577,23 +652,22 @@ export const Sidebar: React.FC = () => {
                   setCurrentView('admin_console');
                   setAdminActiveTab('merchants');
                 }}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition-all ${
-                  currentView === 'admin_console' && adminActiveTab === 'merchants'
-                    ? 'bg-blue-600 text-white font-bold shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 font-medium'
-                }`}
+                title={`Boutiques Vendeurs (${merchants.length})`}
+                className={navItemClass(currentView === 'admin_console' && adminActiveTab === 'merchants')}
               >
                 <div className="flex items-center gap-3">
-                  <span className="material-symbols-outlined text-xl">storefront</span>
-                  <span>Boutiques Vendeurs</span>
+                  <Store className="w-[18px] h-[18px] shrink-0" />
+                  {!isCollapsed && <span>Boutiques Vendeurs</span>}
                 </div>
-                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                  currentView === 'admin_console' && adminActiveTab === 'merchants'
-                    ? 'bg-white text-blue-700'
-                    : 'bg-emerald-100 text-emerald-800'
-                }`}>
-                  {merchants.length}
-                </span>
+                {!isCollapsed && (
+                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                    currentView === 'admin_console' && adminActiveTab === 'merchants'
+                      ? 'bg-white text-blue-700'
+                      : 'bg-emerald-100 text-emerald-800'
+                  }`}>
+                    {merchants.length}
+                  </span>
+                )}
               </button>
 
               <button
@@ -603,23 +677,22 @@ export const Sidebar: React.FC = () => {
                   setCurrentView('admin_console');
                   setAdminActiveTab('disputes');
                 }}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition-all ${
-                  currentView === 'admin_console' && adminActiveTab === 'disputes'
-                    ? 'bg-red-600 text-white font-bold shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 font-medium'
-                }`}
+                title="Litiges et Support"
+                className={navItemClass(currentView === 'admin_console' && adminActiveTab === 'disputes', 'red')}
               >
                 <div className="flex items-center gap-3">
-                  <span className="material-symbols-outlined text-xl text-red-500">warning</span>
-                  <span>Litiges &amp; Support</span>
+                  <AlertTriangle className="w-[18px] h-[18px] shrink-0" />
+                  {!isCollapsed && <span>Litiges &amp; Support</span>}
                 </div>
-                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                  currentView === 'admin_console' && adminActiveTab === 'disputes'
-                    ? 'bg-white text-red-700'
-                    : 'bg-red-100 text-red-700'
-                }`}>
-                  {deliveries.filter(d => d.status === 'echec').length}
-                </span>
+                {!isCollapsed && (
+                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                    currentView === 'admin_console' && adminActiveTab === 'disputes'
+                      ? 'bg-white text-red-700'
+                      : 'bg-red-100 text-red-700'
+                  }`}>
+                    {deliveries.filter(d => d.status === 'echec').length}
+                  </span>
+                )}
               </button>
 
               <button
@@ -629,14 +702,13 @@ export const Sidebar: React.FC = () => {
                   setCurrentView('admin_console');
                   setAdminActiveTab('pricing');
                 }}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs transition-all ${
-                  currentView === 'admin_console' && adminActiveTab === 'pricing'
-                    ? 'bg-blue-600 text-white font-bold shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 font-medium'
-                }`}
+                title="Tarifs et Commissions"
+                className={navItemClass(currentView === 'admin_console' && adminActiveTab === 'pricing')}
               >
-                <span className="material-symbols-outlined text-xl">tune</span>
-                <span>Tarifs &amp; Commissions</span>
+                <div className="flex items-center gap-3">
+                  <Sliders className="w-[18px] h-[18px] shrink-0" />
+                  {!isCollapsed && <span>Tarifs &amp; Commissions</span>}
+                </div>
               </button>
 
               <button
@@ -646,19 +718,13 @@ export const Sidebar: React.FC = () => {
                   setCurrentView('admin_console');
                   setAdminActiveTab('features');
                 }}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition-all ${
-                  currentView === 'admin_console' && adminActiveTab === 'features'
-                    ? 'bg-purple-600 text-white font-bold shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 font-medium'
-                }`}
+                title="Fonctionnalités"
+                className={navItemClass(currentView === 'admin_console' && adminActiveTab === 'features', 'purple')}
               >
                 <div className="flex items-center gap-3">
-                  <span className="material-symbols-outlined text-xl text-purple-600">toggle_on</span>
-                  <span>Directeur Fonctionnalités</span>
+                  <ToggleRight className="w-[18px] h-[18px] shrink-0" />
+                  {!isCollapsed && <span>Fonctionnalités</span>}
                 </div>
-                <span className="px-1.5 py-0.2 rounded-full text-[9px] font-black bg-purple-100 text-purple-800">
-                  Directeur
-                </span>
               </button>
 
               <button
@@ -668,14 +734,13 @@ export const Sidebar: React.FC = () => {
                   setCurrentView('admin_console');
                   setAdminActiveTab('tests');
                 }}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs transition-all ${
-                  currentView === 'admin_console' && adminActiveTab === 'tests'
-                    ? 'bg-indigo-600 text-white font-bold shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 font-medium'
-                }`}
+                title="Tests et Validations"
+                className={navItemClass(currentView === 'admin_console' && adminActiveTab === 'tests', 'indigo')}
               >
-                <span className="material-symbols-outlined text-xl text-indigo-600">science</span>
-                <span>Tests &amp; Validations</span>
+                <div className="flex items-center gap-3">
+                  <FlaskConical className="w-[18px] h-[18px] shrink-0" />
+                  {!isCollapsed && <span>Tests &amp; Validations</span>}
+                </div>
               </button>
 
               <button
@@ -685,14 +750,13 @@ export const Sidebar: React.FC = () => {
                   setCurrentView('admin_console');
                   setAdminActiveTab('audit');
                 }}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs transition-all ${
-                  currentView === 'admin_console' && adminActiveTab === 'audit'
-                    ? 'bg-slate-800 text-white font-bold shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 font-medium'
-                }`}
+                title="Journal d'Audit"
+                className={navItemClass(currentView === 'admin_console' && adminActiveTab === 'audit', 'slate')}
               >
-                <span className="material-symbols-outlined text-xl">history</span>
-                <span>Journal d'Audit</span>
+                <div className="flex items-center gap-3">
+                  <History className="w-[18px] h-[18px] shrink-0" />
+                  {!isCollapsed && <span>Journal d&apos;Audit</span>}
+                </div>
               </button>
 
               <button
@@ -702,41 +766,43 @@ export const Sidebar: React.FC = () => {
                   setCurrentView('admin_console');
                   setAdminActiveTab('security');
                 }}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs transition-all ${
-                  currentView === 'admin_console' && adminActiveTab === 'security'
-                    ? 'bg-amber-600 text-white font-bold shadow-xs'
-                    : 'text-amber-800 hover:bg-amber-50 hover:text-amber-950 font-medium'
-                }`}
+                title="Whitelist et Sécurité"
+                className={navItemClass(currentView === 'admin_console' && adminActiveTab === 'security', 'amber')}
               >
-                <span className="material-symbols-outlined text-xl text-amber-600">shield_person</span>
-                <span>Whitelist &amp; Sécurité</span>
+                <div className="flex items-center gap-3">
+                  <UserCheck className="w-[18px] h-[18px] shrink-0" />
+                  {!isCollapsed && <span>Sécurité</span>}
+                </div>
               </button>
             </>
           )}
         </nav>
       </div>
 
-      {/* Footer Navigation Tabs (Help, Logout, Profile preview) - Always Pinned */}
-      <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2 shrink-0 bg-white dark:bg-slate-900 transition-colors">
+      {/* Footer Navigation Tabs */}
+      <div className={`${isCollapsed ? 'p-2.5' : 'p-4'} border-t border-slate-200 dark:border-slate-800 space-y-2 shrink-0 bg-white dark:bg-slate-900 transition-colors`}>
         <button
+          type="button"
           onClick={() =>
             showToast(
               `Support ${platformConfig.general.appName} : ${platformConfig.emails.supportEmail} • Tél : ${platformConfig.contacts.mainPhone}`,
               'info'
             )
           }
-          className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-slate-600 hover:bg-slate-50 text-xs font-medium transition-colors"
+          title="Centre d'aide"
+          className={`w-full flex items-center ${isCollapsed ? 'justify-center px-2' : 'gap-3 px-3'} py-2 rounded-xl text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium transition-colors cursor-pointer`}
         >
-          <span className="material-symbols-outlined text-lg">help</span>
-          <span>Centre d'aide</span>
+          <HelpCircle className="w-[18px] h-[18px] shrink-0" />
+          {!isCollapsed && <span>Centre d&apos;aide</span>}
         </button>
         <button
+          type="button"
           onClick={handleLogout}
-          className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-red-600 hover:bg-red-600 hover:text-white text-xs font-bold transition-all border border-red-200 bg-red-50/60 shadow-2xs active:scale-95 group cursor-pointer"
+          className={`w-full flex items-center justify-center ${isCollapsed ? 'px-2' : 'gap-2 px-3'} py-2.5 rounded-xl text-red-600 dark:text-red-400 hover:bg-red-600 hover:text-white text-xs font-bold transition-all border border-red-200 dark:border-red-900/60 bg-red-50/60 dark:bg-red-950/30 shadow-2xs active:scale-95 group cursor-pointer`}
           title="Se déconnecter de la session"
         >
-          <span className="material-symbols-outlined text-lg group-hover:-translate-x-0.5 transition-transform">logout</span>
-          <span>Se déconnecter</span>
+          <LogOut className="w-4 h-4 shrink-0" />
+          {!isCollapsed && <span>Se déconnecter</span>}
         </button>
 
         {/* Profile Card */}
@@ -757,23 +823,37 @@ export const Sidebar: React.FC = () => {
             .toUpperCase()
             .slice(0, 2) || 'BT';
 
+          const profileName =
+            effectiveNavRole === 'vendeur'
+              ? merchantSettings.storeName
+              : effectiveNavRole === 'livreur'
+              ? courierSettings.fullName
+              : 'Administrateur';
+          const profileSub =
+            effectiveNavRole === 'vendeur'
+              ? 'Vendeur Certifié'
+              : effectiveNavRole === 'livreur'
+              ? 'Livreur Certifié'
+              : 'Superviseur National';
+
           return (
-            <div className="mt-2 pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center gap-3 px-2">
+            <div
+              title={`${profileName} — ${profileSub}`}
+              className={`mt-2 pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center ${isCollapsed ? 'justify-center px-0' : 'gap-3 px-2'}`}
+            >
               <div className="w-9 h-9 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 flex items-center justify-center font-bold text-xs border border-blue-200 dark:border-blue-800 shrink-0">
                 {effectiveNavRole === 'vendeur' ? vendorInitials : effectiveNavRole === 'livreur' ? courierInitials : 'AD'}
               </div>
-              <div className="overflow-hidden min-w-0">
-                <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                  {effectiveNavRole === 'vendeur'
-                    ? merchantSettings.storeName
-                    : effectiveNavRole === 'livreur'
-                    ? courierSettings.fullName
-                    : 'Super Admin Bénin'}
-                </p>
-                <p className="text-[10px] font-bold text-emerald-600 truncate">
-                  {effectiveNavRole === 'vendeur' ? 'Vendeur Certifié' : effectiveNavRole === 'livreur' ? 'Livreur Certifié' : 'Superviseur National'}
-                </p>
-              </div>
+              {!isCollapsed && (
+                <div className="overflow-hidden min-w-0">
+                  <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                    {profileName}
+                  </p>
+                  <p className="text-[10px] font-bold text-emerald-600 truncate">
+                    {profileSub}
+                  </p>
+                </div>
+              )}
             </div>
           );
         })()}

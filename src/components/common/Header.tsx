@@ -1,4 +1,23 @@
 import React, { useState } from 'react';
+import {
+  BarChart3,
+  Bell,
+  Bike,
+  ChevronRight,
+  Crown,
+  History,
+  LayoutDashboard,
+  LogOut,
+  Mail,
+  Menu,
+  MessageSquare,
+  Plus,
+  Settings,
+  Store,
+  Truck,
+  Wallet,
+  X,
+} from 'lucide-react';
 import { useApp, type AppView } from '../../context/AppContext';
 import { LivraLinkLogo } from './LivraLinkLogo';
 import { preloadView, preloadViews } from '../../utils/viewPreloader';
@@ -58,7 +77,6 @@ export const Header: React.FC<{
       <header className="sticky top-0 z-50 w-full bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 shadow-md transition-all h-16 md:h-[72px] px-3 md:px-8 flex justify-between items-center shrink-0">
         {/* Left Cluster: Mobile Drawer Trigger + Breadcrumbs / Title */}
         <div className="flex items-center gap-1.5 sm:gap-2.5 md:gap-3 min-w-0">
-
           <button
             type="button"
             onClick={() => {
@@ -78,24 +96,24 @@ export const Header: React.FC<{
             title="Ouvrir le menu de navigation"
             aria-label="Ouvrir le menu de navigation"
           >
-            <span className="material-symbols-outlined text-xl">menu</span>
+            <Menu className="w-5 h-5" />
           </button>
 
           {breadcrumbs && breadcrumbs.length > 0 && (
             <nav className="hidden sm:flex items-center gap-1.5 text-xs font-semibold text-slate-500">
               {breadcrumbs.map((b, idx) => (
                 <React.Fragment key={idx}>
-                  {idx > 0 && <span className="material-symbols-outlined text-xs text-slate-400">chevron_right</span>}
+                  {idx > 0 && <ChevronRight className="w-3.5 h-3.5 text-slate-400" />}
                   {b.view ? (
                     <button
                       onClick={() => setCurrentView(b.view)}
                       {...preloadHandlers(b.view)}
-                      className="hover:text-blue-600 transition-colors"
+                      className="hover:text-blue-600 transition-colors cursor-pointer"
                     >
                       {b.label}
                     </button>
                   ) : (
-                    <span className={idx === breadcrumbs.length - 1 ? 'text-blue-700 font-bold' : ''}>
+                    <span className={idx === breadcrumbs.length - 1 ? 'text-blue-700 dark:text-blue-400 font-bold' : ''}>
                       {b.label}
                     </span>
                   )}
@@ -114,27 +132,25 @@ export const Header: React.FC<{
           )}
         </div>
 
-        {/* Right Cluster: Store / Driver Status, Notifications, Email Center & New Delivery CTA */}
+        {/* Right Cluster */}
         <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-          {/* Store badge for Vendor - Hidden on mobile screens to avoid title collision */}
           {effectiveNavRole === 'vendeur' && (
             <div className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 border border-blue-100 dark:border-blue-900 text-xs font-bold shadow-2xs">
-              <span className="material-symbols-outlined text-base text-blue-600 dark:text-blue-400">storefront</span>
+              <Store className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
               <span className="truncate max-w-[160px] lg:max-w-none">{merchantSettings.storeName}</span>
             </div>
           )}
 
-          {/* Action icons (Chat, Email Center, Notifications) */}
           <div className="flex items-center gap-0.5">
             {effectiveNavRole !== 'admin' && (
               <button
                 onClick={() => setCurrentView(effectiveNavRole === 'vendeur' ? 'vendeur_chat' : 'livreur_chat')}
                 {...preloadHandlers(effectiveNavRole === 'vendeur' ? 'vendeur_chat' : 'livreur_chat')}
                 className="p-1.5 sm:p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-blue-600 dark:hover:text-blue-400 transition-colors relative cursor-pointer active:scale-95"
-                title="Messagerie Directe Chat Vendeur-Livreur"
-                aria-label="Messagerie Directe"
+                title="Messagerie directe"
+                aria-label="Messagerie directe"
               >
-                <span className="material-symbols-outlined text-lg sm:text-xl">forum</span>
+                <MessageSquare className="w-5 h-5" />
                 <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
               </button>
             )}
@@ -143,10 +159,10 @@ export const Header: React.FC<{
               <button
                 onClick={openEmailCenter}
                 className="p-1.5 sm:p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-blue-600 dark:hover:text-blue-400 transition-colors relative cursor-pointer"
-                title="Centre des e-mails envoyés (Bienvenue, Codes, Sécurité)"
+                title="Centre des e-mails envoyés"
                 aria-label="Centre d'e-mails"
               >
-                <span className="material-symbols-outlined text-lg sm:text-xl">mail</span>
+                <Mail className="w-5 h-5" />
                 <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-blue-500 animate-pulse"></span>
               </button>
             )}
@@ -156,7 +172,7 @@ export const Header: React.FC<{
               title={`Centre de Notifications (${unreadCount} non lue${unreadCount > 1 ? 's' : ''})`}
               aria-label="Notifications"
             >
-              <span className="material-symbols-outlined text-lg sm:text-xl">notifications</span>
+              <Bell className="w-5 h-5" />
               {unreadCount > 0 ? (
                 <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white font-extrabold text-[10px] flex items-center justify-center animate-pulse shadow-xs border-2 border-white dark:border-slate-900">
                   {unreadCount > 9 ? '9+' : unreadCount}
@@ -165,15 +181,14 @@ export const Header: React.FC<{
             </button>
           </div>
 
-          {/* New Delivery CTA for Vendor */}
           {effectiveNavRole === 'vendeur' && currentView !== 'vendeur_new_delivery' && (
             <button
               onClick={() => setCurrentView('vendeur_new_delivery')}
               {...preloadHandlers('vendeur_new_delivery')}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-sm active:scale-95 transition-all"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-sm active:scale-95 transition-all cursor-pointer"
             >
-              <span className="material-symbols-outlined text-base">add</span>
-              <span>+ Nouvelle livraison</span>
+              <Plus className="w-4 h-4" />
+              <span>Nouvelle livraison</span>
             </button>
           )}
         </div>
@@ -187,7 +202,7 @@ export const Header: React.FC<{
               <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
                 <LivraLinkLogo size="sm" subtitle="MENU RAPIDE" />
                 <button onClick={() => setIsMobileMenuOpen(false)} className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200">
-                  <span className="material-symbols-outlined text-xl">close</span>
+                  <X className="w-5 h-5" />
                 </button>
               </div>
 
@@ -199,7 +214,7 @@ export const Header: React.FC<{
                       {...preloadHandlers('vendeur_dashboard')}
                       className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold ${currentView === 'vendeur_dashboard' ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 font-bold' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'}`}
                     >
-                      <span className="material-symbols-outlined text-lg">dashboard</span>
+                      <LayoutDashboard className="w-4 h-4" />
                       <span>Tableau de bord</span>
                     </button>
                     <button
@@ -207,15 +222,15 @@ export const Header: React.FC<{
                       {...preloadHandlers('vendeur_new_delivery')}
                       className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-bold bg-blue-600 text-white shadow-sm active:scale-95 transition-transform"
                     >
-                      <span className="material-symbols-outlined text-lg">add</span>
-                      <span>+ Nouvelle livraison</span>
+                      <Plus className="w-4 h-4" />
+                      <span>Nouvelle livraison</span>
                     </button>
                     <button
                       onClick={() => { setCurrentView('vendeur_tracking'); setIsMobileMenuOpen(false); }}
                       {...preloadHandlers('vendeur_tracking')}
                       className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold ${currentView === 'vendeur_tracking' ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 font-bold' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'}`}
                     >
-                      <span className="material-symbols-outlined text-lg">local_shipping</span>
+                      <Truck className="w-4 h-4" />
                       <span>Mes Livraisons</span>
                     </button>
                     <button
@@ -223,7 +238,7 @@ export const Header: React.FC<{
                       {...preloadHandlers('vendeur_reports')}
                       className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold ${currentView === 'vendeur_reports' ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 font-bold' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'}`}
                     >
-                      <span className="material-symbols-outlined text-lg">insights</span>
+                      <BarChart3 className="w-4 h-4" />
                       <span>Rapports &amp; Statistiques</span>
                     </button>
                     <button
@@ -231,15 +246,15 @@ export const Header: React.FC<{
                       {...preloadHandlers('vendeur_chat')}
                       className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold ${currentView === 'vendeur_chat' ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 font-bold' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'}`}
                     >
-                      <span className="material-symbols-outlined text-lg">forum</span>
-                      <span>Messagerie Chat</span>
+                      <MessageSquare className="w-4 h-4" />
+                      <span>Messagerie</span>
                     </button>
                     <button
                       onClick={() => { setCurrentView('vendeur_settings'); setIsMobileMenuOpen(false); }}
                       {...preloadHandlers('vendeur_settings')}
                       className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold ${currentView === 'vendeur_settings' ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 font-bold' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'}`}
                     >
-                      <span className="material-symbols-outlined text-lg">settings</span>
+                      <Settings className="w-4 h-4" />
                       <span>Paramètres Vendeur</span>
                     </button>
                   </>
@@ -252,7 +267,7 @@ export const Header: React.FC<{
                       {...preloadHandlers('livreur_dashboard')}
                       className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold ${currentView === 'livreur_dashboard' ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 font-bold' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'}`}
                     >
-                      <span className="material-symbols-outlined text-lg">dashboard</span>
+                      <LayoutDashboard className="w-4 h-4" />
                       <span>Tableau de bord Livreur</span>
                     </button>
                     <button
@@ -264,7 +279,7 @@ export const Header: React.FC<{
                       {...preloadHandlers('livreur_missions')}
                       className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold ${currentView === 'livreur_missions' && (courierMissionsFilter === 'en_attente' || courierMissionsFilter === 'all') ? 'bg-emerald-50 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 font-bold' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'}`}
                     >
-                      <span className="material-symbols-outlined text-lg">two_wheeler</span>
+                      <Bike className="w-4 h-4" />
                       <span>Missions disponibles</span>
                     </button>
                     <button
@@ -276,7 +291,7 @@ export const Header: React.FC<{
                       {...preloadHandlers('livreur_missions')}
                       className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold ${currentView === 'livreur_missions' && courierMissionsFilter === 'en_cours' ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 font-bold' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'}`}
                     >
-                      <span className="material-symbols-outlined text-lg">local_shipping</span>
+                      <Truck className="w-4 h-4" />
                       <span>Mes livraisons</span>
                     </button>
                     <button
@@ -288,7 +303,7 @@ export const Header: React.FC<{
                       {...preloadHandlers('livreur_missions')}
                       className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold ${currentView === 'livreur_missions' && courierMissionsFilter === 'livree' ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 font-bold' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'}`}
                     >
-                      <span className="material-symbols-outlined text-lg">history</span>
+                      <History className="w-4 h-4" />
                       <span>Historique</span>
                     </button>
                     <button
@@ -296,23 +311,23 @@ export const Header: React.FC<{
                       {...preloadHandlers('livreur_wallet')}
                       className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold ${currentView === 'livreur_wallet' ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 font-bold' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'}`}
                     >
-                      <span className="material-symbols-outlined text-lg">account_balance_wallet</span>
-                      <span>Portefeuille (0% MVP)</span>
+                      <Wallet className="w-4 h-4" />
+                      <span>Portefeuille</span>
                     </button>
                     <button
                       onClick={() => { setCurrentView('livreur_chat'); setIsMobileMenuOpen(false); }}
                       {...preloadHandlers('livreur_chat')}
                       className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold ${currentView === 'livreur_chat' ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 font-bold' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'}`}
                     >
-                      <span className="material-symbols-outlined text-lg">forum</span>
-                      <span>Messagerie Chat</span>
+                      <MessageSquare className="w-4 h-4" />
+                      <span>Messagerie</span>
                     </button>
                     <button
                       onClick={() => { setCurrentView('livreur_settings'); setIsMobileMenuOpen(false); }}
                       {...preloadHandlers('livreur_settings')}
                       className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold ${currentView === 'livreur_settings' ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 font-bold' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'}`}
                     >
-                      <span className="material-symbols-outlined text-lg">settings</span>
+                      <Settings className="w-4 h-4" />
                       <span>Paramètres Livreur</span>
                     </button>
                   </>
@@ -330,7 +345,7 @@ export const Header: React.FC<{
                         }}
                         className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold bg-blue-50 text-blue-900 hover:bg-blue-100 border border-blue-200"
                       >
-                        <span className="material-symbols-outlined text-base text-blue-600">storefront</span>
+                        <Store className="w-4 h-4 text-blue-600" />
                         <span>Espace Vendeur</span>
                       </button>
                     )}
@@ -344,7 +359,7 @@ export const Header: React.FC<{
                         }}
                         className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-900 hover:bg-emerald-100 border border-emerald-200"
                       >
-                        <span className="material-symbols-outlined text-base text-emerald-600">two_wheeler</span>
+                        <Bike className="w-4 h-4 text-emerald-600" />
                         <span>Espace Livreur</span>
                       </button>
                     )}
@@ -362,8 +377,8 @@ export const Header: React.FC<{
                       }`}
                     >
                       <div className="flex items-center gap-2.5">
-                        <span className="text-base">👑</span>
-                        <span>Dashboard Admin</span>
+                        <Crown className="w-4 h-4 text-amber-600" />
+                        <span>Console Admin</span>
                       </div>
                       <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping"></span>
                     </button>
@@ -372,7 +387,7 @@ export const Header: React.FC<{
               </div>
             </div>
 
-            <div className="pt-4 border-t border-slate-200 space-y-2">
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
               <button
                 onClick={async () => {
                   setIsMobileMenuOpen(false);
@@ -380,7 +395,7 @@ export const Header: React.FC<{
                 }}
                 className="w-full flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 rounded-xl border border-red-200"
               >
-                <span className="material-symbols-outlined text-base">logout</span>
+                <LogOut className="w-4 h-4" />
                 <span>Se déconnecter de LivraLink</span>
               </button>
             </div>

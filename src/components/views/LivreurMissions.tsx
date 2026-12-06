@@ -8,6 +8,7 @@ import { EmptyState } from '../common/EmptyState';
 import { PaginationControls } from '../common/PaginationControls';
 import { GoogleMapDelivery } from '../maps/GoogleMapDelivery';
 import { GoogleMapsGroundingAssistant } from '../maps/GoogleMapsGroundingAssistant';
+import { getLiveOrderCourierPosition } from '../../utils/dispatchEngine';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import {
   calculateDistanceKm,
@@ -16,6 +17,22 @@ import {
   getLocationForCommune,
   RouteEstimationResult,
 } from '../../config/maps';
+import {
+  Bike,
+  CheckCircle2,
+  Clock,
+  Crosshair,
+  Map as MapIcon,
+  MapPin,
+  MessageCircle,
+  MessagesSquare,
+  Package,
+  Route,
+  Search,
+  ShieldCheck,
+  Star,
+  Store,
+} from 'lucide-react';
 
 export const LivreurMissions: React.FC = () => {
   const {
@@ -186,7 +203,7 @@ export const LivreurMissions: React.FC = () => {
             <div className="flex items-center gap-3">
               <div className="flex items-center gap-2">
                 <span className="p-2 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
-                  <span className="material-symbols-outlined text-xl">two_wheeler</span>
+                  <Bike className="w-5 h-5" />
                 </span>
                 <div>
                   <h1 className="text-lg font-bold text-slate-900 dark:text-white">Mes Courses du Jour</h1>
@@ -205,7 +222,7 @@ export const LivreurMissions: React.FC = () => {
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                 }`}
               >
-                <span className="material-symbols-outlined text-sm">my_location</span>
+                <Crosshair className="w-3.5 h-3.5" />
                 <span>{gpsTrackingStatus === 'active' ? 'GPS Actif' : 'Actualiser GPS'}</span>
               </button>
               <button
@@ -218,10 +235,26 @@ export const LivreurMissions: React.FC = () => {
                 }`}
               >
                 <span className={`w-2 h-2 rounded-full ${courierSettings.isAvailable ? 'bg-emerald-600 animate-ping' : 'bg-slate-500'}`}></span>
-                <span>{courierSettings.isAvailable ? 'En Ligne 🟢' : 'En Pause ⏸️'}</span>
+                <span>{courierSettings.isAvailable ? 'En Ligne' : 'En Pause'}</span>
               </button>
             </div>
           </div>
+
+          {/* GPS Denied Warning */}
+          {gpsTrackingStatus === 'denied' && (
+            <div className="p-3.5 rounded-2xl border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-900 dark:text-red-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <span>
+                Accès GPS refusé par votre navigateur. Réactivez la géolocalisation pour apparaître sur la carte des vendeurs et transmettre votre position en course.
+              </span>
+              <button
+                type="button"
+                onClick={() => void syncCourierGpsPosition()}
+                className="px-3.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs shrink-0 cursor-pointer"
+              >
+                Réessayer GPS
+              </button>
+            </div>
+          )}
 
           {/* KYC Status Warning Banner */}
           {(() => {
@@ -240,7 +273,7 @@ export const LivreurMissions: React.FC = () => {
               <div className="p-4 sm:p-5 rounded-3xl bg-amber-500/10 border-2 border-amber-500/40 text-amber-950 dark:text-amber-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm animate-in fade-in">
                 <div className="flex items-start gap-3 min-w-0">
                   <div className="w-10 h-10 rounded-2xl bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-md">
-                    <span className="material-symbols-outlined text-xl">verified_user</span>
+                    <ShieldCheck className="w-5 h-5" />
                   </div>
                   <div>
                     <h3 className="font-extrabold text-sm text-amber-950 dark:text-amber-100">
@@ -307,7 +340,7 @@ export const LivreurMissions: React.FC = () => {
             {/* Search Input */}
             <div className="relative w-full sm:w-64">
               <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                <span className="material-symbols-outlined text-base">search</span>
+                <Search className="w-4 h-4" />
               </span>
               <input
                 type="text"
@@ -395,8 +428,9 @@ export const LivreurMissions: React.FC = () => {
                            order.status === 'echec' ? 'Échec' : 'Proposition exclusive'}
                         </span>
                         {order.status === 'en_attente' && !order.courier && order.targetIsPreferred && (
-                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-bold">
-                            ⭐ Livreur préféré
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-bold">
+                            <Star className="w-3 h-3 fill-amber-500 text-amber-600" />
+                            <span>Livreur préféré</span>
                           </span>
                         )}
                         {order.status === 'en_attente' && !order.courier && typeof order.targetCourierDistanceKm === 'number' && (
@@ -405,8 +439,9 @@ export const LivreurMissions: React.FC = () => {
                           </span>
                         )}
                         {offerRemainingSec !== null && (
-                          <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-800 text-[11px] font-black font-mono">
-                            ⏳ {offerRemainingSec}s restantes
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 text-red-800 text-[11px] font-black font-mono">
+                            <Clock className="w-3 h-3" />
+                            <span>{offerRemainingSec}s restantes</span>
                           </span>
                         )}
                         <span className="text-xs text-slate-500 font-medium">
@@ -416,7 +451,7 @@ export const LivreurMissions: React.FC = () => {
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs pt-1">
                         <div className="flex items-start gap-2 min-w-0 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                          <span className="material-symbols-outlined text-base text-blue-600 shrink-0 mt-0.5">store</span>
+                          <Store className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
                           <div className="min-w-0 flex-1">
                             <span className="text-slate-400 font-medium block text-[10px] uppercase tracking-wider">Point de ramassage</span>
                             <p className="text-slate-900 font-bold truncate">{order.pickupLocation.name}</p>
@@ -425,7 +460,7 @@ export const LivreurMissions: React.FC = () => {
                         </div>
 
                         <div className="flex items-start gap-2 min-w-0 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                          <span className="material-symbols-outlined text-base text-emerald-600 shrink-0 mt-0.5">person_pin_circle</span>
+                          <MapPin className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                           <div className="min-w-0 flex-1">
                             <span className="text-slate-400 font-medium block text-[10px] uppercase tracking-wider">Point de livraison</span>
                             <p className="text-slate-900 font-bold truncate">{order.clientName}</p>
@@ -439,7 +474,7 @@ export const LivreurMissions: React.FC = () => {
                           Colis : <strong className="text-slate-900">{order.itemDescription}</strong>
                         </span>
                         <span className="bg-indigo-50 text-indigo-800 border border-indigo-200 px-2.5 py-1 rounded-lg text-[11px] inline-flex items-center gap-1">
-                          <span className="material-symbols-outlined text-xs text-indigo-600">schedule</span>
+                          <Clock className="w-3 h-3 text-indigo-600" />
                           <span>
                             Trajet : <strong className="text-indigo-900">{displayKm} km • ~{displayDuration}</strong>
                           </span>
@@ -458,34 +493,34 @@ export const LivreurMissions: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setExpandedMapOrderId(isMapExpanded ? null : order.id)}
-                        className={`min-h-[44px] px-3 rounded-xl text-xs font-bold flex items-center gap-1 transition-colors active:scale-95 cursor-pointer ${
+                        className={`min-h-[44px] px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors active:scale-95 cursor-pointer ${
                           isMapExpanded
                             ? 'bg-indigo-600 text-white shadow-xs'
                             : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200'
                         }`}
                         title="Visualiser le trajet et le temps estimé sur Google Maps"
                       >
-                        <span className="material-symbols-outlined text-base">map</span>
+                        <MapIcon className="w-4 h-4" />
                         <span>{isMapExpanded ? 'Masquer carte' : 'Trajet & Durée'}</span>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => handleWhatsApp(order)}
-                        className="min-h-[44px] px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-xl text-xs font-bold flex items-center gap-1 transition-colors active:scale-95"
+                        className="min-h-[44px] px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors active:scale-95"
                         title="Contacter le client sur WhatsApp"
                       >
-                        <span className="material-symbols-outlined text-base">chat</span>
+                        <MessageCircle className="w-4 h-4" />
                         <span>WhatsApp</span>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => openChatModal(order)}
-                        className="min-h-[44px] px-3 bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300 rounded-xl text-xs font-bold flex items-center gap-1 transition-colors active:scale-95"
+                        className="min-h-[44px] px-3 bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors active:scale-95"
                         title="Discuter directement avec le vendeur"
                       >
-                        <span className="material-symbols-outlined text-base">forum</span>
+                        <MessagesSquare className="w-4 h-4" />
                         <span>Chat Vendeur</span>
                       </button>
 
@@ -503,13 +538,13 @@ export const LivreurMissions: React.FC = () => {
                             type="button"
                             disabled={processingId === order.id}
                             onClick={() => handleAcceptOrder(order.id)}
-                            className="min-h-[44px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black shadow-xs active:scale-95 transition-all disabled:opacity-50 flex items-center justify-center gap-1 flex-1 sm:flex-initial"
+                            className="min-h-[44px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black shadow-xs active:scale-95 transition-all disabled:opacity-50 flex items-center justify-center gap-1.5 flex-1 sm:flex-initial"
                           >
                             {processingId === order.id ? (
                               <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
                             ) : (
                               <>
-                                <span className="material-symbols-outlined text-sm">check_circle</span>
+                                <CheckCircle2 className="w-4 h-4" />
                                 <span>Accepter</span>
                               </>
                             )}
@@ -528,7 +563,7 @@ export const LivreurMissions: React.FC = () => {
                             <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
                           ) : (
                             <>
-                              <span className="material-symbols-outlined text-base">inventory</span>
+                              <Package className="w-4 h-4" />
                               <span>Valider Récupération Colis</span>
                             </>
                           )}
@@ -541,14 +576,14 @@ export const LivreurMissions: React.FC = () => {
                           onClick={() => handleOpenPOD(order)}
                           className="min-h-[44px] flex-1 sm:flex-initial px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-sm active:scale-95 transition-all flex items-center justify-center gap-1.5"
                         >
-                          <span className="material-symbols-outlined text-base">verified_user</span>
+                          <ShieldCheck className="w-4 h-4" />
                           <span>Valider POD (Preuve) (OTP + Photo + Signature)</span>
                         </button>
                       )}
 
                       {order.status === 'livree' && (
-                        <span className="min-h-[44px] px-3.5 py-2 bg-emerald-50 text-emerald-700 rounded-xl text-xs font-bold flex items-center gap-1">
-                          <span className="material-symbols-outlined text-base">check_circle</span>
+                        <span className="min-h-[44px] px-3.5 py-2 bg-emerald-50 text-emerald-700 rounded-xl text-xs font-bold flex items-center gap-1.5">
+                          <CheckCircle2 className="w-4 h-4" />
                           <span>Terminée &amp; Certifiée</span>
                         </span>
                       )}
@@ -559,8 +594,8 @@ export const LivreurMissions: React.FC = () => {
                       <div className="pt-2 border-t border-slate-100 space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
                           <span className="font-bold text-slate-800 flex items-center gap-1.5">
-                            <span className="material-symbols-outlined text-sm text-blue-600">route</span>
-                            <span>Itinéraire Retrait ➔ Livraison ({order.pickupLocation.commune} ➔ {order.dropoffLocation.commune})</span>
+                            <Route className="w-4 h-4 text-blue-600" />
+                            <span>Itinéraire Retrait → Livraison ({order.pickupLocation.commune} → {order.dropoffLocation.commune})</span>
                           </span>
                           <span className="text-[11px] font-bold text-indigo-700">
                             Estimation : ~{displayDuration} ({displayKm} km)
@@ -571,11 +606,7 @@ export const LivreurMissions: React.FC = () => {
                           destination={dropoffCoords}
                           originLabel={`Retrait : ${order.pickupLocation.name}`}
                           destinationLabel={`Livraison : ${order.clientName}`}
-                          courierPosition={
-                            order.courierLat && order.courierLng
-                              ? { lat: order.courierLat, lng: order.courierLng }
-                              : undefined
-                          }
+                          courierPosition={getLiveOrderCourierPosition(order, nowMs)}
                           courierName={order.courier?.name || 'Vous (Livreur)'}
                           heightClass="h-[260px]"
                           onRouteCalculated={(result) =>

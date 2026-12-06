@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Banknote, CheckCircle2, Clock, LocateFixed, Map, MapPin, Star, Store, X, Zap } from 'lucide-react';
 
 export interface PriorityMissionAlert {
   id: string;
@@ -91,7 +92,8 @@ export const PriorityMissionNotificationBanner: React.FC<PriorityMissionNotifica
             <div className="flex items-center gap-1.5 flex-wrap">
               <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-xs font-black tracking-wide uppercase">
                 <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
-                <span>{alert.isPreferred ? '⭐ Livreur Préféré' : '⚡ Offre Ciblée GPS'}</span>
+                {alert.isPreferred ? <Star className="w-3.5 h-3.5 fill-amber-300 text-amber-300" /> : <Zap className="w-3.5 h-3.5" />}
+                <span>{alert.isPreferred ? 'Livreur Préféré' : 'Offre Ciblée GPS'}</span>
               </div>
               {typeof alert.offerAttempt === 'number' && alert.offerAttempt > 1 && (
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
@@ -101,8 +103,9 @@ export const PriorityMissionNotificationBanner: React.FC<PriorityMissionNotifica
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              <span className="text-[11px] font-mono font-bold text-amber-400/90 bg-slate-800/80 px-2 py-0.5 rounded-md border border-slate-700">
-                ⏱️ {secondsLeft}s
+              <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold text-amber-400/90 bg-slate-800/80 px-2 py-0.5 rounded-md border border-slate-700">
+                <Clock className="w-3 h-3" />
+                <span>{secondsLeft}s</span>
               </span>
               <button
                 type="button"
@@ -110,7 +113,7 @@ export const PriorityMissionNotificationBanner: React.FC<PriorityMissionNotifica
                 className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors"
                 title="Réduire la bannière"
               >
-                <span className="material-symbols-outlined text-lg leading-none">close</span>
+                <X className="w-4 h-4" />
               </button>
             </div>
           </div>
@@ -123,7 +126,7 @@ export const PriorityMissionNotificationBanner: React.FC<PriorityMissionNotifica
                   {alert.orderId} • {alert.itemDescription || 'Colis Express'}
                 </h4>
                 <p className="text-xs text-slate-300 mt-0.5 flex items-center gap-1 flex-wrap">
-                  <span className="material-symbols-outlined text-amber-400 text-sm">storefront</span>
+                  <Store className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                   <span className="font-medium text-amber-200">{alert.pickupName}</span>
                   <span className="text-slate-500">•</span>
                   <span className="text-slate-400">{alert.pickupCommune}</span>
@@ -141,21 +144,23 @@ export const PriorityMissionNotificationBanner: React.FC<PriorityMissionNotifica
             <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800 text-xs">
               <div className="bg-slate-800/60 p-2 rounded-xl border border-slate-700/60">
                 <span className="text-slate-400 text-[10px] uppercase font-bold block">Destination</span>
-                <span className="font-bold text-slate-200 truncate block">
-                  📍 {alert.dropoffCommune}
+                <span className="font-bold text-slate-200 flex items-center gap-1 mt-0.5 truncate">
+                  <MapPin className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                  <span className="truncate">{alert.dropoffCommune}</span>
                 </span>
               </div>
               <div className="bg-slate-800/60 p-2 rounded-xl border border-slate-700/60">
                 <span className="text-slate-400 text-[10px] uppercase font-bold block">À encaisser (COD)</span>
-                <span className="font-bold text-amber-300 font-mono block">
-                  💵 {alert.itemValueCOD ? `${alert.itemValueCOD.toLocaleString('fr-FR')} F` : '0 F (Payé)'}
+                <span className="font-bold text-amber-300 font-mono flex items-center gap-1 mt-0.5">
+                  <Banknote className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>{alert.itemValueCOD ? `${alert.itemValueCOD.toLocaleString('fr-FR')} F` : '0 F (Payé)'}</span>
                 </span>
               </div>
             </div>
 
             <div className="flex items-center justify-between gap-1.5 text-[11px] text-slate-400 pt-1">
               <span className="flex items-center gap-1">
-                <span className="material-symbols-outlined text-xs text-emerald-400">my_location</span>
+                <LocateFixed className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                 <span>
                   {typeof alert.distanceKm === 'number'
                     ? `À ${alert.distanceKm.toFixed(1)} km du point de collecte`
@@ -176,7 +181,7 @@ export const PriorityMissionNotificationBanner: React.FC<PriorityMissionNotifica
                 }}
                 className="w-full py-2.5 px-2.5 rounded-xl bg-red-950/70 hover:bg-red-900 text-red-200 font-bold text-xs border border-red-800/60 active:scale-95 transition-all flex items-center justify-center gap-1 cursor-pointer"
               >
-                <span className="material-symbols-outlined text-sm">close</span>
+                <X className="w-3.5 h-3.5" />
                 <span>Refuser</span>
               </button>
             ) : (
@@ -198,7 +203,7 @@ export const PriorityMissionNotificationBanner: React.FC<PriorityMissionNotifica
                 }}
                 className="w-full py-2.5 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs border border-slate-700 active:scale-95 transition-all flex items-center justify-center gap-1 cursor-pointer"
               >
-                <span className="material-symbols-outlined text-sm">map</span>
+                <Map className="w-3.5 h-3.5" />
                 <span>Détails</span>
               </button>
             )}
@@ -211,7 +216,7 @@ export const PriorityMissionNotificationBanner: React.FC<PriorityMissionNotifica
               }}
               className={`${onViewDetails ? 'col-span-1' : 'col-span-2'} w-full py-2.5 px-3 rounded-xl bg-linear-to-r from-amber-500 to-emerald-500 hover:from-amber-600 hover:to-emerald-600 text-slate-950 font-black text-xs tracking-wide shadow-lg shadow-amber-500/20 active:scale-95 transition-all flex items-center justify-center gap-1 cursor-pointer`}
             >
-              <span className="material-symbols-outlined text-base">check_circle</span>
+              <CheckCircle2 className="w-4 h-4" />
               <span>Accepter</span>
             </button>
           </div>

@@ -14,6 +14,81 @@ import { buildSandboxedEmailPreviewDocument } from '../../utils/htmlSanitizer';
 import { getLocationForCommune } from '../../config/maps';
 import { TableSkeleton } from '../common/LoadingSkeleton';
 import { ResetUserAccessModal, TargetResetUser } from '../modals/ResetUserAccessModal';
+import { useSidebarCollapsed } from '../../hooks/useSidebarCollapsed';
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowLeft,
+  BadgeCheck,
+  Ban,
+  BarChart3,
+  Bike,
+  Camera,
+  Check,
+  CheckCircle2,
+  Clock,
+  Cpu,
+  Crown,
+  Download,
+  Eye,
+  FileText,
+  FlaskConical,
+  Gauge,
+  Hash,
+  History,
+  ImageOff,
+  KeyRound,
+  Landmark,
+  LayoutDashboard,
+  ListChecks,
+  Loader2,
+  Lock,
+  LogOut,
+  Mail,
+  MailCheck,
+  Map as MapIcon,
+  MapPin,
+  Megaphone,
+  Menu,
+  MessageCircle,
+  MinusCircle,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PenTool,
+  Pencil,
+  Phone,
+  Play,
+  PlusCircle,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Search,
+  Send,
+  Shield,
+  ShieldAlert,
+  ShieldCheck,
+  Sliders,
+  Sparkles,
+  Store,
+  ToggleRight,
+  Trash2,
+  Truck,
+  User,
+  UserCheck,
+  UserCog,
+  UserPlus,
+  UserSearch,
+  UserX,
+  Users,
+  Wallet,
+  Banknote,
+  Wifi,
+  X,
+  XCircle,
+  Zap,
+  ZoomIn,
+  Settings,
+} from 'lucide-react';
 
 const AdminOverviewDashboard = React.lazy(() => import('./AdminOverviewDashboard').then((m) => ({ default: m.AdminOverviewDashboard })));
 const AdminCommunicationsSection = React.lazy(() => import('../admin/AdminCommunicationsSection').then((m) => ({ default: m.AdminCommunicationsSection })));
@@ -39,10 +114,35 @@ import {
   processEmailQueue,
 } from '../../services/emailService';
 
+const ADMIN_SIDEBAR_ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
+  dashboard: LayoutDashboard,
+  local_shipping: Truck,
+  group: Users,
+  person_search: UserSearch,
+  storefront: Store,
+  two_wheeler: Bike,
+  verified_user: ShieldCheck,
+  warning: AlertTriangle,
+  tune: Sliders,
+  account_balance: Landmark,
+  campaign: Megaphone,
+  mark_email_read: MailCheck,
+  mail: Mail,
+  call: Phone,
+  settings: Settings,
+  toggle_on: ToggleRight,
+  admin_panel_settings: ShieldAlert,
+  shield_person: UserCheck,
+  history: History,
+  science: FlaskConical,
+};
+
 const AdminSidebarContent: React.FC<{
   activeTab: string;
   onSelectTab: (tab: any) => void;
   onCloseMobile?: () => void;
+  isCollapsed?: boolean;
+  onToggleCollapse?: () => void;
   deliveriesCount: number;
   usersCount: number;
   kycPendingCount: number;
@@ -58,6 +158,8 @@ const AdminSidebarContent: React.FC<{
   activeTab,
   onSelectTab,
   onCloseMobile,
+  isCollapsed = false,
+  onToggleCollapse,
   deliveriesCount,
   usersCount,
   kycPendingCount,
@@ -70,6 +172,8 @@ const AdminSidebarContent: React.FC<{
   appName = 'LivraLink',
   adminRoleLabel = 'Console Admin',
 }) => {
+  const effectiveCollapsed = Boolean(isCollapsed && !onCloseMobile);
+
   const rawCategories: Array<{
     group: string;
     items: Array<{
@@ -110,20 +214,20 @@ const AdminSidebarContent: React.FC<{
       group: 'COMMUNICATIONS & CONTACTS',
       items: [
         { id: 'communications', label: 'Diffusion & Annonces', icon: 'campaign', badge: 'Diffuser', badgeColor: 'bg-amber-400 text-slate-950 font-extrabold', permission: 'notifications.manage' },
-        { id: 'email_templates', label: 'Adresses & 14 Modèles E-mail', icon: 'mark_email_read', badge: '14', badgeColor: 'bg-indigo-950 text-indigo-300 border border-indigo-800', permission: 'emails.read' },
+        { id: 'email_templates', label: 'Modèles E-mail', icon: 'mark_email_read', badge: '14', badgeColor: 'bg-indigo-950 text-indigo-300 border border-indigo-800', permission: 'emails.read' },
         { id: 'email_settings', label: 'Passerelle Gmail SMTP', icon: 'mail', badge: 'Gmail', badgeColor: 'bg-emerald-950 text-emerald-300 border border-emerald-800', permission: 'emails.manage' },
-        { id: 'contacts', label: 'Numéros Officiels (8)', icon: 'call', permission: 'contacts.manage' },
+        { id: 'contacts', label: 'Numéros Officiels', icon: 'call', permission: 'contacts.manage' },
       ],
     },
     {
       group: 'SYSTÈME, RBAC & AUDIT',
       items: [
         { id: 'general_settings', label: 'Paramètres Généraux', icon: 'settings', permission: 'settings.manage' },
-        { id: 'features', label: 'Directeur Fonctionnalités', icon: 'toggle_on', badge: 'Directeur', badgeColor: 'bg-purple-900/80 text-purple-200 border border-purple-700', permission: 'settings.manage' },
-        { id: 'rbac_admins', label: 'Admins & Rôles RBAC (7)', icon: 'admin_panel_settings', badge: 'RBAC', badgeColor: 'bg-amber-950 text-amber-300 border border-amber-700', permission: 'admins.manage' },
-        { id: 'security', label: 'Whitelist Google & Pare-feu', icon: 'shield_person', permission: 'admins.manage' },
+        { id: 'features', label: 'Fonctionnalités', icon: 'toggle_on', permission: 'settings.manage' },
+        { id: 'rbac_admins', label: 'Admins & Rôles RBAC', icon: 'admin_panel_settings', badge: 'RBAC', badgeColor: 'bg-amber-950 text-amber-300 border border-amber-700', permission: 'admins.manage' },
+        { id: 'security', label: 'Whitelist & Sécurité', icon: 'shield_person', permission: 'admins.manage' },
         { id: 'audit', label: 'Journal d\'Audit Serveur', icon: 'history', permission: 'audit.read' },
-        { id: 'tests', label: 'Suite Tests (8 Pôles)', icon: 'science', badge: '8/8', badgeColor: 'bg-indigo-950 text-indigo-300 border border-indigo-800', permission: 'overview.view' },
+        { id: 'tests', label: 'Tests & Validations', icon: 'science', permission: 'overview.view' },
       ],
     },
   ];
@@ -135,45 +239,63 @@ const AdminSidebarContent: React.FC<{
     .filter((cat) => cat.items.length > 0);
 
   return (
-    <aside className="w-64 bg-slate-900 text-slate-200 border-r border-slate-800/90 flex flex-col h-full shrink-0 select-none shadow-xl">
+    <aside
+      className={`${
+        effectiveCollapsed ? 'w-[76px]' : 'w-64'
+      } bg-slate-900 text-slate-200 border-r border-slate-800/90 flex flex-col h-full shrink-0 select-none shadow-xl transition-[width] duration-200 ease-in-out overflow-hidden`}
+    >
       {/* Brand Header */}
-      <div className="p-4 border-b border-slate-800 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-amber-500 via-indigo-600 to-purple-600 p-0.5 shadow-md flex items-center justify-center text-slate-950 font-extrabold text-base shrink-0">
-            👑
+      <div className={`p-3 border-b border-slate-800 flex ${effectiveCollapsed ? 'flex-col items-center gap-2' : 'items-center justify-between gap-2'}`}>
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-amber-500 via-indigo-600 to-purple-600 p-0.5 shadow-md flex items-center justify-center text-slate-950 shrink-0">
+            <Crown className="w-5 h-5" />
           </div>
-          <div>
-            <div className="font-extrabold text-sm text-white tracking-tight leading-tight">
-              {appName}
+          {!effectiveCollapsed && (
+            <div className="min-w-0">
+              <div className="font-extrabold text-sm text-white tracking-tight leading-tight truncate">
+                {appName}
+              </div>
+              <p className="text-[10px] font-mono font-bold text-amber-400 uppercase tracking-wider truncate max-w-[130px]">
+                {adminRoleLabel}
+              </p>
             </div>
-            <p className="text-[10px] font-mono font-bold text-amber-400 uppercase tracking-wider truncate max-w-[140px]">
-              {adminRoleLabel}
-            </p>
-          </div>
+          )}
         </div>
-        {onCloseMobile && (
+        {onCloseMobile ? (
           <button
             type="button"
             onClick={onCloseMobile}
             className="md:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
           >
-            <span className="material-symbols-outlined text-xl">close</span>
+            <X className="w-5 h-5" />
           </button>
-        )}
+        ) : onToggleCollapse ? (
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            aria-label={effectiveCollapsed ? 'Déplier la barre latérale admin' : 'Réduire la barre latérale admin'}
+            aria-expanded={!effectiveCollapsed}
+            title={effectiveCollapsed ? 'Déplier le menu' : 'Réduire le menu'}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+          >
+            {effectiveCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+          </button>
+        ) : null}
       </div>
 
       {/* Direct Switchers to Vendeur & Livreur Spaces */}
-      <div className="p-3 border-b border-slate-800/80 bg-slate-950/40 space-y-2">
+      <div className={`${effectiveCollapsed ? 'p-2' : 'p-3'} border-b border-slate-800/80 bg-slate-950/40 space-y-2`}>
         <button
           type="button"
           onClick={() => {
             if (onCloseMobile) onCloseMobile();
             onOpenVendorSpace();
           }}
-          className="w-full py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow-sm transition-all active:scale-95 cursor-pointer"
+          title="Espace Vendeur"
+          className={`w-full py-2.5 ${effectiveCollapsed ? 'px-2' : 'px-3'} rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow-sm transition-all active:scale-95 cursor-pointer`}
         >
-          <span className="material-symbols-outlined text-sm">storefront</span>
-          <span>Espace Vendeur</span>
+          <Store className="w-4 h-4 shrink-0" />
+          {!effectiveCollapsed && <span>Espace Vendeur</span>}
         </button>
         <button
           type="button"
@@ -181,44 +303,50 @@ const AdminSidebarContent: React.FC<{
             if (onCloseMobile) onCloseMobile();
             onOpenCourierSpace();
           }}
-          className="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow-sm transition-all active:scale-95 cursor-pointer"
+          title="Espace Livreur"
+          className={`w-full py-2.5 ${effectiveCollapsed ? 'px-2' : 'px-3'} rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow-sm transition-all active:scale-95 cursor-pointer`}
         >
-          <span className="material-symbols-outlined text-sm">two_wheeler</span>
-          <span>Espace Livreur</span>
+          <Bike className="w-4 h-4 shrink-0" />
+          {!effectiveCollapsed && <span>Espace Livreur</span>}
         </button>
       </div>
 
       {/* Navigation Sections */}
-      <div className="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-5">
+      <div className={`flex-1 overflow-y-auto custom-scrollbar ${effectiveCollapsed ? 'p-2 space-y-3' : 'p-3 space-y-5'}`}>
         {categories.map((cat, idx) => (
           <div key={idx} className="space-y-1">
-            <div className="px-2 text-[10px] font-black text-slate-500 tracking-wider uppercase mb-1">
-              {cat.group}
-            </div>
+            {!effectiveCollapsed && (
+              <div className="px-2 text-[10px] font-black text-slate-500 tracking-wider uppercase mb-1">
+                {cat.group}
+              </div>
+            )}
             {cat.items.map((item) => {
               const isActive = activeTab === item.id;
+              const IconComp = ADMIN_SIDEBAR_ICON_MAP[item.icon] || LayoutDashboard;
               return (
                 <button
                   key={item.id}
                   type="button"
+                  title={item.badge ? `${item.label} (${item.badge})` : item.label}
                   onClick={() => {
                     onSelectTab(item.id);
                     if (onCloseMobile) onCloseMobile();
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition-all active:scale-95 cursor-pointer ${
+                  className={`w-full flex items-center ${effectiveCollapsed ? 'justify-center px-2' : 'justify-between px-3'} py-2.5 rounded-xl text-xs transition-all active:scale-95 cursor-pointer ${
                     isActive
                       ? 'bg-amber-400 text-slate-950 font-black shadow-md'
                       : 'text-slate-300 hover:bg-slate-800/80 hover:text-white font-medium'
                   }`}
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className={`material-symbols-outlined text-lg shrink-0 ${isActive ? 'text-slate-950' : 'text-slate-400'}`}>
-                      {item.icon}
-                    </span>
-                    <span className="truncate">{item.label}</span>
+                  <div className="flex items-center gap-2.5 min-w-0 relative">
+                    <IconComp className={`w-4 h-4 shrink-0 ${isActive ? 'text-slate-950' : 'text-slate-400'}`} />
+                    {effectiveCollapsed && item.badge && (
+                      <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-400" />
+                    )}
+                    {!effectiveCollapsed && <span className="truncate">{item.label}</span>}
                   </div>
-                  {item.badge && (
+                  {!effectiveCollapsed && item.badge && (
                     <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold shrink-0 ml-1 ${isActive ? 'bg-slate-950 text-amber-300' : item.badgeColor}`}>
                       {item.badge}
                     </span>
@@ -231,14 +359,19 @@ const AdminSidebarContent: React.FC<{
       </div>
 
       {/* User Footer Profile */}
-      <div className="p-3 border-t border-slate-800 bg-slate-950/80 flex items-center gap-2.5 text-xs text-slate-300">
+      <div
+        title="Pamphile Gbede — pamphile.gbede@gmail.com"
+        className={`p-3 border-t border-slate-800 bg-slate-950/80 flex items-center ${effectiveCollapsed ? 'justify-center' : 'gap-2.5'} text-xs text-slate-300`}
+      >
         <div className="w-8 h-8 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/40 flex items-center justify-center font-bold text-xs shrink-0">
           PG
         </div>
-        <div className="min-w-0 flex-1">
-          <p className="font-bold text-white truncate text-xs">Pamphile Gbede</p>
-          <p className="text-[10px] text-emerald-400 font-mono truncate">pamphile.gbede@gmail.com</p>
-        </div>
+        {!effectiveCollapsed && (
+          <div className="min-w-0 flex-1">
+            <p className="font-bold text-white truncate text-xs">Pamphile Gbede</p>
+            <p className="text-[10px] text-emerald-400 font-mono truncate">pamphile.gbede@gmail.com</p>
+          </div>
+        )}
       </div>
     </aside>
   );
@@ -309,6 +442,8 @@ export const AdminConsole: React.FC = () => {
     hasAdminPermission,
     adminRoleId,
   } = useApp();
+
+  const { isCollapsed: isAdminSidebarCollapsed, toggleCollapsed: toggleAdminSidebarCollapsed } = useSidebarCollapsed();
 
   // Whitelist management state
   const [newAdminEmailInput, setNewAdminEmailInput] = useState('');
@@ -1321,7 +1456,7 @@ export const AdminConsole: React.FC = () => {
       <div className="min-h-full flex-1 w-full overflow-y-auto custom-scrollbar bg-slate-950 flex flex-col items-center justify-center p-4 py-12 text-white font-['Plus_Jakarta_Sans'] relative">
         <div className="w-full max-w-md bg-slate-900/90 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl space-y-6 text-center">
           <div className="w-20 h-20 mx-auto rounded-3xl bg-red-500/10 border border-red-500/30 flex items-center justify-center">
-            <span className="material-symbols-outlined text-4xl text-red-400">shield_lock</span>
+            <ShieldAlert className="w-10 h-10 text-red-400" />
           </div>
 
           <div className="space-y-2">
@@ -1373,6 +1508,8 @@ export const AdminConsole: React.FC = () => {
         <AdminSidebarContent
           activeTab={activeViewTab}
           onSelectTab={setActiveViewTab}
+          isCollapsed={isAdminSidebarCollapsed}
+          onToggleCollapse={toggleAdminSidebarCollapsed}
           deliveriesCount={activeDeliveriesCount}
           usersCount={couriers.length + merchants.length}
           kycPendingCount={kycRequests.filter(k => k.status === 'en_attente').length}
@@ -1426,7 +1563,7 @@ export const AdminConsole: React.FC = () => {
               className="md:hidden p-2 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 shrink-0 cursor-pointer"
               title="Menu Admin Sidebar"
             >
-              <span className="material-symbols-outlined text-xl">menu</span>
+              <Menu className="w-5 h-5" />
             </button>
 
             <button
@@ -1436,7 +1573,7 @@ export const AdminConsole: React.FC = () => {
               title="Retour à la page précédente"
               aria-label="Retour à la page précédente"
             >
-              <span className="material-symbols-outlined text-base">arrow_back</span>
+              <ArrowLeft className="w-4 h-4" />
               <span className="font-bold hidden xs:inline">Retour</span>
             </button>
 
@@ -1448,9 +1585,7 @@ export const AdminConsole: React.FC = () => {
 
           {/* Center: Global Search Bar - Strictly Bounded & Non-Overlapping */}
           <div className="relative w-44 sm:w-56 md:w-64 lg:w-80 shrink-0">
-            <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm pointer-events-none">
-              search
-            </span>
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
             <input
               type="text"
               value={adminSearch}
@@ -1463,7 +1598,7 @@ export const AdminConsole: React.FC = () => {
                 onClick={() => setAdminSearch('')}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
               >
-                <span className="material-symbols-outlined text-xs">close</span>
+                <X className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
@@ -1483,7 +1618,7 @@ export const AdminConsole: React.FC = () => {
 
             {/* Super-Admin User Badge (Pamphile Gbede) - Protected & Prominent */}
             <div className="flex items-center gap-2 px-3 py-1 bg-amber-50 dark:bg-amber-950/60 border border-amber-200/80 dark:border-amber-800/80 rounded-xl text-xs shrink-0 shadow-2xs">
-              <span className="text-sm">👑</span>
+              <Crown className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
               <div className="text-left hidden sm:block">
                 <p className="font-extrabold text-amber-950 dark:text-amber-200 truncate max-w-[130px] leading-tight">
                   {userProfile?.fullName || 'Pamphile Gbede'}
@@ -1500,7 +1635,7 @@ export const AdminConsole: React.FC = () => {
               className="p-2 rounded-xl text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800 transition-all cursor-pointer shadow-2xs flex items-center gap-1.5"
               title="Boîte des e-mails envoyés (Bienvenue, OTP, Notifications)"
             >
-              <span className="material-symbols-outlined text-lg">mail</span>
+              <Mail className="w-4 h-4" />
               <span className="hidden lg:inline text-xs font-bold">E-mails</span>
             </button>
 
@@ -1511,7 +1646,7 @@ export const AdminConsole: React.FC = () => {
               className="px-2.5 sm:px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all shadow-xs cursor-pointer active:scale-95 shrink-0"
               title="Accéder à l'Espace Vendeur"
             >
-              <span className="material-symbols-outlined text-base">storefront</span>
+              <Store className="w-4 h-4" />
               <span className="hidden md:inline">Vendeur</span>
             </button>
             <button
@@ -1520,7 +1655,7 @@ export const AdminConsole: React.FC = () => {
               className="px-2.5 sm:px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all shadow-xs cursor-pointer active:scale-95 shrink-0"
               title="Accéder à l'Espace Livreur"
             >
-              <span className="material-symbols-outlined text-base">two_wheeler</span>
+              <Bike className="w-4 h-4" />
               <span className="hidden md:inline">Livreur</span>
             </button>
 
@@ -1530,7 +1665,7 @@ export const AdminConsole: React.FC = () => {
               className="p-2 rounded-xl text-red-700 dark:text-red-400 bg-red-50 dark:bg-red-950/60 hover:bg-red-100 dark:hover:bg-red-900/60 border border-red-200 dark:border-red-800 transition-all cursor-pointer shadow-2xs"
               title="Se déconnecter de la console administration"
             >
-              <span className="material-symbols-outlined text-lg">logout</span>
+              <LogOut className="w-4 h-4" />
             </button>
           </div>
         </header>
@@ -1566,6 +1701,7 @@ export const AdminConsole: React.FC = () => {
             .filter((tab) => hasAdminPermission(tab.perm))
             .map((tab) => {
             const isActive = activeViewTab === tab.id;
+            const TabIcon = ADMIN_SIDEBAR_ICON_MAP[tab.icon] || LayoutDashboard;
             return (
               <button
                 key={tab.id}
@@ -1577,7 +1713,7 @@ export const AdminConsole: React.FC = () => {
                     : 'bg-slate-800/90 text-slate-300 hover:text-white border border-slate-700/60'
                 }`}
               >
-                <span className="material-symbols-outlined text-sm">{tab.icon}</span>
+                <TabIcon className="w-3.5 h-3.5 shrink-0" />
                 <span>{tab.label}</span>
                 {tab.badge && (
                   <span className={`px-1.5 py-0.2 rounded-full text-[9px] font-bold ${
@@ -1627,38 +1763,46 @@ export const AdminConsole: React.FC = () => {
                 </span>
               </div>
               <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2 flex-wrap">
-                <span className={`p-1.5 text-white rounded-xl material-symbols-outlined text-lg shrink-0 ${
-                  activeViewTab === 'deliveries' ? 'bg-blue-600 shadow-sm' :
-                  activeViewTab === 'disputes' ? 'bg-red-600' :
-                  activeViewTab === 'kyc' ? 'bg-amber-600' :
-                  activeViewTab === 'communications' ? 'bg-amber-500 text-slate-950 font-black' :
-                  activeViewTab === 'features' ? 'bg-purple-600 shadow-sm' :
-                  activeViewTab === 'email_settings' ? 'bg-emerald-600 shadow-sm' :
-                  activeViewTab === 'finance' ? 'bg-emerald-700 shadow-sm' :
-                  activeViewTab === 'rbac_admins' ? 'bg-amber-600 shadow-sm' :
-                  activeViewTab === 'tests' ? 'bg-indigo-600' : 'bg-slate-900'
-                }`}>
-                  {activeViewTab === 'deliveries' && 'local_shipping'}
-                  {activeViewTab === 'overview' && 'dashboard'}
-                  {activeViewTab === 'users' && 'group'}
-                  {activeViewTab === 'clients' && 'person_search'}
-                  {activeViewTab === 'kyc' && 'verified_user'}
-                  {activeViewTab === 'communications' && 'campaign'}
-                  {activeViewTab === 'couriers' && 'two_wheeler'}
-                  {activeViewTab === 'merchants' && 'storefront'}
-                  {activeViewTab === 'disputes' && 'warning'}
-                  {activeViewTab === 'pricing' && 'tune'}
-                  {activeViewTab === 'finance' && 'account_balance'}
-                  {activeViewTab === 'email_templates' && 'mark_email_read'}
-                  {activeViewTab === 'contacts' && 'call'}
-                  {activeViewTab === 'general_settings' && 'settings'}
-                  {activeViewTab === 'features' && 'toggle_on'}
-                  {activeViewTab === 'email_settings' && 'mail'}
-                  {activeViewTab === 'rbac_admins' && 'admin_panel_settings'}
-                  {activeViewTab === 'tests' && 'science'}
-                  {activeViewTab === 'audit' && 'history'}
-                  {activeViewTab === 'security' && 'shield_person'}
-                </span>
+                {(() => {
+                  const tabIconMap: Record<string, string> = {
+                    deliveries: 'local_shipping',
+                    overview: 'dashboard',
+                    users: 'group',
+                    clients: 'person_search',
+                    kyc: 'verified_user',
+                    communications: 'campaign',
+                    couriers: 'two_wheeler',
+                    merchants: 'storefront',
+                    disputes: 'warning',
+                    pricing: 'tune',
+                    finance: 'account_balance',
+                    email_templates: 'mark_email_read',
+                    contacts: 'call',
+                    general_settings: 'settings',
+                    features: 'toggle_on',
+                    email_settings: 'mail',
+                    rbac_admins: 'admin_panel_settings',
+                    tests: 'science',
+                    audit: 'history',
+                    security: 'shield_person',
+                  };
+                  const HeaderIcon = ADMIN_SIDEBAR_ICON_MAP[tabIconMap[activeViewTab] || 'dashboard'] || LayoutDashboard;
+                  return (
+                    <span className={`p-1.5 text-white rounded-xl inline-flex items-center justify-center shrink-0 ${
+                      activeViewTab === 'deliveries' ? 'bg-blue-600 shadow-sm' :
+                      activeViewTab === 'disputes' ? 'bg-red-600' :
+                      activeViewTab === 'kyc' ? 'bg-amber-600' :
+                      activeViewTab === 'communications' ? 'bg-amber-500 text-slate-950 font-black' :
+                      activeViewTab === 'features' ? 'bg-purple-600 shadow-sm' :
+                      activeViewTab === 'email_settings' ? 'bg-emerald-600 shadow-sm' :
+                      activeViewTab === 'finance' ? 'bg-emerald-700 shadow-sm' :
+                      activeViewTab === 'rbac_admins' ? 'bg-amber-600 shadow-sm' :
+                      activeViewTab === 'tests' ? 'bg-indigo-600' : 'bg-slate-900'
+                    }`}>
+                      <HeaderIcon className="w-5 h-5" />
+                    </span>
+                  );
+                })()}
                 <span className="leading-tight">
                   {activeViewTab === 'deliveries' && 'Supervision des Courses & Live Dispatch'}
                   {activeViewTab === 'overview' && 'Tableau de Bord & Synthèse Générale'}
@@ -1712,7 +1856,7 @@ export const AdminConsole: React.FC = () => {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
                 <div>
                   <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                    <span className="material-symbols-outlined text-blue-600">manage_accounts</span>
+                    <UserCog className="w-5 h-5 text-blue-600" />
                     <span>Tableau de Gestion des Utilisateurs &amp; Accès ({couriers.length + merchants.length})</span>
                   </h2>
                   <p className="text-xs text-slate-500">
@@ -1730,15 +1874,17 @@ export const AdminConsole: React.FC = () => {
                     </button>
                     <button
                       onClick={() => setUserTypeFilter('livreur')}
-                      className={`px-2.5 py-1 rounded-lg transition-all ${userTypeFilter === 'livreur' ? 'bg-white text-blue-700 shadow-2xs font-extrabold' : 'text-slate-600'}`}
+                      className={`px-2.5 py-1 rounded-lg transition-all inline-flex items-center gap-1 ${userTypeFilter === 'livreur' ? 'bg-white text-blue-700 shadow-2xs font-extrabold' : 'text-slate-600'}`}
                     >
-                      🛵 Livreurs ({couriers.length})
+                      <Bike className="w-3.5 h-3.5" />
+                      <span>Livreurs ({couriers.length})</span>
                     </button>
                     <button
                       onClick={() => setUserTypeFilter('vendeur')}
-                      className={`px-2.5 py-1 rounded-lg transition-all ${userTypeFilter === 'vendeur' ? 'bg-white text-emerald-700 shadow-2xs font-extrabold' : 'text-slate-600'}`}
+                      className={`px-2.5 py-1 rounded-lg transition-all inline-flex items-center gap-1 ${userTypeFilter === 'vendeur' ? 'bg-white text-emerald-700 shadow-2xs font-extrabold' : 'text-slate-600'}`}
                     >
-                      🏪 Vendeurs ({merchants.length})
+                      <Store className="w-3.5 h-3.5" />
+                      <span>Vendeurs ({merchants.length})</span>
                     </button>
                   </div>
 
@@ -1746,15 +1892,15 @@ export const AdminConsole: React.FC = () => {
                     onClick={() => setIsAddCourierModalOpen(true)}
                     className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-xs flex items-center gap-1 active:scale-95 transition-all cursor-pointer"
                   >
-                    <span className="material-symbols-outlined text-sm">person_add</span>
-                    <span>+ Livreur</span>
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>Nouveau livreur</span>
                   </button>
                   <button
                     onClick={() => setIsAddMerchantModalOpen(true)}
                     className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs shadow-xs flex items-center gap-1 active:scale-95 transition-all cursor-pointer"
                   >
-                    <span className="material-symbols-outlined text-sm">store</span>
-                    <span>+ Boutique</span>
+                    <Store className="w-3.5 h-3.5" />
+                    <span>Nouvelle boutique</span>
                   </button>
                 </div>
               </div>
@@ -1783,9 +1929,9 @@ export const AdminConsole: React.FC = () => {
                           </div>
                         </div>
                         <div>
-                          {c.status === 'en_ligne' && <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">🟢 En ligne</span>}
-                          {c.status === 'en_course' && <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[10px] font-bold">🔵 En course</span>}
-                          {c.status === 'suspendu' && <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-800 text-[10px] font-bold">🔴 Suspendu</span>}
+                          {c.status === 'en_ligne' && <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-600" /><span>En ligne</span></span>}
+                          {c.status === 'en_course' && <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[10px] font-bold inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-blue-600" /><span>En course</span></span>}
+                          {c.status === 'suspendu' && <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-800 text-[10px] font-bold inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-red-600" /><span>Suspendu</span></span>}
                         </div>
                       </div>
 
@@ -1828,7 +1974,7 @@ export const AdminConsole: React.FC = () => {
                           className="px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold rounded-lg text-xs active:scale-95 flex items-center gap-1 shadow-xs cursor-pointer"
                           title="Réinitialiser le mot de passe et les accès"
                         >
-                          <span className="material-symbols-outlined text-xs">vpn_key</span>
+                          <KeyRound className="w-3.5 h-3.5" />
                           <span>Accès</span>
                         </button>
 
@@ -1871,7 +2017,7 @@ export const AdminConsole: React.FC = () => {
                           className="p-1 text-red-600 hover:bg-red-50 rounded-lg transition-colors active:scale-95"
                           title="Supprimer"
                         >
-                          <span className="material-symbols-outlined text-sm">delete</span>
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </article>
@@ -1884,21 +2030,21 @@ export const AdminConsole: React.FC = () => {
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
                           <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white font-bold flex items-center justify-center text-xs">
-                            <span className="material-symbols-outlined text-sm">store</span>
+                            <Store className="w-4 h-4" />
                           </div>
                           <div>
                             <div className="font-bold text-slate-900 text-xs flex items-center gap-1">
                               <span>{m.storeName}</span>
                               {m.isVerified && (
-                                <span className="material-symbols-outlined text-blue-500 text-xs">verified</span>
+                                <BadgeCheck className="w-3.5 h-3.5 text-blue-500" />
                               )}
                             </div>
                             <span className="text-[10px] text-slate-400">Gérant: {m.managerName}</span>
                           </div>
                         </div>
                         <div>
-                          {m.status === 'actif' && <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">🟢 Actif</span>}
-                          {m.status === 'suspendu' && <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-800 text-[10px] font-bold">🔴 Bloqué</span>}
+                          {m.status === 'actif' && <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-600" /><span>Actif</span></span>}
+                          {m.status === 'suspendu' && <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-800 text-[10px] font-bold inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-red-600" /><span>Bloqué</span></span>}
                         </div>
                       </div>
 
@@ -1941,16 +2087,18 @@ export const AdminConsole: React.FC = () => {
                           className="px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold rounded-lg text-xs active:scale-95 flex items-center gap-1 shadow-xs cursor-pointer"
                           title="Réinitialiser le mot de passe et les accès"
                         >
-                          <span className="material-symbols-outlined text-xs">vpn_key</span>
+                          <KeyRound className="w-3.5 h-3.5" />
                           <span>Accès</span>
                         </button>
 
                         <button
                           type="button"
                           onClick={() => toggleMerchantVerification(m.id)}
-                          className="px-2.5 py-1 bg-blue-50 text-blue-700 rounded-lg text-xs font-bold active:scale-95"
+                          className="px-2.5 py-1 bg-blue-50 text-blue-700 rounded-lg text-xs font-bold active:scale-95 inline-flex items-center gap-1"
                         >
-                          {m.isVerified ? 'Badge ✓' : '+ Badge'}
+                          {m.isVerified ? (
+                            <><Check className="w-3 h-3" /><span>Badge</span></>
+                          ) : 'Ajouter badge'}
                         </button>
                         <button
                           type="button"
@@ -1984,7 +2132,7 @@ export const AdminConsole: React.FC = () => {
                           className="p-1 text-red-600 hover:bg-red-50 rounded-lg transition-colors active:scale-95"
                           title="Supprimer la boutique"
                         >
-                          <span className="material-symbols-outlined text-sm">delete</span>
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </article>
@@ -2030,7 +2178,7 @@ export const AdminConsole: React.FC = () => {
                           </td>
                           <td className="py-3 px-3">
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 flex items-center gap-1 w-fit">
-                              <span className="material-symbols-outlined text-xs">two_wheeler</span>
+                              <Bike className="w-3.5 h-3.5" />
                               <span>LIVREUR ({c.vehicle})</span>
                             </span>
                           </td>
@@ -2047,26 +2195,26 @@ export const AdminConsole: React.FC = () => {
                           </td>
                           <td className="py-3 px-3">
                             {c.status === 'en_ligne' && (
-                              <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold inline-flex items-center gap-1">
-                                <span>🟢</span>
+                              <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold inline-flex items-center gap-1.5">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
                                 <span>En ligne</span>
                               </span>
                             )}
                             {c.status === 'en_course' && (
-                              <span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[10px] font-bold inline-flex items-center gap-1">
-                                <span>🔵</span>
+                              <span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[10px] font-bold inline-flex items-center gap-1.5">
+                                <span className="w-1.5 h-1.5 rounded-full bg-blue-600" />
                                 <span>En course</span>
                               </span>
                             )}
                             {c.status === 'suspendu' && (
-                              <span className="px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 text-[10px] font-bold inline-flex items-center gap-1">
-                                <span>🔴</span>
+                              <span className="px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 text-[10px] font-bold inline-flex items-center gap-1.5">
+                                <span className="w-1.5 h-1.5 rounded-full bg-red-600" />
                                 <span>Suspendu</span>
                               </span>
                             )}
                             {c.status === 'hors_ligne' && (
-                              <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold inline-flex items-center gap-1">
-                                <span>⚪</span>
+                              <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold inline-flex items-center gap-1.5">
+                                <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
                                 <span>Hors ligne</span>
                               </span>
                             )}
@@ -2087,7 +2235,7 @@ export const AdminConsole: React.FC = () => {
                                 className="px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold rounded-lg text-xs flex items-center gap-1 active:scale-95 transition-all shadow-xs cursor-pointer"
                                 title="Réinitialiser le mot de passe et les identifiants de connexion"
                               >
-                                <span className="material-symbols-outlined text-xs">vpn_key</span>
+                                <KeyRound className="w-3.5 h-3.5" />
                                 <span>Accès</span>
                               </button>
 
@@ -2138,7 +2286,7 @@ export const AdminConsole: React.FC = () => {
                                 className="p-1 text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
                                 title="Supprimer définitivement"
                               >
-                                <span className="material-symbols-outlined text-sm">delete</span>
+                                <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             </div>
                           </td>
@@ -2152,13 +2300,13 @@ export const AdminConsole: React.FC = () => {
                           <td className="py-3 px-3">
                             <div className="flex items-center gap-2.5">
                               <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white font-bold flex items-center justify-center text-xs">
-                                <span className="material-symbols-outlined text-sm">store</span>
+                                <Store className="w-4 h-4" />
                               </div>
                               <div>
                                 <div className="font-bold text-slate-900 flex items-center gap-1">
                                   <span>{m.storeName}</span>
                                   {m.isVerified && (
-                                    <span className="material-symbols-outlined text-blue-500 text-xs" title="Vérifié">verified</span>
+                                    <BadgeCheck className="w-3.5 h-3.5 text-blue-500" />
                                   )}
                                 </div>
                                 <span className="text-[10px] text-slate-400">Gérant: {m.managerName}</span>
@@ -2167,7 +2315,7 @@ export const AdminConsole: React.FC = () => {
                           </td>
                           <td className="py-3 px-3">
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200 flex items-center gap-1 w-fit">
-                              <span className="material-symbols-outlined text-xs">storefront</span>
+                              <Store className="w-3.5 h-3.5" />
                               <span>VENDEUR ({m.channel})</span>
                             </span>
                           </td>
@@ -2182,20 +2330,20 @@ export const AdminConsole: React.FC = () => {
                           </td>
                           <td className="py-3 px-3">
                             {m.status === 'actif' && (
-                              <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold inline-flex items-center gap-1">
-                                <span>🟢</span>
+                              <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold inline-flex items-center gap-1.5">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
                                 <span>Actif</span>
                               </span>
                             )}
                             {m.status === 'suspendu' && (
-                              <span className="px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 text-[10px] font-bold inline-flex items-center gap-1">
-                                <span>🔴</span>
+                              <span className="px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 text-[10px] font-bold inline-flex items-center gap-1.5">
+                                <span className="w-1.5 h-1.5 rounded-full bg-red-600" />
                                 <span>Bloqué / Suspendu</span>
                               </span>
                             )}
                             {m.status === 'en_attente_kyc' && (
-                              <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold inline-flex items-center gap-1">
-                                <span>🟡</span>
+                              <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold inline-flex items-center gap-1.5">
+                                <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
                                 <span>En attente KYC</span>
                               </span>
                             )}
@@ -2216,7 +2364,7 @@ export const AdminConsole: React.FC = () => {
                                 className="px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold rounded-lg text-xs flex items-center gap-1 active:scale-95 transition-all shadow-xs cursor-pointer"
                                 title="Réinitialiser le mot de passe et les identifiants de connexion"
                               >
-                                <span className="material-symbols-outlined text-xs">vpn_key</span>
+                                <KeyRound className="w-3.5 h-3.5" />
                                 <span>Accès</span>
                               </button>
 
@@ -2236,10 +2384,12 @@ export const AdminConsole: React.FC = () => {
                               {/* 3. Badge */}
                               <button
                                 onClick={() => toggleMerchantVerification(m.id)}
-                                className="px-2.5 py-1 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-xs font-bold cursor-pointer"
+                                className="px-2.5 py-1 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-xs font-bold cursor-pointer inline-flex items-center gap-1"
                                 title="Accorder ou révoquer le badge"
                               >
-                                {m.isVerified ? 'Badge ✓' : '+ Badge'}
+                                {m.isVerified ? (
+                                  <><Check className="w-3 h-3" /><span>Badge</span></>
+                                ) : 'Ajouter badge'}
                               </button>
 
                               {/* 4. Modifier */}
@@ -2267,7 +2417,7 @@ export const AdminConsole: React.FC = () => {
                                 className="p-1 text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
                                 title="Supprimer la boutique"
                               >
-                                <span className="material-symbols-outlined text-sm">delete</span>
+                                <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             </div>
                           </td>
@@ -2287,13 +2437,13 @@ export const AdminConsole: React.FC = () => {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
                 <div>
                   <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                    <span className="material-symbols-outlined text-amber-600">verified_user</span>
-                    <span>Centre d'Accréditation et Validation KYC ({kycRequests.length})</span>
+                    <ShieldCheck className="w-5 h-5 text-amber-600" />
+                    <span>Centre d&apos;Accréditation et Validation KYC ({kycRequests.length})</span>
                   </h2>
-                  <p className="text-xs text-slate-500">Contrôle des pièces CNI, permis de conduire et certification des livreurs</p>
+                  <p className="text-xs text-slate-500">Contrôle des pièces justificatives et certification des livreurs</p>
                 </div>
 
-                <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl text-xs font-bold">
+                <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl text-xs font-bold flex-wrap">
                   <button
                     onClick={() => setKycStatusFilter('all')}
                     className={`px-2.5 py-1 rounded-lg ${kycStatusFilter === 'all' ? 'bg-white text-blue-700 shadow-2xs' : 'text-slate-600'}`}
@@ -2302,21 +2452,24 @@ export const AdminConsole: React.FC = () => {
                   </button>
                   <button
                     onClick={() => setKycStatusFilter('en_attente')}
-                    className={`px-2.5 py-1 rounded-lg ${kycStatusFilter === 'en_attente' ? 'bg-white text-amber-700 shadow-2xs' : 'text-slate-600'}`}
+                    className={`px-2.5 py-1 rounded-lg inline-flex items-center gap-1 ${kycStatusFilter === 'en_attente' ? 'bg-white text-amber-700 shadow-2xs' : 'text-slate-600'}`}
                   >
-                    🟡 En attente ({kycRequests.filter(k => k.status === 'en_attente').length})
+                    <Clock className="w-3.5 h-3.5 text-amber-600" />
+                    <span>En attente ({kycRequests.filter(k => k.status === 'en_attente').length})</span>
                   </button>
                   <button
                     onClick={() => setKycStatusFilter('valide')}
-                    className={`px-2.5 py-1 rounded-lg ${kycStatusFilter === 'valide' ? 'bg-white text-emerald-700 shadow-2xs' : 'text-slate-600'}`}
+                    className={`px-2.5 py-1 rounded-lg inline-flex items-center gap-1 ${kycStatusFilter === 'valide' ? 'bg-white text-emerald-700 shadow-2xs' : 'text-slate-600'}`}
                   >
-                    🟢 Validées ({kycRequests.filter(k => k.status === 'valide').length})
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Validées ({kycRequests.filter(k => k.status === 'valide').length})</span>
                   </button>
                   <button
                     onClick={() => setKycStatusFilter('refuse')}
-                    className={`px-2.5 py-1 rounded-lg ${kycStatusFilter === 'refuse' ? 'bg-white text-red-700 shadow-2xs' : 'text-slate-600'}`}
+                    className={`px-2.5 py-1 rounded-lg inline-flex items-center gap-1 ${kycStatusFilter === 'refuse' ? 'bg-white text-red-700 shadow-2xs' : 'text-slate-600'}`}
                   >
-                    🔴 Refusées ({kycRequests.filter(k => k.status === 'refuse').length})
+                    <XCircle className="w-3.5 h-3.5 text-red-600" />
+                    <span>Refusées ({kycRequests.filter(k => k.status === 'refuse').length})</span>
                   </button>
                 </div>
               </div>
@@ -2324,7 +2477,7 @@ export const AdminConsole: React.FC = () => {
               {/* KYC Requests Grid */}
               {kycRequests.filter(k => kycStatusFilter === 'all' || k.status === kycStatusFilter).length === 0 ? (
                 <div className="p-8 rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 text-center space-y-2">
-                  <span className="material-symbols-outlined text-3xl text-slate-400">verified_user</span>
+                  <ShieldCheck className="w-8 h-8 text-slate-400 mx-auto" />
                   <p className="text-sm font-bold text-slate-700">Aucun dossier KYC dans cette catégorie</p>
                   <p className="text-xs text-slate-500">
                     Les dossiers soumis par les livreurs apparaissent ici automatiquement en temps réel.
@@ -2335,7 +2488,7 @@ export const AdminConsole: React.FC = () => {
                     disabled={isSyncingAdminData}
                     className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer disabled:opacity-50"
                   >
-                    <span className={`material-symbols-outlined text-sm ${isSyncingAdminData ? 'animate-spin' : ''}`}>sync</span>
+                    <RefreshCw className={`w-3.5 h-3.5 ${isSyncingAdminData ? 'animate-spin' : ''}`} />
                     <span>Actualiser les dossiers</span>
                   </button>
                 </div>
@@ -2355,29 +2508,51 @@ export const AdminConsole: React.FC = () => {
                       <div className="flex items-start justify-between gap-3 mb-3">
                         <div className="flex items-center gap-3 min-w-0">
                           <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-700 font-bold flex items-center justify-center border border-amber-300/40 shrink-0">
-                            <span className="material-symbols-outlined text-xl">badge</span>
+                            <BadgeCheck className="w-5 h-5" />
                           </div>
                           <div className="min-w-0">
                             <h3 className="font-bold text-sm text-slate-900 flex items-center gap-1.5 flex-wrap">
                               <span className="truncate">{kyc.fullName}</span>
-                              <span className="text-[10px] font-mono text-slate-400 font-normal">({kyc.idNumber || 'Non renseigné'})</span>
+                              <span className="text-[10px] font-mono text-slate-500 font-semibold">
+                                ({kyc.idType || 'CIP'}{kyc.vehiclePlate ? ` • ${kyc.vehiclePlate}` : ''})
+                              </span>
                             </h3>
-                            <p className="text-xs text-slate-500 truncate">📱 {kyc.phone} • 🛵 {kyc.vehicleType || 'Moto 125cc'}</p>
+                            <p className="text-xs text-slate-500 truncate flex items-center gap-2 flex-wrap mt-0.5">
+                              {kyc.phone && (
+                                <span className="inline-flex items-center gap-1">
+                                  <Phone className="w-3 h-3" />
+                                  <span>{kyc.phone}</span>
+                                </span>
+                              )}
+                              <span className="inline-flex items-center gap-1">
+                                <Bike className="w-3 h-3" />
+                                <span>{kyc.vehiclePlate || kyc.vehicleType || 'Moto'}</span>
+                              </span>
+                            </p>
                             {kyc.email && (
-                              <p className="text-[11px] text-slate-400 truncate">✉️ {kyc.email}</p>
+                              <p className="text-[11px] text-slate-400 truncate flex items-center gap-1 mt-0.5">
+                                <Mail className="w-3 h-3 shrink-0" />
+                                <span className="truncate">{kyc.email}</span>
+                              </p>
                             )}
                           </div>
                         </div>
 
-                        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 inline-flex items-center gap-1 ${
                           kyc.status === 'en_attente' ? 'bg-amber-100 text-amber-800' :
                           kyc.status === 'valide' ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'
                         }`}>
-                          {kyc.status === 'en_attente' ? '🟡 En Attente de Revue' : kyc.status === 'valide' ? '✅ KYC Validé' : '❌ Rejeté'}
+                          {kyc.status === 'en_attente' ? (
+                            <><Clock className="w-3 h-3" /><span>En attente</span></>
+                          ) : kyc.status === 'valide' ? (
+                            <><CheckCircle2 className="w-3 h-3" /><span>Validé</span></>
+                          ) : (
+                            <><XCircle className="w-3 h-3" /><span>Refusé</span></>
+                          )}
                         </span>
                       </div>
 
-                      {/* Documents Preview Badges (pièces obligatoires + permis facultatif + compatibilité héritée) */}
+                      {/* Documents Preview Badges */}
                       <div className="space-y-2 p-3 bg-white rounded-xl border border-slate-200 text-xs mb-3">
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           {getKycDocumentSlots(kyc).map((slot) => (
@@ -2387,7 +2562,7 @@ export const AdminConsole: React.FC = () => {
                             >
                               <span className="font-semibold text-slate-700 truncate">{slot.shortLabel}</span>
                               <span
-                                className={`text-[10px] font-bold px-2 py-0.5 rounded shrink-0 ${
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded shrink-0 inline-flex items-center gap-1 ${
                                   slot.uploaded
                                     ? 'bg-emerald-100 text-emerald-800'
                                     : slot.optional
@@ -2395,7 +2570,13 @@ export const AdminConsole: React.FC = () => {
                                     : 'bg-red-100 text-red-800'
                                 }`}
                               >
-                                {slot.uploaded ? '✓ Fourni' : slot.optional ? 'Facultatif' : '✗ Manquant'}
+                                {slot.uploaded ? (
+                                  <><Check className="w-3 h-3" /><span>Fourni</span></>
+                                ) : slot.optional ? (
+                                  <span>Facultatif</span>
+                                ) : (
+                                  <><X className="w-3 h-3" /><span>Manquant</span></>
+                                )}
                               </span>
                             </div>
                           ))}
@@ -2415,7 +2596,7 @@ export const AdminConsole: React.FC = () => {
                           onClick={() => setReviewingKycItem(kyc)}
                           className="flex-1 py-2.5 px-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-98"
                         >
-                          <span className="material-symbols-outlined text-sm">visibility</span>
+                          <Eye className="w-3.5 h-3.5" />
                           <span>Examiner &amp; Contrôler le Dossier</span>
                         </button>
                         {kyc.status === 'en_attente' ? (
@@ -2433,7 +2614,7 @@ export const AdminConsole: React.FC = () => {
                               className="py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs flex items-center justify-center gap-1 transition-all cursor-pointer disabled:opacity-50"
                               title="Valider directement"
                             >
-                              <span className="material-symbols-outlined text-sm">check</span>
+                              <Check className="w-4 h-4" />
                             </button>
                             <button
                               disabled={isSubmittingKycDecision}
@@ -2448,12 +2629,16 @@ export const AdminConsole: React.FC = () => {
                               className="py-2.5 px-3 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
                               title="Refuser directement"
                             >
-                              <span className="material-symbols-outlined text-sm">close</span>
+                              <X className="w-4 h-4" />
                             </button>
                           </>
                         ) : (
-                          <span className="text-[11px] font-bold text-slate-500 self-center">
-                            {kyc.status === 'valide' ? '✓ Validé' : '✕ Refusé'}
+                          <span className="text-[11px] font-bold text-slate-500 self-center inline-flex items-center gap-1">
+                            {kyc.status === 'valide' ? (
+                              <><Check className="w-3.5 h-3.5 text-emerald-600" /><span>Validé</span></>
+                            ) : (
+                              <><X className="w-3.5 h-3.5 text-red-600" /><span>Refusé</span></>
+                            )}
                           </span>
                         )}
                       </div>
@@ -2538,7 +2723,7 @@ export const AdminConsole: React.FC = () => {
               <div className="p-5 rounded-3xl bg-white border border-slate-200 shadow-xs space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="material-symbols-outlined text-indigo-600 text-lg">account_balance_wallet</span>
+                    <Wallet className="w-4 h-4 text-indigo-600" />
                     <h3 className="font-bold text-xs text-slate-900 uppercase tracking-wider">
                       Réconciliation Retraits en Attente / Incertains ({pendingPayouts.length})
                     </h3>
@@ -2549,7 +2734,7 @@ export const AdminConsole: React.FC = () => {
                     onClick={() => void loadPendingPayouts()}
                     className="px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
                   >
-                    <span className={`material-symbols-outlined text-xs ${isLoadingPendingPayouts ? 'animate-spin' : ''}`}>sync</span>
+                    <RefreshCw className={`w-3.5 h-3.5 ${isLoadingPendingPayouts ? 'animate-spin' : ''}`} />
                     <span>Actualiser</span>
                   </button>
                 </div>
@@ -2651,13 +2836,14 @@ export const AdminConsole: React.FC = () => {
               <div className="bg-gradient-to-r from-purple-900 via-indigo-900 to-slate-900 text-white p-6 rounded-3xl shadow-xl border border-purple-500/30 flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="flex items-start gap-3.5">
                   <div className="w-12 h-12 rounded-2xl bg-purple-500/20 text-purple-300 border border-purple-400/30 flex items-center justify-center shrink-0 shadow-inner">
-                    <span className="material-symbols-outlined text-2xl">tune</span>
+                    <Sliders className="w-6 h-6" />
                   </div>
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <h2 className="text-lg font-black text-white">Directeur Général des Fonctionnalités</h2>
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-400 text-slate-950 border border-amber-300">
-                        👑 Contrôle Absolu
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-400 text-slate-950 border border-amber-300 inline-flex items-center gap-1">
+                        <Crown className="w-3 h-3" />
+                        <span>Contrôle Absolu</span>
                       </span>
                     </div>
                     <p className="text-xs text-purple-200 leading-relaxed max-w-2xl">
@@ -2673,7 +2859,7 @@ export const AdminConsole: React.FC = () => {
                     className="px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-bold transition-all border border-white/20 flex items-center gap-1.5 active:scale-95 cursor-pointer"
                     title="Restaurer toutes les fonctionnalités activées par défaut"
                   >
-                    <span className="material-symbols-outlined text-sm">restart_alt</span>
+                    <RotateCcw className="w-3.5 h-3.5" />
                     <span>Valeurs standard</span>
                   </button>
                   <button
@@ -2681,7 +2867,7 @@ export const AdminConsole: React.FC = () => {
                     onClick={() => showToast('Toutes les modifications sont actives et propagées en temps réel !', 'success')}
                     className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black transition-all shadow-md shadow-emerald-600/30 flex items-center gap-1.5 active:scale-95 cursor-pointer"
                   >
-                    <span className="material-symbols-outlined text-sm">check_circle</span>
+                    <CheckCircle2 className="w-3.5 h-3.5" />
                     <span>Appliqué en direct</span>
                   </button>
                 </div>
@@ -2692,7 +2878,7 @@ export const AdminConsole: React.FC = () => {
                 <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                   <div className="flex items-center gap-2">
                     <span className="w-8 h-8 rounded-xl bg-red-100 text-red-700 flex items-center justify-center font-bold">
-                      <span className="material-symbols-outlined text-lg">shield_with_heart</span>
+                      <ShieldCheck className="w-4 h-4" />
                     </span>
                     <div>
                       <h3 className="font-extrabold text-slate-900 text-sm">1. Contrôle Global &amp; Verrouillage d'Espaces</h3>
@@ -2708,17 +2894,18 @@ export const AdminConsole: React.FC = () => {
                   }`}>
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
-                        <span className="material-symbols-outlined text-blue-600">storefront</span>
+                        <Store className="w-4 h-4 text-blue-600" />
                         <span className="font-bold text-xs text-slate-900">Espace Vendeurs</span>
                       </div>
                       <button
                         type="button"
                         onClick={() => updateFeatureFlag('vendeurSpaceEnabled', !featureFlags.vendeurSpaceEnabled)}
-                        className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                        className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
                           featureFlags.vendeurSpaceEnabled ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' : 'bg-red-100 text-red-800 border border-red-300'
                         }`}
                       >
-                        {featureFlags.vendeurSpaceEnabled ? '🟢 Ouvert & Actif' : '🔴 En Maintenance'}
+                        <span className={`w-2 h-2 rounded-full ${featureFlags.vendeurSpaceEnabled ? 'bg-emerald-600' : 'bg-red-600'}`} />
+                        <span>{featureFlags.vendeurSpaceEnabled ? 'Ouvert & Actif' : 'En Maintenance'}</span>
                       </button>
                     </div>
                     {!featureFlags.vendeurSpaceEnabled && (
@@ -2740,17 +2927,18 @@ export const AdminConsole: React.FC = () => {
                   }`}>
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
-                        <span className="material-symbols-outlined text-indigo-600">two_wheeler</span>
+                        <Bike className="w-4 h-4 text-indigo-600" />
                         <span className="font-bold text-xs text-slate-900">Espace Livreurs</span>
                       </div>
                       <button
                         type="button"
                         onClick={() => updateFeatureFlag('livreurSpaceEnabled', !featureFlags.livreurSpaceEnabled)}
-                        className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                        className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
                           featureFlags.livreurSpaceEnabled ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' : 'bg-red-100 text-red-800 border border-red-300'
                         }`}
                       >
-                        {featureFlags.livreurSpaceEnabled ? '🟢 Ouvert & Actif' : '🔴 En Maintenance'}
+                        <span className={`w-2 h-2 rounded-full ${featureFlags.livreurSpaceEnabled ? 'bg-emerald-600' : 'bg-red-600'}`} />
+                        <span>{featureFlags.livreurSpaceEnabled ? 'Ouvert & Actif' : 'En Maintenance'}</span>
                       </button>
                     </div>
                     {!featureFlags.livreurSpaceEnabled && (
@@ -2771,17 +2959,21 @@ export const AdminConsole: React.FC = () => {
                 <div className="p-4 rounded-2xl bg-gradient-to-r from-orange-50 to-amber-50 border-2 border-orange-200 space-y-3">
                   <div className="flex items-center justify-between flex-wrap gap-2">
                     <div className="flex items-center gap-2 text-xs font-bold text-orange-900">
-                      <span className="material-symbols-outlined text-orange-600">campaign</span>
+                      <Megaphone className="w-4 h-4 text-orange-600" />
                       <span>Bandeau d'Alerte / Annonce Officielle de Direction</span>
                     </div>
                     <button
                       type="button"
                       onClick={() => updateFeatureFlag('emergencyBroadcastActive', !featureFlags.emergencyBroadcastActive)}
-                      className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                      className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1 ${
                         featureFlags.emergencyBroadcastActive ? 'bg-orange-600 text-white shadow-xs' : 'bg-slate-200 text-slate-700'
                       }`}
                     >
-                      {featureFlags.emergencyBroadcastActive ? '📢 Diffusé en direct' : '⏸️ Inactif'}
+                      {featureFlags.emergencyBroadcastActive ? (
+                        <><Megaphone className="w-3.5 h-3.5" /><span>Diffusé en direct</span></>
+                      ) : (
+                        <><Clock className="w-3.5 h-3.5" /><span>Inactif</span></>
+                      )}
                     </button>
                   </div>
                   <div className="space-y-1">
@@ -2814,7 +3006,7 @@ export const AdminConsole: React.FC = () => {
                 <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                   <div className="flex items-center gap-2">
                     <span className="w-8 h-8 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center font-bold">
-                      <span className="material-symbols-outlined text-lg">storefront</span>
+                      <Store className="w-4 h-4" />
                     </span>
                     <div>
                       <h3 className="font-extrabold text-slate-900 text-sm">2. Fonctionnalités de la Page Vendeur</h3>
@@ -2828,15 +3020,16 @@ export const AdminConsole: React.FC = () => {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                   {[
-                    { key: 'allowExpressCreation' as const, title: 'Création Express de Colis', desc: 'Permet aux vendeurs d\'enregistrer de nouvelles courses', icon: 'add_circle' },
-                    { key: 'allowWhatsAppOrdering' as const, title: 'Commandes WhatsApp Direct', desc: 'Intégration du checkout et notifications WhatsApp', icon: 'chat' },
-                    { key: 'allowCODCollection' as const, title: 'Paiement à la livraison (COD)', desc: 'Encaissement des fonds marchandise par le livreur', icon: 'payments' },
-                    { key: 'requireClientVerification' as const, title: 'Vérification Client Requise', desc: 'Exige un numéro client valide au Bénin (+229)', icon: 'verified' },
-                    { key: 'allowManualCourierAssignment' as const, title: 'Sélection Manuelle du Livreur', desc: 'Permet au vendeur de choisir un coursier précis', icon: 'person_pin' },
-                    { key: 'showCourierLiveGPS' as const, title: 'Suivi GPS Livreur en Direct', desc: 'Affiche la position sur la carte Google Maps', icon: 'map' },
-                    { key: 'allowVendorReports' as const, title: 'Rapports & Statistiques', desc: 'Accès aux bilans comptables et volumes COD', icon: 'analytics' },
+                    { key: 'allowExpressCreation' as const, title: 'Création Express de Colis', desc: 'Permet aux vendeurs d\'enregistrer de nouvelles courses', icon: PlusCircle },
+                    { key: 'allowWhatsAppOrdering' as const, title: 'Commandes WhatsApp Direct', desc: 'Intégration du checkout et notifications WhatsApp', icon: MessageCircle },
+                    { key: 'allowCODCollection' as const, title: 'Paiement à la livraison (COD)', desc: 'Encaissement des fonds marchandise par le livreur', icon: Banknote },
+                    { key: 'requireClientVerification' as const, title: 'Vérification Client Requise', desc: 'Exige un numéro client valide au Bénin (+229)', icon: BadgeCheck },
+                    { key: 'allowManualCourierAssignment' as const, title: 'Sélection Manuelle du Livreur', desc: 'Permet au vendeur de choisir un coursier précis', icon: MapPin },
+                    { key: 'showCourierLiveGPS' as const, title: 'Suivi GPS Livreur en Direct', desc: 'Affiche la position sur la carte Google Maps', icon: MapIcon },
+                    { key: 'allowVendorReports' as const, title: 'Rapports & Statistiques', desc: 'Accès aux bilans comptables et volumes COD', icon: BarChart3 },
                   ].map((feat) => {
                     const isEnabled = featureFlags[feat.key];
+                    const FeatIcon = feat.icon;
                     return (
                       <div
                         key={feat.key}
@@ -2846,7 +3039,7 @@ export const AdminConsole: React.FC = () => {
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-2">
-                            <span className="material-symbols-outlined text-lg text-blue-600">{feat.icon}</span>
+                            <FeatIcon className="w-4 h-4 text-blue-600 shrink-0" />
                             <span className="font-extrabold text-xs text-slate-900">{feat.title}</span>
                           </div>
                           <button
@@ -2863,8 +3056,9 @@ export const AdminConsole: React.FC = () => {
                         </div>
                         <p className="text-[11px] text-slate-500 leading-relaxed">{feat.desc}</p>
                         <div className="text-[10px] font-bold pt-1 border-t border-slate-100 flex items-center justify-between">
-                          <span className={isEnabled ? 'text-emerald-700' : 'text-red-700'}>
-                            {isEnabled ? '✓ Activée sur page vendeur' : '✕ Supprimée / Désactivée'}
+                          <span className={`inline-flex items-center gap-1 ${isEnabled ? 'text-emerald-700' : 'text-red-700'}`}>
+                            {isEnabled ? <Check className="w-3 h-3" /> : <X className="w-3 h-3" />}
+                            <span>{isEnabled ? 'Activée sur page vendeur' : 'Supprimée / Désactivée'}</span>
                           </span>
                         </div>
                       </div>
@@ -2878,7 +3072,7 @@ export const AdminConsole: React.FC = () => {
                 <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                   <div className="flex items-center gap-2">
                     <span className="w-8 h-8 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold">
-                      <span className="material-symbols-outlined text-lg">two_wheeler</span>
+                      <Bike className="w-4 h-4" />
                     </span>
                     <div>
                       <h3 className="font-extrabold text-slate-900 text-sm">3. Fonctionnalités de la Page Livreur</h3>
@@ -2892,15 +3086,16 @@ export const AdminConsole: React.FC = () => {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                   {[
-                    { key: 'allowInstantWithdrawal' as const, title: 'Retraits d\'argent MoMo / Celtiis', desc: 'Permet les demandes de transfert de gains du portefeuille', icon: 'account_balance_wallet' },
-                    { key: 'allowMissionRefusal' as const, title: 'Droit de Refuser une Course', desc: 'Permet au coursier de rejeter une proposition de mission', icon: 'cancel' },
-                    { key: 'requireOtpPOD' as const, title: 'Obligation Code Secret OTP', desc: 'Force la saisie du code transmis au client', icon: 'pin' },
-                    { key: 'requireLivePhotoPOD' as const, title: 'Obligation Photo Directe Colis', desc: 'Force la prise directe de photo sans visage', icon: 'photo_camera' },
-                    { key: 'requireTactileSignaturePOD' as const, title: 'Obligation Signature Tactile', desc: 'Force le client à signer avec son nom sur smartphone', icon: 'draw' },
-                    { key: 'allowDirectCallClient' as const, title: 'Appel Téléphonique Direct', desc: 'Permet au livreur de contacter directement le destinataire', icon: 'call' },
-                    { key: 'showVendorStoreDetails' as const, title: 'Coordonnées Complètes Boutique', desc: 'Affiche l\'adresse précise et contacts gérant de la boutique', icon: 'store' },
+                    { key: 'allowInstantWithdrawal' as const, title: 'Retraits d\'argent MoMo / Celtiis', desc: 'Permet les demandes de transfert de gains du portefeuille', icon: Wallet },
+                    { key: 'allowMissionRefusal' as const, title: 'Droit de Refuser une Course', desc: 'Permet au coursier de rejeter une proposition de mission', icon: XCircle },
+                    { key: 'requireOtpPOD' as const, title: 'Obligation Code Secret OTP', desc: 'Force la saisie du code transmis au client', icon: Hash },
+                    { key: 'requireLivePhotoPOD' as const, title: 'Obligation Photo Directe Colis', desc: 'Force la prise directe de photo sans visage', icon: Camera },
+                    { key: 'requireTactileSignaturePOD' as const, title: 'Obligation Signature Tactile', desc: 'Force le client à signer avec son nom sur smartphone', icon: PenTool },
+                    { key: 'allowDirectCallClient' as const, title: 'Appel Téléphonique Direct', desc: 'Permet au livreur de contacter directement le destinataire', icon: Phone },
+                    { key: 'showVendorStoreDetails' as const, title: 'Coordonnées Complètes Boutique', desc: 'Affiche l\'adresse précise et contacts gérant de la boutique', icon: Store },
                   ].map((feat) => {
                     const isEnabled = featureFlags[feat.key];
+                    const FeatIcon = feat.icon;
                     return (
                       <div
                         key={feat.key}
@@ -2910,7 +3105,7 @@ export const AdminConsole: React.FC = () => {
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-2">
-                            <span className="material-symbols-outlined text-lg text-indigo-600">{feat.icon}</span>
+                            <FeatIcon className="w-4 h-4 text-indigo-600 shrink-0" />
                             <span className="font-extrabold text-xs text-slate-900">{feat.title}</span>
                           </div>
                           <button
@@ -2927,8 +3122,9 @@ export const AdminConsole: React.FC = () => {
                         </div>
                         <p className="text-[11px] text-slate-500 leading-relaxed">{feat.desc}</p>
                         <div className="text-[10px] font-bold pt-1 border-t border-slate-100 flex items-center justify-between">
-                          <span className={isEnabled ? 'text-emerald-700' : 'text-red-700'}>
-                            {isEnabled ? '✓ Activée sur page livreur' : '✕ Supprimée / Désactivée'}
+                          <span className={`inline-flex items-center gap-1 ${isEnabled ? 'text-emerald-700' : 'text-red-700'}`}>
+                            {isEnabled ? <Check className="w-3 h-3" /> : <X className="w-3 h-3" />}
+                            <span>{isEnabled ? 'Activée sur page livreur' : 'Supprimée / Désactivée'}</span>
                           </span>
                         </div>
                       </div>
@@ -2947,7 +3143,7 @@ export const AdminConsole: React.FC = () => {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
                 <div>
                   <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                    <span className="material-symbols-outlined text-indigo-600">checklist_rtl</span>
+                    <ListChecks className="w-5 h-5 text-indigo-600" />
                     <span>Suite de Tests &amp; Validations Administrateur (8 Pôles Complets)</span>
                   </h2>
                   <p className="text-xs text-slate-500">Exécution automatisée et certification de conformité de la console</p>
@@ -2965,7 +3161,7 @@ export const AdminConsole: React.FC = () => {
                     </>
                   ) : (
                     <>
-                      <span className="material-symbols-outlined text-sm">play_arrow</span>
+                      <Play className="w-3.5 h-3.5" />
                       <span>Lancer Tous les 8 Tests</span>
                     </>
                   )}
@@ -2976,7 +3172,7 @@ export const AdminConsole: React.FC = () => {
                 <div className="space-y-3">
                   <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs text-emerald-900 flex items-center justify-between">
                     <span className="font-bold flex items-center gap-2">
-                      <span className="material-symbols-outlined text-emerald-600">verified</span>
+                      <BadgeCheck className="w-4 h-4 text-emerald-600" />
                       <span>
                         Rapport de Validation : {testResults.filter(t => t.status === 'SUCCESS').length}/{testResults.length} Tests Réussis avec Succès
                       </span>
@@ -3008,11 +3204,11 @@ export const AdminConsole: React.FC = () => {
                           className="px-2.5 py-1 text-[11px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg border border-indigo-200 flex items-center gap-1 transition-colors"
                           title="Re-tester ce module unitairement"
                         >
-                          <span className="material-symbols-outlined text-xs">refresh</span>
+                          <RefreshCw className="w-3 h-3" />
                           <span>Re-tester</span>
                         </button>
                         <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px] flex items-center gap-1">
-                          <span className="material-symbols-outlined text-xs">check_circle</span>
+                          <CheckCircle2 className="w-3 h-3" />
                           <span>SUCCÈS</span>
                         </span>
                       </div>
@@ -3021,7 +3217,7 @@ export const AdminConsole: React.FC = () => {
                 </div>
               ) : (
                 <div className="p-8 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-200 text-xs text-slate-500 space-y-4">
-                  <span className="material-symbols-outlined text-4xl text-indigo-500">science</span>
+                  <FlaskConical className="w-9 h-9 text-indigo-500 mx-auto" />
                   <div>
                     <p className="font-bold text-slate-800 text-sm">Prêt pour la validation intégrale du SaaS</p>
                     <p className="text-slate-500 mt-1">Supervision courses, flotteurs/livreurs, boutiques/vendeurs, annuaire, KYC, moteur tarifaire ({platformConfig.pricing.pricePerKmFCFA} F/km), sécurité et Google Auth Multi-Comptes.</p>
@@ -3030,7 +3226,7 @@ export const AdminConsole: React.FC = () => {
                     onClick={handleRunValidationSuite}
                     className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs shadow-sm inline-flex items-center gap-2"
                   >
-                    <span className="material-symbols-outlined text-sm">play_circle</span>
+                    <Play className="w-3.5 h-3.5" />
                     <span>Démarrer la Suite de Validation (8 Pôles)</span>
                   </button>
                 </div>
@@ -3056,8 +3252,8 @@ export const AdminConsole: React.FC = () => {
               <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white p-6 rounded-3xl border border-slate-700 shadow-lg space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="flex items-center gap-3.5">
-                    <div className="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-400/40 text-amber-300 flex items-center justify-center text-2xl shrink-0">
-                      🛡️
+                    <div className="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-400/40 text-amber-300 flex items-center justify-center shrink-0">
+                      <ShieldCheck className="w-6 h-6" />
                     </div>
                     <div>
                       <div className="flex items-center gap-2">
@@ -3077,7 +3273,7 @@ export const AdminConsole: React.FC = () => {
                       onClick={adminLogout}
                       className="px-3.5 py-2 bg-red-500/20 hover:bg-red-500/30 text-red-300 border border-red-500/40 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5"
                     >
-                      <span className="material-symbols-outlined text-base">lock</span>
+                      <Lock className="w-4 h-4" />
                       <span>Verrouiller / Déconnexion</span>
                     </button>
                   </div>
@@ -3110,7 +3306,7 @@ export const AdminConsole: React.FC = () => {
                   <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                     <div>
                       <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                        <span className="material-symbols-outlined text-blue-600 text-base">checklist</span>
+                        <ListChecks className="w-4 h-4 text-blue-600" />
                         <span>Adresses Google Whitelistées ({authorizedAdminEmails.length})</span>
                       </h3>
                       <p className="text-[11px] text-slate-500">Seules ces adresses peuvent ouvrir la console administrateur</p>
@@ -3134,7 +3330,7 @@ export const AdminConsole: React.FC = () => {
                             <div className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 ${
                               isMaster ? 'bg-amber-500 text-slate-950' : 'bg-slate-200 text-slate-700'
                             }`}>
-                              {isMaster ? '👑' : idx + 1}
+                              {isMaster ? <Crown className="w-4 h-4" /> : idx + 1}
                             </div>
                             <div className="truncate">
                               <div className="flex items-center gap-2">
@@ -3188,12 +3384,12 @@ export const AdminConsole: React.FC = () => {
                     className="pt-4 border-t border-slate-100 space-y-3"
                   >
                     <label className="block text-xs font-bold text-slate-800">
-                      + Autoriser une nouvelle adresse Google Admin
+                      Autoriser une nouvelle adresse Google Admin
                     </label>
                     <div className="flex gap-2">
                       <div className="relative flex-1">
                         <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                          <span className="material-symbols-outlined text-sm">mail</span>
+                          <Mail className="w-3.5 h-3.5" />
                         </span>
                         <input
                           type="email"
@@ -3208,7 +3404,7 @@ export const AdminConsole: React.FC = () => {
                         type="submit"
                         className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-amber-300 font-bold text-xs rounded-xl shadow-xs transition-all flex items-center gap-1.5 shrink-0"
                       >
-                        <span className="material-symbols-outlined text-sm">person_add</span>
+                        <UserPlus className="w-3.5 h-3.5" />
                         <span>Ajouter à la Whitelist</span>
                       </button>
                     </div>
@@ -3220,7 +3416,7 @@ export const AdminConsole: React.FC = () => {
                   {/* Security Sandbox Test */}
                   <div className="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs space-y-4">
                     <div className="flex items-center gap-2">
-                      <span className="material-symbols-outlined text-amber-600 text-lg">science</span>
+                      <FlaskConical className="w-4 h-4 text-amber-600" />
                       <h3 className="font-bold text-xs text-slate-900 uppercase tracking-wider">
                         Simulateur de Test d'Intrusion
                       </h3>
@@ -3247,9 +3443,9 @@ export const AdminConsole: React.FC = () => {
                         onClick={() => {
                           const isAuth = isEmailAuthorizedAdmin(testUnauthorizedEmail);
                           if (isAuth) {
-                            setSecurityTestResult(`⚠️ L'adresse "${testUnauthorizedEmail}" est actuellement dans la whitelist.`);
+                            setSecurityTestResult(`L'adresse "${testUnauthorizedEmail}" est actuellement dans la whitelist.`);
                           } else {
-                            setSecurityTestResult(`🛡️ TEST RÉUSSI : L'adresse "${testUnauthorizedEmail}" est IMMÉDIATEMENT BLOQUÉE (Code 403 Forbidden). Aucun accès ni aucune donnée d'administration ne lui est transmise.`);
+                            setSecurityTestResult(`TEST RÉUSSI : L'adresse "${testUnauthorizedEmail}" est IMMÉDIATEMENT BLOQUÉE (Code 403 Forbidden). Aucun accès ni aucune donnée d'administration ne lui est transmise.`);
                             showToast(`Simulation intrusion bloquée : ${testUnauthorizedEmail}`, 'info');
                           }
                         }}
@@ -3261,7 +3457,7 @@ export const AdminConsole: React.FC = () => {
                       {securityTestResult && (
                         <div className="p-3 rounded-xl bg-slate-900 text-emerald-300 text-xs font-mono space-y-1 animate-in fade-in">
                           <p className="font-bold text-white flex items-center gap-1">
-                            <span className="material-symbols-outlined text-sm text-emerald-400">gpp_good</span>
+                            <ShieldCheck className="w-4 h-4 text-emerald-400" />
                             <span>Résultat du Contrôle :</span>
                           </p>
                           <p className="text-[11px] leading-relaxed text-slate-300">{securityTestResult}</p>
@@ -3273,20 +3469,20 @@ export const AdminConsole: React.FC = () => {
                   {/* Security Guarantees */}
                   <div className="bg-slate-900 text-white p-5 rounded-3xl border border-slate-800 space-y-3">
                     <h4 className="font-bold text-xs text-amber-300 flex items-center gap-1.5">
-                      <span className="material-symbols-outlined text-sm">lock</span>
+                      <Lock className="w-3.5 h-3.5" />
                       <span>Garanties de Protection</span>
                     </h4>
                     <ul className="text-[11px] text-slate-300 space-y-2">
                       <li className="flex items-start gap-2">
-                        <span className="text-emerald-400 font-bold">✓</span>
+                        <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
                         <span><strong>OAuth 2.0 Google vérifié</strong> : Impossible d'usurper l'identité sans le mot de passe Google et le 2FA du propriétaire.</span>
                       </li>
                       <li className="flex items-start gap-2">
-                        <span className="text-emerald-400 font-bold">✓</span>
+                        <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
                         <span><strong>Filtrage Whitelist strict</strong> : Toute adresse externe non déclarée reçoit un blocage immédiat 403.</span>
                       </li>
                       <li className="flex items-start gap-2">
-                        <span className="text-emerald-400 font-bold">✓</span>
+                        <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
                         <span><strong>Journal d'audit temps réel</strong> : Chaque tentative de connexion est tracée et horodatée.</span>
                       </li>
                     </ul>
@@ -3325,9 +3521,11 @@ export const AdminConsole: React.FC = () => {
                       disabled={isTestingSmtp}
                       className="px-5 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-2 transition-all shadow-lg active:scale-95 cursor-pointer disabled:opacity-50"
                     >
-                      <span className={`material-symbols-outlined text-lg ${isTestingSmtp ? 'animate-spin' : ''}`}>
-                        {isTestingSmtp ? 'sync' : 'bolt'}
-                      </span>
+                      {isTestingSmtp ? (
+                        <RefreshCw className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Zap className="w-4 h-4" />
+                      )}
                       <span>{isTestingSmtp ? 'Vérification SSL...' : 'Tester Connexion SMTP'}</span>
                     </button>
 
@@ -3336,7 +3534,7 @@ export const AdminConsole: React.FC = () => {
                       onClick={openEmailCenter}
                       className="px-4 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all border border-slate-700 cursor-pointer"
                     >
-                      <span className="material-symbols-outlined text-lg text-blue-400">mark_email_read</span>
+                      <MailCheck className="w-4 h-4 text-blue-400" />
                       <span>Ouvrir Boîte d'Envoi</span>
                     </button>
                   </div>
@@ -3350,7 +3548,7 @@ export const AdminConsole: React.FC = () => {
                   <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
                     <div className="flex items-center gap-2.5">
                       <div className="p-2.5 rounded-2xl bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400">
-                        <span className="material-symbols-outlined text-xl">settings_suggest</span>
+                        <Settings className="w-5 h-5" />
                       </div>
                       <div>
                         <h3 className="font-extrabold text-base text-slate-900 dark:text-white">
@@ -3465,7 +3663,7 @@ export const AdminConsole: React.FC = () => {
 
                     <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
                       <div className="text-xs text-slate-500 flex items-center gap-1.5">
-                        <span className="material-symbols-outlined text-base text-emerald-500">lock</span>
+                        <Lock className="w-4 h-4 text-emerald-500" />
                         <span>Identifiants exclusivement stockés côté serveur</span>
                       </div>
 
@@ -3474,7 +3672,7 @@ export const AdminConsole: React.FC = () => {
                         disabled={isSavingSmtpConfig}
                         className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-xs flex items-center gap-2 shadow-sm transition-all active:scale-95 cursor-pointer disabled:opacity-50"
                       >
-                        <span className="material-symbols-outlined text-sm">save</span>
+                        <Save className="w-3.5 h-3.5" />
                         <span>{isSavingSmtpConfig ? 'Enregistrement...' : 'Enregistrer la Configuration'}</span>
                       </button>
                     </div>
@@ -3487,7 +3685,7 @@ export const AdminConsole: React.FC = () => {
                   <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-sm space-y-5">
                     <div className="flex items-center gap-2.5">
                       <div className="p-2.5 rounded-2xl bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400">
-                        <span className="material-symbols-outlined text-xl">network_check</span>
+                        <Wifi className="w-5 h-5" />
                       </div>
                       <div>
                         <h3 className="font-extrabold text-base text-slate-900 dark:text-white">
@@ -3519,10 +3717,12 @@ export const AdminConsole: React.FC = () => {
                         disabled={isTestingSmtp}
                         className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow-md transition-all active:scale-95 cursor-pointer disabled:opacity-50"
                       >
-                        <span className={`material-symbols-outlined text-base ${isTestingSmtp ? 'animate-spin' : ''}`}>
-                          {isTestingSmtp ? 'sync' : 'send'}
-                        </span>
-                        <span>{isTestingSmtp ? 'Vérification Nodemailer...' : '⚡ Exécuter le Test SMTP'}</span>
+                        {isTestingSmtp ? (
+                          <RefreshCw className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Send className="w-4 h-4" />
+                        )}
+                        <span>{isTestingSmtp ? 'Vérification Nodemailer...' : 'Exécuter le Test SMTP'}</span>
                       </button>
                     </div>
 
@@ -3535,9 +3735,11 @@ export const AdminConsole: React.FC = () => {
                       }`}>
                         <div className="flex items-center justify-between border-b border-emerald-200/50 dark:border-emerald-800/50 pb-2">
                           <span className="font-extrabold flex items-center gap-1">
-                            <span className="material-symbols-outlined text-sm">
-                              {smtpTestResult.success && smtpTestResult.verified ? 'check_circle' : 'error'}
-                            </span>
+                            {smtpTestResult.success && smtpTestResult.verified ? (
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                            ) : (
+                              <AlertCircle className="w-3.5 h-3.5" />
+                            )}
                             <span>{smtpTestResult.success && smtpTestResult.verified ? 'HANDSHAKE RÉUSSI' : 'ÉCHEC TEST SMTP'}</span>
                           </span>
                           {smtpTestResult.latencyMs && (
@@ -3559,7 +3761,7 @@ export const AdminConsole: React.FC = () => {
                       </div>
                     ) : (
                       <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 text-slate-500 text-xs text-center space-y-1">
-                        <span className="material-symbols-outlined text-2xl text-slate-400">speed</span>
+                        <Gauge className="w-6 h-6 text-slate-400 mx-auto" />
                         <p className="font-medium text-slate-600 dark:text-slate-400">Aucun test récent</p>
                         <p className="text-[11px] text-slate-400">
                           Cliquez sur le bouton pour vérifier la réponse du serveur Gmail SMTP.
@@ -3571,20 +3773,20 @@ export const AdminConsole: React.FC = () => {
                   {/* System Architecture Guarantees */}
                   <div className="bg-slate-900 text-slate-200 p-5 rounded-3xl border border-slate-800 space-y-3">
                     <h4 className="font-bold text-xs text-amber-300 flex items-center gap-1.5">
-                      <span className="material-symbols-outlined text-sm">verified</span>
+                      <BadgeCheck className="w-3.5 h-3.5" />
                       <span>Intégrité &amp; Sécurité OTP</span>
                     </h4>
                     <ul className="text-[11px] text-slate-300 space-y-2">
                       <li className="flex items-start gap-2">
-                        <span className="text-emerald-400 font-bold">✓</span>
+                        <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
                         <span><strong>Système OTP Intact</strong> : Hachage HMAC-SHA256, expiration 10 minutes et limite de 3 essais conservés à 100%.</span>
                       </li>
                       <li className="flex items-start gap-2">
-                        <span className="text-emerald-400 font-bold">✓</span>
+                        <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
                         <span><strong>Firebase Admin SDK Synchronisé</strong> : Mise à jour directe du compte Firebase Authentication à la validation.</span>
                       </li>
                       <li className="flex items-start gap-2">
-                        <span className="text-emerald-400 font-bold">✓</span>
+                        <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
                         <span><strong>Relais Gmail SMTP Officiel</strong> : Brevo est totalement remplacé par Nodemailer sur port 587 (smtp.gmail.com).</span>
                       </li>
                     </ul>
@@ -3597,7 +3799,7 @@ export const AdminConsole: React.FC = () => {
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
                   <div className="flex items-center gap-2.5">
                     <div className="p-2.5 rounded-2xl bg-purple-100 dark:bg-purple-900/40 text-purple-600 dark:text-purple-400">
-                      <span className="material-symbols-outlined text-xl">outbox</span>
+                      <Send className="w-5 h-5" />
                     </div>
                     <div>
                       <h3 className="font-extrabold text-base text-slate-900 dark:text-white flex items-center gap-2">
@@ -3621,9 +3823,7 @@ export const AdminConsole: React.FC = () => {
                       className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold transition-all flex items-center gap-1.5 shadow-2xs active:scale-95 cursor-pointer disabled:opacity-50"
                       title="Purger et re-tenter l'envoi de la file d'attente des e-mails en attente"
                     >
-                      <span className={`material-symbols-outlined text-sm ${isProcessingQueue ? 'animate-spin' : ''}`}>
-                        {isProcessingQueue ? 'sync' : 'published_with_changes'}
-                      </span>
+                      <RefreshCw className={`w-3.5 h-3.5 ${isProcessingQueue ? 'animate-spin' : ''}`} />
                       <span>{isProcessingQueue ? 'Traitement...' : 'Ré-essayer File d\'Attente'}</span>
                     </button>
 
@@ -3710,9 +3910,13 @@ export const AdminConsole: React.FC = () => {
                                     ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
                                     : 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300'
                                 }`}>
-                                  <span className="material-symbols-outlined text-xs">
-                                    {item.deliveredViaSmtp || item.status === 'sent' ? 'cloud_done' : item.status === 'queued' ? 'pending' : 'error'}
-                                  </span>
+                                  {item.deliveredViaSmtp || item.status === 'sent' ? (
+                                    <CheckCircle2 className="w-3 h-3" />
+                                  ) : item.status === 'queued' ? (
+                                    <Clock className="w-3 h-3" />
+                                  ) : (
+                                    <AlertCircle className="w-3 h-3" />
+                                  )}
                                   <span>
                                     {item.deliveredViaSmtp || item.status === 'sent'
                                       ? 'Gmail SMTP'
@@ -3761,7 +3965,7 @@ export const AdminConsole: React.FC = () => {
                         onClick={() => setPreviewModalEmail(null)}
                         className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                       >
-                        <span className="material-symbols-outlined text-xl">close</span>
+                        <X className="w-5 h-5" />
                       </button>
                     </div>
 
@@ -3791,14 +3995,14 @@ export const AdminConsole: React.FC = () => {
           <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
               <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                <span className="material-symbols-outlined text-blue-600 text-base">person_add</span>
+                <UserPlus className="w-4 h-4 text-blue-600" />
                 <span>Ajouter un Nouveau Livreur</span>
               </h3>
               <button
                 onClick={() => setIsAddCourierModalOpen(false)}
                 className="w-8 h-8 rounded-full hover:bg-slate-200 flex items-center justify-center text-slate-400"
               >
-                <span className="material-symbols-outlined text-sm">close</span>
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -3887,14 +4091,14 @@ export const AdminConsole: React.FC = () => {
           <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
               <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                <span className="material-symbols-outlined text-emerald-600 text-base">store</span>
+                <Store className="w-4 h-4 text-emerald-600" />
                 <span>Ajouter un Vendeur / Marchand</span>
               </h3>
               <button
                 onClick={() => setIsAddMerchantModalOpen(false)}
                 className="w-8 h-8 rounded-full hover:bg-slate-200 flex items-center justify-center text-slate-400"
               >
-                <span className="material-symbols-outlined text-sm">close</span>
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -3991,14 +4195,14 @@ export const AdminConsole: React.FC = () => {
           <div className="w-full max-w-sm bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
               <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                <span className="material-symbols-outlined text-blue-600 text-base">account_balance_wallet</span>
+                <Wallet className="w-4 h-4 text-blue-600" />
                 <span>Gestion Portefeuille Livreur</span>
               </h3>
               <button
                 onClick={() => setWalletModalCourier(null)}
                 className="w-8 h-8 rounded-full hover:bg-slate-200 flex items-center justify-center text-slate-400"
               >
-                <span className="material-symbols-outlined text-sm">close</span>
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -4017,8 +4221,8 @@ export const AdminConsole: React.FC = () => {
                     walletModalType === 'credit' ? 'bg-emerald-600 text-white shadow-2xs' : 'text-slate-600'
                   }`}
                 >
-                  <span className="material-symbols-outlined text-sm">add_circle</span>
-                  <span>+ Créditer</span>
+                  <PlusCircle className="w-3.5 h-3.5" />
+                  <span>Créditer</span>
                 </button>
                 <button
                   type="button"
@@ -4027,8 +4231,8 @@ export const AdminConsole: React.FC = () => {
                     walletModalType === 'debit' ? 'bg-red-600 text-white shadow-2xs' : 'text-slate-600'
                   }`}
                 >
-                  <span className="material-symbols-outlined text-sm">remove_circle</span>
-                  <span>- Débiter</span>
+                  <MinusCircle className="w-3.5 h-3.5" />
+                  <span>Débiter</span>
                 </button>
               </div>
 
@@ -4086,14 +4290,14 @@ export const AdminConsole: React.FC = () => {
           <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
               <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                <span className="material-symbols-outlined text-blue-600 text-base">delivery_dining</span>
+                <Bike className="w-4 h-4 text-blue-600" />
                 <span>Assigner la Course {assigningOrder.id}</span>
               </h3>
               <button
                 onClick={() => setAssigningOrder(null)}
                 className="w-8 h-8 rounded-full hover:bg-slate-200 flex items-center justify-center text-slate-400"
               >
-                <span className="material-symbols-outlined text-sm">close</span>
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -4115,7 +4319,7 @@ export const AdminConsole: React.FC = () => {
                   <option value="">-- Choisir un coursier --</option>
                   {couriers.map(c => (
                     <option key={c.id} value={c.id}>
-                      {c.name} ({c.vehicle}) — {c.status === 'en_ligne' ? '🟢 En ligne' : c.status}
+                      {c.name} ({c.vehicle}) — {c.status === 'en_ligne' ? 'En ligne' : c.status}
                     </option>
                   ))}
                 </select>
@@ -4156,14 +4360,14 @@ export const AdminConsole: React.FC = () => {
           <div className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
               <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                <span className="material-symbols-outlined text-blue-600 text-base">add_location_alt</span>
+                <MapPin className="w-4 h-4 text-blue-600" />
                 <span>Créer &amp; Injecter une Course dans le Réseau</span>
               </h3>
               <button
                 onClick={() => setIsAddDeliveryModalOpen(false)}
                 className="w-8 h-8 rounded-full hover:bg-slate-200 flex items-center justify-center text-slate-400"
               >
-                <span className="material-symbols-outlined text-sm">close</span>
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -4298,8 +4502,8 @@ export const AdminConsole: React.FC = () => {
           <div className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800 space-y-4">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
               <div className="flex items-center gap-2">
-                <span className="p-1.5 bg-blue-600 text-white rounded-lg material-symbols-outlined text-sm">
-                  local_shipping
+                <span className="p-1.5 bg-blue-600 text-white rounded-lg inline-flex items-center justify-center">
+                  <Truck className="w-4 h-4" />
                 </span>
                 <div>
                   <h3 className="font-bold text-sm text-slate-900 font-mono">Fiche Course {inspectingDelivery.id}</h3>
@@ -4310,7 +4514,7 @@ export const AdminConsole: React.FC = () => {
                 onClick={() => setInspectingDelivery(null)}
                 className="w-8 h-8 rounded-full hover:bg-slate-200 flex items-center justify-center text-slate-400"
               >
-                <span className="material-symbols-outlined text-sm">close</span>
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -4332,7 +4536,7 @@ export const AdminConsole: React.FC = () => {
                 <div>
                   <span className="text-[10px] uppercase font-bold text-blue-900 block">Livreur Assigné</span>
                   <p className="font-bold text-slate-900 text-xs">
-                    {inspectingDelivery.courier ? `${inspectingDelivery.courier.name} (${inspectingDelivery.courier.vehicle})` : '⚠️ Aucun coursier pour le moment'}
+                    {inspectingDelivery.courier ? `${inspectingDelivery.courier.name} (${inspectingDelivery.courier.vehicle})` : 'Aucun coursier assigné pour le moment'}
                   </p>
                 </div>
                 <div className="text-right">
@@ -4363,7 +4567,7 @@ export const AdminConsole: React.FC = () => {
                   }}
                   className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold flex items-center justify-center gap-1.5 shadow-2xs"
                 >
-                  <span className="material-symbols-outlined text-sm">chat</span>
+                  <MessageCircle className="w-4 h-4" />
                   <span>WhatsApp Client</span>
                 </button>
                 <button
@@ -4385,14 +4589,14 @@ export const AdminConsole: React.FC = () => {
           <div className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800 max-h-[90vh] flex flex-col">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50 shrink-0">
               <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                <span className="material-symbols-outlined text-blue-600 text-base">edit</span>
+                <Pencil className="w-4 h-4 text-blue-600" />
                 <span>Modifier le Livreur ({editingCourier.name})</span>
               </h3>
               <button
                 onClick={() => setEditingCourier(null)}
                 className="w-8 h-8 rounded-full hover:bg-slate-200 flex items-center justify-center text-slate-400"
               >
-                <span className="material-symbols-outlined text-sm">close</span>
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -4489,10 +4693,10 @@ export const AdminConsole: React.FC = () => {
                     onChange={(e) => setEditCourierStatus(e.target.value as any)}
                     className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none bg-white font-bold"
                   >
-                    <option value="en_ligne">🟢 En ligne (Disponible)</option>
-                    <option value="en_course">🔵 En course (Occupé)</option>
-                    <option value="hors_ligne">⚪ Hors ligne</option>
-                    <option value="suspendu">🔴 Suspendu (Bloqué)</option>
+                    <option value="en_ligne">En ligne (Disponible)</option>
+                    <option value="en_course">En course (Occupé)</option>
+                    <option value="hors_ligne">Hors ligne</option>
+                    <option value="suspendu">Suspendu (Bloqué)</option>
                   </select>
                 </div>
               </div>
@@ -4509,7 +4713,7 @@ export const AdminConsole: React.FC = () => {
                   type="submit"
                   className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-xs flex items-center justify-center gap-1.5"
                 >
-                  <span className="material-symbols-outlined text-sm">save</span>
+                  <Save className="w-3.5 h-3.5" />
                   <span>Enregistrer Modifications</span>
                 </button>
               </div>
@@ -4523,7 +4727,7 @@ export const AdminConsole: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
           <div className="w-full max-w-sm bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800 p-6 space-y-4">
             <div className="w-12 h-12 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center mx-auto">
-              <span className="material-symbols-outlined text-2xl">warning</span>
+              <AlertTriangle className="w-6 h-6" />
             </div>
             <div className="text-center space-y-1">
               <h3 className="font-bold text-sm text-slate-900">Supprimer ce Livreur ?</h3>
@@ -4531,8 +4735,9 @@ export const AdminConsole: React.FC = () => {
                 Êtes-vous sûr de vouloir supprimer définitivement <strong>{deletingCourier.name}</strong> ({deletingCourier.vehicle}) de la flotte LivraLink ?
               </p>
             </div>
-            <div className="p-3 bg-red-50 rounded-2xl border border-red-100 text-[11px] text-red-800">
-              ⚠️ Cette action retirera le profil, son historique et réassignera toute course en cours.
+            <div className="p-3 bg-red-50 rounded-2xl border border-red-100 text-[11px] text-red-800 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
+              <span>Cette action retirera le profil, son historique et réassignera toute course en cours.</span>
             </div>
             <div className="flex gap-2 pt-1">
               <button
@@ -4547,7 +4752,7 @@ export const AdminConsole: React.FC = () => {
                 onClick={handleConfirmDeleteCourier}
                 className="flex-1 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs shadow-xs flex items-center justify-center gap-1"
               >
-                <span className="material-symbols-outlined text-sm">delete</span>
+                <Trash2 className="w-3.5 h-3.5" />
                 <span>Confirmer</span>
               </button>
             </div>
@@ -4561,14 +4766,14 @@ export const AdminConsole: React.FC = () => {
           <div className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800 max-h-[90vh] flex flex-col">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50 shrink-0">
               <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                <span className="material-symbols-outlined text-emerald-600 text-base">edit</span>
+                <Pencil className="w-4 h-4 text-emerald-600" />
                 <span>Modifier la Boutique ({editingMerchant.storeName})</span>
               </h3>
               <button
                 onClick={() => setEditingMerchant(null)}
                 className="w-8 h-8 rounded-full hover:bg-slate-200 flex items-center justify-center text-slate-400"
               >
-                <span className="material-symbols-outlined text-sm">close</span>
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -4668,9 +4873,9 @@ export const AdminConsole: React.FC = () => {
                     onChange={(e) => setEditMerchantStatus(e.target.value as any)}
                     className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none bg-white font-bold"
                   >
-                    <option value="actif">🟢 Actif</option>
-                    <option value="suspendu">🔴 Suspendu</option>
-                    <option value="en_attente_kyc">🟡 En attente KYC</option>
+                    <option value="actif">Actif</option>
+                    <option value="suspendu">Suspendu</option>
+                    <option value="en_attente_kyc">En attente KYC</option>
                   </select>
                 </div>
                 <div>
@@ -4695,8 +4900,8 @@ export const AdminConsole: React.FC = () => {
                     editMerchantVerified ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-700'
                   }`}
                 >
-                  <span className="material-symbols-outlined text-sm">verified</span>
-                  <span>{editMerchantVerified ? 'Vérifié ✓' : 'Non vérifié'}</span>
+                  <BadgeCheck className="w-3.5 h-3.5" />
+                  <span>{editMerchantVerified ? 'Vérifié' : 'Non vérifié'}</span>
                 </button>
               </div>
 
@@ -4712,7 +4917,7 @@ export const AdminConsole: React.FC = () => {
                   type="submit"
                   className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-xs flex items-center justify-center gap-1.5"
                 >
-                  <span className="material-symbols-outlined text-sm">save</span>
+                  <Save className="w-3.5 h-3.5" />
                   <span>Enregistrer Modifications</span>
                 </button>
               </div>
@@ -4726,7 +4931,7 @@ export const AdminConsole: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
           <div className="w-full max-w-sm bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800 p-6 space-y-4">
             <div className="w-12 h-12 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center mx-auto">
-              <span className="material-symbols-outlined text-2xl">store</span>
+              <Store className="w-6 h-6" />
             </div>
             <div className="text-center space-y-1">
               <h3 className="font-bold text-sm text-slate-900">Supprimer la Boutique ?</h3>
@@ -4734,8 +4939,9 @@ export const AdminConsole: React.FC = () => {
                 Êtes-vous sûr de vouloir supprimer définitivement la boutique <strong>{deletingMerchant.storeName}</strong> (Gérant: {deletingMerchant.managerName}) ?
               </p>
             </div>
-            <div className="p-3 bg-red-50 rounded-2xl border border-red-100 text-[11px] text-red-800">
-              ⚠️ Cette action supprimera le profil marchand, ses paramètres et ses tarifs négociés.
+            <div className="p-3 bg-red-50 rounded-2xl border border-red-100 text-[11px] text-red-800 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
+              <span>Cette action supprimera le profil marchand, ses paramètres et ses tarifs négociés.</span>
             </div>
             <div className="flex gap-2 pt-1">
               <button
@@ -4750,7 +4956,7 @@ export const AdminConsole: React.FC = () => {
                 onClick={handleConfirmDeleteMerchant}
                 className="flex-1 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs shadow-xs flex items-center justify-center gap-1"
               >
-                <span className="material-symbols-outlined text-sm">delete</span>
+                <Trash2 className="w-3.5 h-3.5" />
                 <span>Confirmer</span>
               </button>
             </div>
@@ -4764,14 +4970,14 @@ export const AdminConsole: React.FC = () => {
           <div className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800 max-h-[90vh] flex flex-col">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50 shrink-0">
               <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                <span className="material-symbols-outlined text-blue-600 text-base">edit_location_alt</span>
+                <MapPin className="w-4 h-4 text-blue-600" />
                 <span>Modifier la Course {editingDelivery.id}</span>
               </h3>
               <button
                 onClick={() => setEditingDelivery(null)}
                 className="w-8 h-8 rounded-full hover:bg-slate-200 flex items-center justify-center text-slate-400"
               >
-                <span className="material-symbols-outlined text-sm">close</span>
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -4892,11 +5098,11 @@ export const AdminConsole: React.FC = () => {
                     onChange={(e) => setEditDeliveryStatus(e.target.value as any)}
                     className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none bg-white font-bold"
                   >
-                    <option value="en_attente">🟡 En attente</option>
-                    <option value="assignee">🟣 Assignée</option>
-                    <option value="en_cours">🔵 En cours</option>
-                    <option value="livree">🟢 Livrée (POD)</option>
-                    <option value="echec">🔴 Litige / Échec</option>
+                    <option value="en_attente">En attente</option>
+                    <option value="assignee">Assignée</option>
+                    <option value="en_cours">En cours</option>
+                    <option value="livree">Livrée (POD)</option>
+                    <option value="echec">Litige / Échec</option>
                   </select>
                 </div>
               </div>
@@ -4913,7 +5119,7 @@ export const AdminConsole: React.FC = () => {
                   type="submit"
                   className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-xs flex items-center justify-center gap-1.5"
                 >
-                  <span className="material-symbols-outlined text-sm">save</span>
+                  <Save className="w-3.5 h-3.5" />
                   <span>Enregistrer Modifications</span>
                 </button>
               </div>
@@ -4927,7 +5133,7 @@ export const AdminConsole: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
           <div className="w-full max-w-sm bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800 p-6 space-y-4">
             <div className="w-12 h-12 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center mx-auto">
-              <span className="material-symbols-outlined text-2xl">delete_forever</span>
+              <Trash2 className="w-6 h-6" />
             </div>
             <div className="text-center space-y-1">
               <h3 className="font-bold text-sm text-slate-900">Supprimer la Course {deletingDelivery.id} ?</h3>
@@ -4936,8 +5142,9 @@ export const AdminConsole: React.FC = () => {
                 Montant : <strong>{deletingDelivery.itemValueCOD.toLocaleString('fr-FR')} FCFA</strong>
               </p>
             </div>
-            <div className="p-3 bg-red-50 rounded-2xl border border-red-100 text-[11px] text-red-800">
-              ⚠️ Cette action supprimera définitivement la course du registre de dispatch.
+            <div className="p-3 bg-red-50 rounded-2xl border border-red-100 text-[11px] text-red-800 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
+              <span>Cette action supprimera définitivement la course du registre de dispatch.</span>
             </div>
             <div className="flex gap-2 pt-1">
               <button
@@ -4952,7 +5159,7 @@ export const AdminConsole: React.FC = () => {
                 onClick={handleConfirmDeleteDelivery}
                 className="flex-1 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs shadow-xs flex items-center justify-center gap-1"
               >
-                <span className="material-symbols-outlined text-sm">delete</span>
+                <Trash2 className="w-3.5 h-3.5" />
                 <span>Confirmer</span>
               </button>
             </div>
@@ -4966,14 +5173,14 @@ export const AdminConsole: React.FC = () => {
           <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800 max-h-[90vh] flex flex-col">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50 shrink-0">
               <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                <span className="material-symbols-outlined text-blue-600 text-base">person</span>
+                <User className="w-4 h-4 text-blue-600" />
                 <span>Modifier Compte Utilisateur ({editingUser.role.toUpperCase()})</span>
               </h3>
               <button
                 onClick={() => setEditingUser(null)}
                 className="w-8 h-8 rounded-full hover:bg-slate-200 flex items-center justify-center text-slate-400"
               >
-                <span className="material-symbols-outlined text-sm">close</span>
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -5070,7 +5277,7 @@ export const AdminConsole: React.FC = () => {
                         editUserVerified ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-700'
                       }`}
                     >
-                      <span className="material-symbols-outlined text-sm">verified</span>
+                      <BadgeCheck className="w-3.5 h-3.5" />
                       <span>{editUserVerified ? 'Badge Actif' : 'Sans Badge'}</span>
                     </button>
                   </div>
@@ -5089,7 +5296,7 @@ export const AdminConsole: React.FC = () => {
                   type="submit"
                   className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-xs flex items-center justify-center gap-1"
                 >
-                  <span className="material-symbols-outlined text-sm">save</span>
+                  <Save className="w-3.5 h-3.5" />
                   <span>Enregistrer</span>
                 </button>
               </div>
@@ -5103,7 +5310,7 @@ export const AdminConsole: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
           <div className="w-full max-w-sm bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800 p-6 space-y-4">
             <div className="w-12 h-12 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center mx-auto">
-              <span className="material-symbols-outlined text-2xl">person_remove</span>
+              <UserX className="w-6 h-6" />
             </div>
             <div className="text-center space-y-1">
               <h3 className="font-bold text-sm text-slate-900">Supprimer cet Utilisateur ?</h3>
@@ -5111,8 +5318,9 @@ export const AdminConsole: React.FC = () => {
                 Confirmez la suppression du compte <strong>{deletingUser.name}</strong> (Rôle: {deletingUser.role}).
               </p>
             </div>
-            <div className="p-3 bg-red-50 rounded-2xl border border-red-100 text-[11px] text-red-800">
-              ⚠️ Cette action retirera définitivement ce compte de la plateforme.
+            <div className="p-3 bg-red-50 rounded-2xl border border-red-100 text-[11px] text-red-800 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
+              <span>Cette action retirera définitivement ce compte de la plateforme.</span>
             </div>
             <div className="flex gap-2 pt-1">
               <button
@@ -5127,7 +5335,7 @@ export const AdminConsole: React.FC = () => {
                 onClick={handleConfirmDeleteUser}
                 className="flex-1 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs shadow-xs flex items-center justify-center gap-1"
               >
-                <span className="material-symbols-outlined text-sm">delete</span>
+                <Trash2 className="w-3.5 h-3.5" />
                 <span>Confirmer</span>
               </button>
             </div>
@@ -5155,7 +5363,7 @@ export const AdminConsole: React.FC = () => {
             <div className="p-4 sm:p-6 border-b border-slate-100 bg-slate-900 text-white flex items-center justify-between gap-4 shrink-0">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center font-bold text-xl shrink-0">
-                  <span className="material-symbols-outlined text-2xl">verified_user</span>
+                  <ShieldCheck className="w-6 h-6" />
                 </div>
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
@@ -5177,7 +5385,7 @@ export const AdminConsole: React.FC = () => {
                 onClick={() => setReviewingKycItem(null)}
                 className="w-9 h-9 rounded-full bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer"
               >
-                <span className="material-symbols-outlined text-lg">close</span>
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -5205,17 +5413,17 @@ export const AdminConsole: React.FC = () => {
                 <div className="shrink-0">
                   {reviewingKycItem.status === 'valide' ? (
                     <span className="px-3 py-1 rounded-full text-xs font-black bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1">
-                      <span className="material-symbols-outlined text-sm">check_circle</span>
+                      <CheckCircle2 className="w-3.5 h-3.5" />
                       <span>Dossier Validé</span>
                     </span>
                   ) : reviewingKycItem.status === 'refuse' ? (
                     <span className="px-3 py-1 rounded-full text-xs font-black bg-red-100 text-red-800 border border-red-300 flex items-center gap-1">
-                      <span className="material-symbols-outlined text-sm">cancel</span>
+                      <XCircle className="w-3.5 h-3.5" />
                       <span>Dossier Refusé</span>
                     </span>
                   ) : (
                     <span className="px-3 py-1 rounded-full text-xs font-black bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1 animate-pulse">
-                      <span className="material-symbols-outlined text-sm">pending</span>
+                      <Clock className="w-3.5 h-3.5" />
                       <span>En Attente de Contrôle</span>
                     </span>
                   )}
@@ -5227,74 +5435,78 @@ export const AdminConsole: React.FC = () => {
                 {/* Information d'identité */}
                 <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-2xs space-y-3">
                   <h4 className="font-extrabold text-xs uppercase tracking-wider text-slate-500 border-b border-slate-100 pb-2 flex items-center gap-1.5">
-                    <span className="material-symbols-outlined text-blue-600 text-sm">person</span>
-                    <span>1. État Civil &amp; Pièce d'Identité</span>
+                    <User className="w-4 h-4 text-blue-600" />
+                    <span>1. Identité &amp; Pièce Justificative</span>
                   </h4>
 
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div className="p-2 bg-slate-50 rounded-xl">
-                      <p className="text-[10px] text-slate-400 font-bold uppercase">Nom de famille</p>
+                      <p className="text-[10px] text-slate-400 font-bold uppercase">Nom</p>
                       <p className="font-extrabold text-slate-900 mt-0.5 uppercase">
                         {reviewingKycItem.lastName || reviewingKycItem.fullName.split(' ')[0] || '—'}
                       </p>
                     </div>
 
                     <div className="p-2 bg-slate-50 rounded-xl">
-                      <p className="text-[10px] text-slate-400 font-bold uppercase">Prénom(s)</p>
+                      <p className="text-[10px] text-slate-400 font-bold uppercase">Prénom</p>
                       <p className="font-extrabold text-slate-900 mt-0.5 capitalize">
                         {reviewingKycItem.firstName || reviewingKycItem.fullName.split(' ').slice(1).join(' ') || '—'}
                       </p>
                     </div>
 
-                    <div className="p-2 bg-slate-50 rounded-xl">
-                      <p className="text-[10px] text-slate-400 font-bold uppercase">Type de Pièce</p>
+                    <div className="p-2 bg-slate-50 rounded-xl col-span-2">
+                      <p className="text-[10px] text-slate-400 font-bold uppercase">Type de pièce justificative</p>
                       <p className="font-bold text-blue-700 mt-0.5">
                         {reviewingKycItem.idType || 'CIP / CNI'}
                       </p>
                     </div>
 
-                    <div className="p-2 bg-slate-50 rounded-xl">
-                      <p className="text-[10px] text-slate-400 font-bold uppercase">Numéro de Pièce</p>
-                      <p className="font-mono font-extrabold text-slate-900 mt-0.5">
-                        {reviewingKycItem.idNumber || 'Non renseigné'}
-                      </p>
-                    </div>
+                    {reviewingKycItem.idNumber && (
+                      <div className="p-2 bg-slate-50 rounded-xl">
+                        <p className="text-[10px] text-slate-400 font-bold uppercase">N° de pièce (archivé)</p>
+                        <p className="font-mono font-extrabold text-slate-900 mt-0.5">
+                          {reviewingKycItem.idNumber}
+                        </p>
+                      </div>
+                    )}
 
-                    <div className="p-2 bg-slate-50 rounded-xl col-span-2">
-                      <p className="text-[10px] text-slate-400 font-bold uppercase">Numéro IFU</p>
-                      <p className="font-mono font-extrabold text-slate-800 mt-0.5">
-                        {reviewingKycItem.ifuNumber || 'Non renseigné (optionnel)'}
-                      </p>
-                    </div>
+                    {reviewingKycItem.ifuNumber && (
+                      <div className="p-2 bg-slate-50 rounded-xl">
+                        <p className="text-[10px] text-slate-400 font-bold uppercase">Numéro IFU</p>
+                        <p className="font-mono font-extrabold text-slate-800 mt-0.5">
+                          {reviewingKycItem.ifuNumber}
+                        </p>
+                      </div>
+                    )}
                   </div>
                 </div>
 
-                {/* Engin & Zone */}
+                {/* Véhicule & Contact */}
                 <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-2xs space-y-3">
                   <h4 className="font-extrabold text-xs uppercase tracking-wider text-slate-500 border-b border-slate-100 pb-2 flex items-center gap-1.5">
-                    <span className="material-symbols-outlined text-blue-600 text-sm">two_wheeler</span>
-                    <span>2. Engin &amp; Périmètre d'Activité</span>
+                    <Bike className="w-4 h-4 text-blue-600" />
+                    <span>2. Immatriculation &amp; Profil</span>
                   </h4>
 
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div className="p-2 bg-slate-50 rounded-xl col-span-2">
-                      <p className="text-[10px] text-slate-400 font-bold uppercase">Type / Modèle d'Engin</p>
-                      <p className="font-extrabold text-slate-900 mt-0.5">
-                        {reviewingKycItem.vehicleType || 'Non précisé'}
-                      </p>
-                    </div>
-
-                    <div className="p-2 bg-slate-50 rounded-xl">
-                      <p className="text-[10px] text-slate-400 font-bold uppercase">Plaque d'Immatriculation</p>
+                      <p className="text-[10px] text-slate-400 font-bold uppercase">Numéro d&apos;immatriculation</p>
                       <p className="font-mono font-extrabold text-blue-700 mt-0.5 uppercase">
                         {reviewingKycItem.vehiclePlate || 'Non renseignée'}
                       </p>
                     </div>
 
                     <div className="p-2 bg-slate-50 rounded-xl">
-                      <p className="text-[10px] text-slate-400 font-bold uppercase">Zone Principale</p>
+                      <p className="text-[10px] text-slate-400 font-bold uppercase">Téléphone profil</p>
                       <p className="font-bold text-slate-800 mt-0.5">
-                        {reviewingKycItem.operatingZone || 'Cotonou'}
+                        {reviewingKycItem.phone || 'Non renseigné'}
+                      </p>
+                    </div>
+
+                    <div className="p-2 bg-slate-50 rounded-xl">
+                      <p className="text-[10px] text-slate-400 font-bold uppercase">Zone / Engin</p>
+                      <p className="font-bold text-slate-800 mt-0.5">
+                        {reviewingKycItem.operatingZone || reviewingKycItem.vehicleType || 'Cotonou'}
                       </p>
                     </div>
                   </div>
@@ -5315,7 +5527,7 @@ export const AdminConsole: React.FC = () => {
                   <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-2xs space-y-4">
                     <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2 flex-wrap">
                       <h4 className="font-extrabold text-xs uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                        <span className="material-symbols-outlined text-blue-600 text-sm">badge</span>
+                        <BadgeCheck className="w-4 h-4 text-blue-600" />
                         <span>3. Pièces Justificatives Transmises</span>
                       </h4>
                       <div className="flex items-center gap-2">
@@ -5327,7 +5539,7 @@ export const AdminConsole: React.FC = () => {
                           onClick={() => setKycDocReloadTick((n) => n + 1)}
                           className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
                         >
-                          <span className="material-symbols-outlined text-xs">refresh</span>
+                          <RefreshCw className="w-3 h-3" />
                           <span>Actualiser les aperçus</span>
                         </button>
                       </div>
@@ -5364,7 +5576,7 @@ export const AdminConsole: React.FC = () => {
                                 )}
                               </div>
                               <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 inline-flex items-center gap-1 ${
                                   media?.error
                                     ? 'bg-red-100 text-red-800'
                                     : slot.uploaded
@@ -5374,30 +5586,30 @@ export const AdminConsole: React.FC = () => {
                                     : 'bg-red-100 text-red-800'
                                 }`}
                               >
-                                {media?.error ? 'Erreur' : slot.uploaded ? '✓ Fourni' : slot.optional ? 'Facultatif' : '✗ Manquant'}
+                                {media?.error ? 'Erreur' : slot.uploaded ? (
+                                  <><Check className="w-3 h-3" /><span>Fourni</span></>
+                                ) : slot.optional ? 'Facultatif' : (
+                                  <><X className="w-3 h-3" /><span>Manquant</span></>
+                                )}
                               </span>
                             </div>
 
                             <div className="relative w-full h-40 rounded-xl overflow-hidden border border-slate-300 bg-slate-900 flex items-center justify-center">
                               {!slot.uploaded ? (
                                 <div className="text-center p-3 space-y-1">
-                                  <span className="material-symbols-outlined text-2xl text-slate-400">
-                                    image_not_supported
-                                  </span>
+                                  <ImageOff className="w-6 h-6 text-slate-400 mx-auto" />
                                   <p className="text-[11px] font-bold text-slate-300">
                                     {slot.optional ? 'Non fourni (facultatif)' : 'Document manquant'}
                                   </p>
                                 </div>
                               ) : media?.isLoading || !media ? (
                                 <div className="text-center p-3 space-y-1.5 text-slate-200">
-                                  <span className="material-symbols-outlined text-2xl animate-spin text-blue-400">
-                                    progress_activity
-                                  </span>
+                                  <RefreshCw className="w-6 h-6 animate-spin text-blue-400 mx-auto" />
                                   <p className="text-[10px] font-bold">Chargement sécurisé...</p>
                                 </div>
                               ) : media.error ? (
                                 <div className="text-center p-3 space-y-2">
-                                  <span className="material-symbols-outlined text-2xl text-red-400">error</span>
+                                  <AlertCircle className="w-6 h-6 text-red-400 mx-auto" />
                                   <p className="text-[10px] font-bold text-red-200 line-clamp-2">{media.error}</p>
                                   <button
                                     type="button"
@@ -5410,9 +5622,7 @@ export const AdminConsole: React.FC = () => {
                               ) : media.url ? (
                                 isPdf ? (
                                   <div className="w-full h-full flex flex-col items-center justify-center bg-slate-800 text-white p-3 text-center">
-                                    <span className="material-symbols-outlined text-4xl text-red-400">
-                                      picture_as_pdf
-                                    </span>
+                                    <FileText className="w-9 h-9 text-red-400" />
                                     <p className="text-[11px] font-bold mt-1 truncate max-w-full px-2">
                                       {displayFileName}
                                     </p>
@@ -5428,9 +5638,7 @@ export const AdminConsole: React.FC = () => {
                                 )
                               ) : (
                                 <div className="text-center p-3 space-y-1">
-                                  <span className="material-symbols-outlined text-2xl text-slate-400">
-                                    description
-                                  </span>
+                                  <FileText className="w-6 h-6 text-slate-400 mx-auto" />
                                   <p className="text-[10px] font-bold text-slate-300">Aperçu indisponible</p>
                                 </div>
                               )}
@@ -5464,9 +5672,7 @@ export const AdminConsole: React.FC = () => {
                                   }
                                   className="flex-1 py-1.5 px-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[10px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
                                 >
-                                  <span className="material-symbols-outlined text-xs">
-                                    {isPdf ? 'visibility' : 'zoom_in'}
-                                  </span>
+                                  {isPdf ? <Eye className="w-3 h-3" /> : <ZoomIn className="w-3 h-3" />}
                                   <span>Consulter</span>
                                 </button>
                                 <a
@@ -5474,7 +5680,7 @@ export const AdminConsole: React.FC = () => {
                                   download={displayFileName}
                                   className="py-1.5 px-2.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-lg text-[10px] font-bold inline-flex items-center justify-center gap-1"
                                 >
-                                  <span className="material-symbols-outlined text-xs">download</span>
+                                  <Download className="w-3 h-3" />
                                   <span>Télécharger</span>
                                 </a>
                               </div>
@@ -5511,7 +5717,7 @@ export const AdminConsole: React.FC = () => {
                                 }
                                 className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
                               >
-                                <span className="material-symbols-outlined text-xs">visibility</span>
+                                <Eye className="w-3 h-3" />
                                 <span>Consulter</span>
                               </button>
                               <a
@@ -5519,7 +5725,7 @@ export const AdminConsole: React.FC = () => {
                                 download={kycSlotMedia.legacy.fileName || 'justificatif_kyc'}
                                 className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-[10px] font-bold inline-flex items-center gap-1"
                               >
-                                <span className="material-symbols-outlined text-xs">download</span>
+                                <Download className="w-3 h-3" />
                                 <span>Télécharger</span>
                               </a>
                             </div>
@@ -5545,15 +5751,10 @@ export const AdminConsole: React.FC = () => {
                       <p className="font-bold text-slate-800">Directives de contrôle pour l&apos;administrateur :</p>
                       <ul className="list-disc list-inside space-y-0.5 text-[11px] text-slate-500 leading-relaxed">
                         <li>
-                          Vérifier que l&apos;identité <strong>{reviewingKycItem.fullName}</strong> correspond au recto/verso de la pièce d&apos;identité.
+                          Vérifier que l&apos;identité <strong>{reviewingKycItem.fullName}</strong> correspond au recto/verso de la pièce justificative ({reviewingKycItem.idType || 'CIP / CNI'}).
                         </li>
                         <li>
-                          Contrôler le numéro de pièce <strong>{reviewingKycItem.idNumber || '—'}</strong>
-                          {reviewingKycItem.npi ? ` (NPI : ${reviewingKycItem.npi})` : ''}.
-                        </li>
-                        <li>
-                          Si le permis de conduire (facultatif) est joint, vérifier sa lisibilité et la concordance avec l&apos;engin déclaré (plaque{' '}
-                          <strong>{reviewingKycItem.vehiclePlate || 'Non renseignée'}</strong>).
+                          Contrôler la lisibilité des pièces transmises et la cohérence avec l&apos;immatriculation déclarée (<strong>{reviewingKycItem.vehiclePlate || 'Non renseignée'}</strong>).
                         </li>
                       </ul>
                     </div>
@@ -5655,7 +5856,7 @@ export const AdminConsole: React.FC = () => {
                       <div className="space-y-0.5">
                         <div className="flex items-center gap-2 flex-wrap">
                           <h4 className="font-black text-xs uppercase tracking-wider text-slate-900 flex items-center gap-1.5">
-                            <span className="material-symbols-outlined text-blue-600 text-base">psychology</span>
+                            <Cpu className="w-4 h-4 text-blue-600" />
                             <span>4. ANALYSE INTELLIGENTE GEMINI</span>
                           </h4>
                           <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border ${statusBadge.cls}`}>
@@ -5704,9 +5905,11 @@ export const AdminConsole: React.FC = () => {
                           }}
                           className="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 disabled:opacity-50 disabled:cursor-not-allowed text-slate-800 font-bold text-xs shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all"
                         >
-                          <span className={`material-symbols-outlined text-sm ${geminiAuthCheck?.loading ? 'animate-spin' : ''}`}>
-                            {geminiAuthCheck?.loading ? 'progress_activity' : 'verified_user'}
-                          </span>
+                          {geminiAuthCheck?.loading ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                          )}
                           <span>{geminiAuthCheck?.loading ? 'Test en cours...' : 'Tester clé Gemini'}</span>
                         </button>
 
@@ -5724,9 +5927,13 @@ export const AdminConsole: React.FC = () => {
                           }}
                           className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-xs shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all"
                         >
-                          <span className={`material-symbols-outlined text-sm ${isRunning ? 'animate-spin' : ''}`}>
-                            {isRunning ? 'progress_activity' : aiStatus === 'completed' || aiStatus === 'failed' ? 'refresh' : 'auto_awesome'}
-                          </span>
+                          {isRunning ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : aiStatus === 'completed' || aiStatus === 'failed' ? (
+                            <RefreshCw className="w-3.5 h-3.5" />
+                          ) : (
+                            <Sparkles className="w-3.5 h-3.5" />
+                          )}
                           <span>
                             {isRunning
                               ? 'Analyse en cours...'
@@ -5749,9 +5956,11 @@ export const AdminConsole: React.FC = () => {
                         }`}
                       >
                         <div className="flex items-start gap-2">
-                          <span className={`material-symbols-outlined text-lg shrink-0 ${geminiAuthCheck.ok ? 'text-emerald-600' : 'text-amber-600'}`}>
-                            {geminiAuthCheck.ok ? 'check_circle' : 'warning'}
-                          </span>
+                          {geminiAuthCheck.ok ? (
+                            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 mt-0.5" />
+                          ) : (
+                            <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
+                          )}
                           <div>
                             <p className="font-bold">
                               {geminiAuthCheck.ok ? 'Connexion backend Gemini opérationnelle' : 'Diagnostic authentification Gemini'}
@@ -5804,7 +6013,7 @@ export const AdminConsole: React.FC = () => {
                     {/* Error state */}
                     {aiStatus === 'failed' && ai?.error && (
                       <div role="alert" className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-900 text-xs flex items-start gap-2">
-                        <span className="material-symbols-outlined text-red-600 text-lg shrink-0">error</span>
+                        <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
                         <div>
                           <p className="font-bold">Impossible d&apos;achever l&apos;analyse Gemini</p>
                           <p className="text-[11px] mt-0.5 text-red-800">{ai.error}</p>
@@ -5822,7 +6031,7 @@ export const AdminConsole: React.FC = () => {
 
                     {aiStatus === 'processing' && (
                       <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-xs flex items-center gap-3">
-                        <span className="material-symbols-outlined text-blue-600 text-xl animate-spin shrink-0">sync</span>
+                        <RefreshCw className="w-5 h-5 text-blue-600 animate-spin shrink-0" />
                         <div>
                           <p className="font-bold">Inspection multimodale Gemini en cours...</p>
                           <p className="text-[11px] text-blue-800 mt-0.5">
@@ -6104,7 +6313,7 @@ export const AdminConsole: React.FC = () => {
                   }}
                   className="px-4 py-2.5 bg-red-100 hover:bg-red-200 text-red-800 font-bold text-xs rounded-xl border border-red-300 flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
                 >
-                  <span className="material-symbols-outlined text-sm">block</span>
+                  <Ban className="w-3.5 h-3.5" />
                   <span>{isSubmittingKycDecision ? 'Traitement...' : 'Refuser le dossier'}</span>
                 </button>
 
@@ -6125,7 +6334,7 @@ export const AdminConsole: React.FC = () => {
                   }}
                   className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-xl shadow-md shadow-emerald-600/20 flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 disabled:opacity-50"
                 >
-                  <span className="material-symbols-outlined text-sm">verified</span>
+                  <BadgeCheck className="w-3.5 h-3.5" />
                   <span>{isSubmittingKycDecision ? 'Validation...' : 'Accréditation & Validation'}</span>
                 </button>
               </div>

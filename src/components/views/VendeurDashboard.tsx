@@ -11,6 +11,26 @@ import { OnboardingGuideModal } from '../modals/OnboardingGuideModal';
 import { VendeurFAQSection } from '../vendeur/VendeurFAQSection';
 import { filterVendorDeliveries, buildVendorDeliveryCsv } from '../../utils/deliveryIsolation';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
+import {
+  AlertCircle,
+  BadgeCheck,
+  CheckCircle2,
+  Clock,
+  Copy,
+  Download,
+  HelpCircle,
+  MessageCircle,
+  MessagesSquare,
+  Navigation,
+  PlusCircle,
+  Radar,
+  Search,
+  ShieldAlert,
+  Star,
+  Store,
+  Truck,
+  UserSearch,
+} from 'lucide-react';
 
 export const VendeurDashboard: React.FC = () => {
   const {
@@ -223,7 +243,7 @@ export const VendeurDashboard: React.FC = () => {
                   Gestion des Livraisons
                 </h1>
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 border border-blue-100 dark:border-blue-900 text-xs font-bold shadow-2xs">
-                  <span className="material-symbols-outlined text-sm text-blue-600 dark:text-blue-400">storefront</span>
+                  <Store className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                   <span>{merchantSettings.storeName}</span>
                 </span>
               </div>
@@ -239,7 +259,7 @@ export const VendeurDashboard: React.FC = () => {
                 className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
                 title="Trouver un livreur accrédité"
               >
-                <span className="material-symbols-outlined text-base text-blue-600 dark:text-blue-400">person_search</span>
+                <UserSearch className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                 <span>Trouver un Livreur</span>
               </button>
 
@@ -249,7 +269,7 @@ export const VendeurDashboard: React.FC = () => {
                 className="px-3 py-2.5 rounded-xl border border-blue-200 dark:border-blue-800/80 bg-blue-50/60 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
                 title="Consulter la Foire Aux Questions Vendeur"
               >
-                <span className="material-symbols-outlined text-base text-blue-600 dark:text-blue-400">help</span>
+                <HelpCircle className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                 <span>FAQ &amp; Aide</span>
               </button>
 
@@ -259,7 +279,7 @@ export const VendeurDashboard: React.FC = () => {
                 className="px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-medium transition-all flex items-center gap-1.5 cursor-pointer"
                 title="Guide interactif"
               >
-                <span className="material-symbols-outlined text-base text-slate-500">help_outline</span>
+                <HelpCircle className="w-4 h-4 text-slate-500" />
                 <span className="hidden md:inline">Guide</span>
               </button>
 
@@ -272,7 +292,7 @@ export const VendeurDashboard: React.FC = () => {
                     : 'bg-blue-600 hover:bg-blue-700 text-white shadow-md shadow-blue-600/20 ring-2 ring-blue-500/20'
                 }`}
               >
-                <span className="material-symbols-outlined text-lg">add_circle</span>
+                <PlusCircle className="w-4 h-4" />
                 <span>Nouvelle livraison</span>
               </button>
             </div>
@@ -281,7 +301,7 @@ export const VendeurDashboard: React.FC = () => {
           {/* Maintenance Notice if space disabled */}
           {!featureFlags.vendeurSpaceEnabled && (
             <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 flex items-center gap-3 text-xs">
-              <span className="material-symbols-outlined text-xl text-amber-600 shrink-0">admin_panel_settings</span>
+              <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0" />
               <span>L'espace vendeur est temporairement en maintenance par l'administrateur.</span>
             </div>
           )}
@@ -292,7 +312,7 @@ export const VendeurDashboard: React.FC = () => {
               <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col justify-between shadow-2xs">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">Total aujourd'hui</span>
-                  <span className="material-symbols-outlined text-slate-400 text-base">local_shipping</span>
+                  <Truck className="w-4 h-4 text-slate-400" />
                 </div>
                 <div className="mt-3 flex items-baseline justify-between">
                   <span className="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-white">{totalCount}</span>
@@ -303,7 +323,7 @@ export const VendeurDashboard: React.FC = () => {
               <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col justify-between shadow-2xs">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">En attente</span>
-                  <span className="material-symbols-outlined text-amber-500 text-base">hourglass_empty</span>
+                  <Clock className="w-4 h-4 text-amber-500" />
                 </div>
                 <div className="mt-3 flex items-baseline justify-between">
                   <span className="text-2xl font-bold font-mono tabular-nums text-amber-600 dark:text-amber-400">{pendingCount}</span>
@@ -314,7 +334,7 @@ export const VendeurDashboard: React.FC = () => {
               <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col justify-between shadow-2xs">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">En transit</span>
-                  <span className="material-symbols-outlined text-blue-500 text-base">near_me</span>
+                  <Navigation className="w-4 h-4 text-blue-500" />
                 </div>
                 <div className="mt-3 flex items-baseline justify-between">
                   <span className="text-2xl font-bold font-mono tabular-nums text-blue-600 dark:text-blue-400">{inProgressCount}</span>
@@ -325,7 +345,7 @@ export const VendeurDashboard: React.FC = () => {
               <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col justify-between shadow-2xs">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">Livrées (POD)</span>
-                  <span className="material-symbols-outlined text-emerald-500 text-base">verified</span>
+                  <BadgeCheck className="w-4 h-4 text-emerald-500" />
                 </div>
                 <div className="mt-3 flex items-baseline justify-between">
                   <span className="text-2xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">{deliveredCount}</span>
@@ -339,7 +359,7 @@ export const VendeurDashboard: React.FC = () => {
           {liveOrder && (
             <section className="p-4 rounded-2xl border border-blue-200 dark:border-blue-900 bg-blue-50/50 dark:bg-blue-950/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
               <div className="flex items-center gap-3">
-                <span className="material-symbols-outlined text-blue-600 dark:text-blue-400 text-xl shrink-0">radar</span>
+                <Radar className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0" />
                 <div>
                   <div className="font-semibold text-slate-900 dark:text-white">
                     Course active <span className="font-mono text-blue-600 dark:text-blue-400">{liveOrder.id}</span> · {liveOrder.dropoffLocation.commune}
@@ -418,9 +438,7 @@ export const VendeurDashboard: React.FC = () => {
               {/* Search & Export */}
               <div className="flex items-center gap-2">
                 <div className="relative flex-1 sm:w-56">
-                  <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">
-                    search
-                  </span>
+                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                   <input
                     type="text"
                     value={searchTerm}
@@ -434,7 +452,7 @@ export const VendeurDashboard: React.FC = () => {
                   className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1 shrink-0 cursor-pointer"
                   title="Télécharger mes livraisons au format CSV"
                 >
-                  <span className="material-symbols-outlined text-sm">file_download</span>
+                  <Download className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Export CSV</span>
                 </button>
               </div>
@@ -501,7 +519,10 @@ export const VendeurDashboard: React.FC = () => {
                               <div className="flex items-center gap-1.5">
                                 <span className="font-medium text-slate-900 dark:text-white">{order.courier.name}</span>
                                 <span className="text-slate-400">·</span>
-                                <span className="text-amber-600 dark:text-amber-400 font-mono text-[11px]">★ {order.courier.rating}</span>
+                                <span className="text-amber-600 dark:text-amber-400 font-mono text-[11px] inline-flex items-center gap-0.5">
+                                  <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
+                                  <span>{order.courier.rating}</span>
+                                </span>
                               </div>
                             ) : order.targetCourierName ? (
                               <div className="flex flex-col">
@@ -551,13 +572,13 @@ export const VendeurDashboard: React.FC = () => {
                             )}
                             {order.status === 'livree' && (
                               <span className="text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1">
-                                <span className="material-symbols-outlined text-sm">check_circle</span>
+                                <CheckCircle2 className="w-3.5 h-3.5" />
                                 Livrée (POD)
                               </span>
                             )}
                             {order.status === 'echec' && (
                               <span className="text-red-600 dark:text-red-400 font-medium flex items-center gap-1">
-                                <span className="material-symbols-outlined text-sm">error</span>
+                                <AlertCircle className="w-3.5 h-3.5" />
                                 Échec
                               </span>
                             )}
@@ -569,7 +590,7 @@ export const VendeurDashboard: React.FC = () => {
                                 className="p-1.5 rounded-lg hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 transition-colors"
                                 title="Contacter le client sur WhatsApp"
                               >
-                                <span className="material-symbols-outlined text-base">chat</span>
+                                <MessageCircle className="w-4 h-4" />
                               </button>
 
                               {order.courier && (
@@ -578,7 +599,7 @@ export const VendeurDashboard: React.FC = () => {
                                   className="p-1.5 rounded-lg hover:bg-blue-50 dark:hover:bg-blue-950/40 text-blue-600 dark:text-blue-400 transition-colors"
                                   title="Discuter directement avec le livreur"
                                 >
-                                  <span className="material-symbols-outlined text-base">forum</span>
+                                  <MessagesSquare className="w-4 h-4" />
                                 </button>
                               )}
 
@@ -619,9 +640,10 @@ export const VendeurDashboard: React.FC = () => {
                                   {order.courier && (
                                     <button
                                       onClick={() => openRateLivreurModal(order)}
-                                      className="px-2 py-1 rounded-md text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/60 font-medium text-xs hover:bg-amber-100 transition-colors"
+                                      className="px-2 py-1 rounded-md text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/60 font-medium text-xs hover:bg-amber-100 transition-colors inline-flex items-center gap-1"
                                     >
-                                      ★ {order.courierRating ? `${order.courierRating.rating}/5` : 'Noter'}
+                                      <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
+                                      <span>{order.courierRating ? `${order.courierRating.rating}/5` : 'Noter'}</span>
                                     </button>
                                   )}
                                 </>
@@ -641,7 +663,7 @@ export const VendeurDashboard: React.FC = () => {
                                 className="p-1.5 rounded-lg hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 transition-colors cursor-pointer"
                                 title="Dupliquer cette commande pour un nouvel envoi"
                               >
-                                <span className="material-symbols-outlined text-base">content_copy</span>
+                                <Copy className="w-4 h-4" />
                               </button>
                             </div>
                           </td>
@@ -717,7 +739,7 @@ export const VendeurDashboard: React.FC = () => {
                           className="px-2.5 py-1 rounded-md border border-indigo-200 dark:border-indigo-800 text-indigo-600 dark:text-indigo-400 text-xs font-medium flex items-center gap-1"
                           title="Dupliquer cette commande"
                         >
-                          <span className="material-symbols-outlined text-xs">content_copy</span>
+                          <Copy className="w-3.5 h-3.5" />
                           <span>Dupliquer</span>
                         </button>
                       </div>

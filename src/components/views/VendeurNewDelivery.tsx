@@ -3,7 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { Header } from '../common/Header';
 import { Sidebar } from '../common/Sidebar';
 import { MobileBottomNav } from '../common/MobileBottomNav';
-import { GoogleMapDelivery, LatLng } from '../maps/GoogleMapDelivery';
+import { GoogleMapDelivery, LatLng, OnlineCourierPin } from '../maps/GoogleMapDelivery';
 import { GoogleMapsGroundingAssistant } from '../maps/GoogleMapsGroundingAssistant';
 import {
   getLocationForCommune,
@@ -23,6 +23,36 @@ import {
   DEFAULT_GPS_MAX_AGE_MS,
   DEFAULT_OFFER_TIMEOUT_SECONDS,
 } from '../../utils/dispatchEngine';
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  BadgeCheck,
+  Check,
+  CheckCircle2,
+  Clock,
+  Crosshair,
+  FileEdit,
+  Info,
+  Loader2,
+  Mail,
+  Map as MapIcon,
+  MapPin,
+  MessageCircle,
+  Navigation,
+  Package,
+  Pencil,
+  Phone,
+  PlusCircle,
+  Radar,
+  Receipt,
+  RotateCcw,
+  Star,
+  Store,
+  User,
+  UserCheck,
+} from 'lucide-react';
 
 export const VendeurNewDelivery: React.FC = () => {
   const {
@@ -139,7 +169,7 @@ export const VendeurNewDelivery: React.FC = () => {
     setPickupAddress(defaultAddress);
     setOriginPos(pos);
     setStep2Errors((prev) => ({ ...prev, pickupName: undefined, pickupAddress: undefined }));
-    showToast(`📍 Position par défaut de votre boutique (${storeName}) sélectionnée sur Google Maps.`, 'success');
+    showToast(`Position par défaut de votre boutique (${storeName}) sélectionnée sur Google Maps.`, 'success');
   };
 
   // Revenir en saisie libre / collecte ponctuelle ailleurs (champs réinitialisés, carte libre)
@@ -149,7 +179,7 @@ export const VendeurNewDelivery: React.FC = () => {
     setPickupCommune('');
     setPickupAddress('');
     setOriginPos(null);
-    showToast('📦 Mode saisie libre activé. Choisissez librement le lieu de collecte.', 'info');
+    showToast('Mode saisie libre activé. Choisissez librement le lieu de collecte.', 'info');
   };
 
   // Détection GPS en un clic
@@ -160,7 +190,7 @@ export const VendeurNewDelivery: React.FC = () => {
           const lat = pos.coords.latitude;
           const lng = pos.coords.longitude;
           setOriginPos({ lat, lng });
-          showToast(`📍 Position GPS détectée (${lat.toFixed(4)}, ${lng.toFixed(4)}).`, 'success');
+          showToast(`Position GPS détectée (${lat.toFixed(4)}, ${lng.toFixed(4)}).`, 'success');
         },
         () => {
           showToast('Impossible d\'obtenir votre position GPS. Veuillez sélectionner votre commune.', 'error');
@@ -261,9 +291,12 @@ export const VendeurNewDelivery: React.FC = () => {
   const [filterType, setFilterType] = useState<'all' | 'nearest' | 'top'>('all');
 
   useEffect(() => {
-    if (firebaseUser) {
+    if (!firebaseUser) return;
+    void loadEligibleCouriers();
+    const timer = window.setInterval(() => {
       void loadEligibleCouriers();
-    }
+    }, 20000);
+    return () => window.clearInterval(timer);
   }, [firebaseUser, loadEligibleCouriers]);
 
   useEffect(() => {
@@ -342,6 +375,27 @@ export const VendeurNewDelivery: React.FC = () => {
         return (a.liveDistanceKm ?? 9999) - (b.liveDistanceKm ?? 9999);
       });
   }, [couriers, rankedDispatchPreview.candidates, effectivePickupPoint, preferredCourierId, filterType]);
+
+  const onlineMapCouriers = useMemo<OnlineCourierPin[]>(() => {
+    return displayedDrivers
+      .filter(
+        ({ courier, gpsCheck }) =>
+          courier.status === 'en_ligne' &&
+          courier.isAvailable !== false &&
+          gpsCheck.valid &&
+          gpsCheck.coords
+      )
+      .map(({ courier, gpsCheck, liveDistanceKm }) => ({
+        id: courier.id,
+        name: courier.name,
+        position: gpsCheck.coords!,
+        vehicle: courier.vehicle,
+        zone: courier.zone,
+        distanceKm: liveDistanceKm,
+        isSelected: dispatchMode === 'direct' && courier.id === selectedDriverId,
+        status: 'en_ligne',
+      }));
+  }, [displayedDrivers, dispatchMode, selectedDriverId]);
 
   const handleSelectCourier = (courierId: string) => {
     setSelectedDriverId(courierId);
@@ -544,7 +598,7 @@ export const VendeurNewDelivery: React.FC = () => {
                 aria-label="Retour à la page précédente"
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 transition-all text-xs font-bold shadow-2xs active:scale-95 cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[18px]">arrow_back</span>
+                <ArrowLeft className="w-4 h-4" />
                 <span>Retour</span>
               </button>
               <div>
@@ -576,7 +630,7 @@ export const VendeurNewDelivery: React.FC = () => {
                 className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-semibold flex items-center gap-1"
                 title="Vider tous les champs"
               >
-                <span className="material-symbols-outlined text-sm">restart_alt</span>
+                <RotateCcw className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Effacer</span>
               </button>
             </div>
@@ -589,7 +643,7 @@ export const VendeurNewDelivery: React.FC = () => {
           <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
               <div className="flex items-center gap-2 text-xs font-bold text-blue-600 dark:text-blue-400 mb-1 uppercase tracking-wide">
-                <span className="material-symbols-outlined text-base">add_circle</span>
+                <PlusCircle className="w-4 h-4" />
                 <span>Création de course Vendeur</span>
               </div>
               <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
@@ -619,7 +673,7 @@ export const VendeurNewDelivery: React.FC = () => {
               >
                 <span>1. Client</span>
                 {clientName && clientPhone && currentStep !== 1 && (
-                  <span className="material-symbols-outlined text-xs">check</span>
+                  <Check className="w-3 h-3" />
                 )}
               </button>
 
@@ -638,7 +692,7 @@ export const VendeurNewDelivery: React.FC = () => {
               >
                 <span>2. Colis</span>
                 {dropoffAddress && itemDescription && currentStep !== 2 && (
-                  <span className="material-symbols-outlined text-xs">check</span>
+                  <Check className="w-3 h-3" />
                 )}
               </button>
 
@@ -666,7 +720,9 @@ export const VendeurNewDelivery: React.FC = () => {
               <div className="lg:col-span-8 bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 shadow-xs space-y-6">
                 <div className="border-b border-slate-100 pb-4">
                   <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                    <span className="p-2 rounded-xl bg-blue-50 text-blue-600 material-symbols-outlined text-lg">person</span>
+                    <span className="p-2 rounded-xl bg-blue-50 text-blue-600 inline-flex">
+                      <User className="w-4 h-4" />
+                    </span>
                     <span>Informations du Destinataire</span>
                   </h2>
                   <p className="text-xs text-slate-500 mt-1">
@@ -682,7 +738,7 @@ export const VendeurNewDelivery: React.FC = () => {
                     </label>
                     <div className="relative">
                       <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                        <span className="material-symbols-outlined text-lg">person</span>
+                        <User className="w-4 h-4" />
                       </span>
                       <input
                         type="text"
@@ -702,7 +758,7 @@ export const VendeurNewDelivery: React.FC = () => {
                     </div>
                     {step1Errors.name && (
                       <p className="text-[11px] text-red-600 font-semibold mt-1 flex items-center gap-1">
-                        <span className="material-symbols-outlined text-xs">error</span>
+                        <AlertCircle className="w-3 h-3 shrink-0" />
                         {step1Errors.name}
                       </p>
                     )}
@@ -715,13 +771,13 @@ export const VendeurNewDelivery: React.FC = () => {
                         Numéro Téléphone &amp; WhatsApp <span className="text-red-500">*</span>
                       </label>
                       <span className="text-[10px] text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded-full flex items-center gap-1 shrink-0">
-                        <span className="material-symbols-outlined text-xs">chat</span>
+                        <MessageCircle className="w-3 h-3" />
                         WhatsApp Bénin (+229)
                       </span>
                     </div>
                     <div className="relative">
                       <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                        <span className="material-symbols-outlined text-lg">call</span>
+                        <Phone className="w-4 h-4" />
                       </span>
                       <input
                         type="tel"
@@ -740,7 +796,7 @@ export const VendeurNewDelivery: React.FC = () => {
                     </div>
                     {step1Errors.phone && (
                       <p className="text-[11px] text-red-600 font-semibold mt-1 flex items-center gap-1">
-                        <span className="material-symbols-outlined text-xs">error</span>
+                        <AlertCircle className="w-3 h-3 shrink-0" />
                         {step1Errors.phone}
                       </p>
                     )}
@@ -753,7 +809,7 @@ export const VendeurNewDelivery: React.FC = () => {
                     </label>
                     <div className="relative">
                       <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                        <span className="material-symbols-outlined text-lg">mail</span>
+                        <Mail className="w-4 h-4" />
                       </span>
                       <input
                         type="email"
@@ -772,7 +828,7 @@ export const VendeurNewDelivery: React.FC = () => {
                     </label>
                     <div className="relative">
                       <span className="absolute top-3 left-3.5 pointer-events-none text-slate-400">
-                        <span className="material-symbols-outlined text-lg">edit_note</span>
+                        <FileEdit className="w-4 h-4" />
                       </span>
                       <textarea
                         rows={3}
@@ -804,7 +860,7 @@ export const VendeurNewDelivery: React.FC = () => {
                     className="min-h-[44px] px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-md shadow-blue-600/20 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <span>Continuer vers Colis &amp; Trajet</span>
-                    <span className="material-symbols-outlined text-sm">arrow_forward</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
@@ -813,14 +869,14 @@ export const VendeurNewDelivery: React.FC = () => {
               <div className="lg:col-span-4 space-y-4">
                 <div className="bg-white rounded-3xl p-5 border border-slate-200 shadow-xs space-y-3">
                   <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
-                    <span className="material-symbols-outlined text-emerald-600 text-lg">verified</span>
+                    <BadgeCheck className="w-4 h-4 text-emerald-600" />
                     <span>Validation Anti-Litige</span>
                   </div>
                   <p className="text-xs text-slate-600 leading-relaxed">
                     Sur LivraLink, chaque commande dispose d'une traçabilité complète. Le client recevra automatiquement un lien de suivi en direct et un code OTP de confirmation dès que le coursier sera en route.
                   </p>
                   <div className="p-3 rounded-2xl bg-blue-50 border border-blue-100 text-[11px] text-blue-900 flex items-start gap-2">
-                    <span className="material-symbols-outlined text-blue-600 text-base shrink-0 mt-0.5">info</span>
+                    <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
                     <span>Les champs ont été initialisés 100% vides afin que vous puissiez saisir les données réelles de votre commande.</span>
                   </div>
                 </div>
@@ -836,7 +892,9 @@ export const VendeurNewDelivery: React.FC = () => {
               <div className="lg:col-span-8 bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 shadow-xs space-y-6">
                 <div className="border-b border-slate-100 pb-4">
                   <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                    <span className="p-2 rounded-xl bg-blue-50 text-blue-600 material-symbols-outlined text-lg">package_2</span>
+                    <span className="p-2 rounded-xl bg-blue-50 text-blue-600 inline-flex">
+                      <Package className="w-4 h-4" />
+                    </span>
                     <span>Détails du Colis &amp; Trajet de Livraison</span>
                   </h2>
                   <p className="text-xs text-slate-500 mt-1">
@@ -857,10 +915,10 @@ export const VendeurNewDelivery: React.FC = () => {
                             : 'text-slate-600 hover:text-slate-900 bg-transparent'
                         }`}
                       >
-                        <span className="material-symbols-outlined text-base">store</span>
+                        <Store className="w-4 h-4" />
                         <span>Utiliser la position par défaut de ma boutique</span>
                         {pickupMode === 'store_default' && (
-                          <span className="material-symbols-outlined text-sm text-emerald-300">check_circle</span>
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />
                         )}
                       </button>
 
@@ -873,10 +931,10 @@ export const VendeurNewDelivery: React.FC = () => {
                             : 'text-slate-600 hover:text-slate-900 bg-transparent'
                         }`}
                       >
-                        <span className="material-symbols-outlined text-base">pin_drop</span>
+                        <MapPin className="w-4 h-4" />
                         <span>Autre lieu de collecte ponctuel (Ailleurs / Saisie libre)</span>
                         {pickupMode === 'custom' && (
-                          <span className="material-symbols-outlined text-sm text-blue-600">check_circle</span>
+                          <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" />
                         )}
                       </button>
                     </div>
@@ -885,7 +943,7 @@ export const VendeurNewDelivery: React.FC = () => {
                       <div className="p-3.5 rounded-2xl bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 text-xs text-blue-900 flex items-center justify-between gap-3">
                         <div className="flex items-center gap-2.5">
                           <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                            <span className="material-symbols-outlined text-lg">store</span>
+                            <Store className="w-4 h-4" />
                           </div>
                           <div>
                             <div className="flex items-center gap-2 flex-wrap">
@@ -913,7 +971,7 @@ export const VendeurNewDelivery: React.FC = () => {
                     ) : (
                       <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-600 flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
-                          <span className="material-symbols-outlined text-base text-slate-500">edit_location_alt</span>
+                          <MapPin className="w-4 h-4 text-slate-500" />
                           <span>
                             <strong>Saisie libre :</strong> Remplissez librement l'adresse et la commune où le livreur doit récupérer le colis.
                           </span>
@@ -933,7 +991,7 @@ export const VendeurNewDelivery: React.FC = () => {
                   <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                        <span className="material-symbols-outlined text-blue-600 text-base">store</span>
+                        <Store className="w-4 h-4 text-blue-600" />
                         <span>Coordonnées du Point de Collecte (Origine)</span>
                       </span>
                       <button
@@ -942,7 +1000,7 @@ export const VendeurNewDelivery: React.FC = () => {
                         className="text-[10px] font-bold text-blue-600 hover:text-blue-800 bg-blue-50 hover:bg-blue-100 px-2 py-1 rounded-lg border border-blue-200 flex items-center gap-1 transition-colors cursor-pointer shrink-0"
                         title="Remplir avec votre position GPS réelle"
                       >
-                        <span className="material-symbols-outlined text-xs">my_location</span>
+                        <Crosshair className="w-3.5 h-3.5" />
                         <span>Détecter GPS</span>
                       </button>
                     </div>
@@ -968,7 +1026,7 @@ export const VendeurNewDelivery: React.FC = () => {
                         />
                         {step2Errors.pickupName && (
                           <p className="text-[11px] text-red-600 font-semibold mt-1 flex items-center gap-1">
-                            <span className="material-symbols-outlined text-xs">error</span>
+                            <AlertCircle className="w-3 h-3 shrink-0" />
                             {step2Errors.pickupName}
                           </p>
                         )}
@@ -987,7 +1045,7 @@ export const VendeurNewDelivery: React.FC = () => {
                         >
                           <option value="">-- Choisir la commune de collecte (Bénin) --</option>
                           {BENIN_DEPARTMENTS.map((dept) => (
-                            <optgroup key={dept.code} label={`📍 ${dept.name}`}>
+                            <optgroup key={dept.code} label={dept.name}>
                               {dept.communes.map((commune) => (
                                 <option key={commune} value={commune}>
                                   {commune}
@@ -1017,7 +1075,7 @@ export const VendeurNewDelivery: React.FC = () => {
                         />
                         {step2Errors.pickupAddress && (
                           <p className="text-[11px] text-red-600 font-semibold mt-1 flex items-center gap-1">
-                            <span className="material-symbols-outlined text-xs">error</span>
+                            <AlertCircle className="w-3 h-3 shrink-0" />
                             {step2Errors.pickupAddress}
                           </p>
                         )}
@@ -1051,7 +1109,7 @@ export const VendeurNewDelivery: React.FC = () => {
                         >
                           <option value="">-- Sélectionner la commune de livraison (77 communes) --</option>
                           {BENIN_DEPARTMENTS.map((dept) => (
-                            <optgroup key={dept.code} label={`📍 ${dept.name}`}>
+                            <optgroup key={dept.code} label={dept.name}>
                               {dept.communes.map((commune) => (
                                 <option key={commune} value={commune}>
                                   {commune}
@@ -1062,7 +1120,7 @@ export const VendeurNewDelivery: React.FC = () => {
                         </select>
                         {step2Errors.dropoffCommune && (
                           <p className="text-[11px] text-red-600 font-semibold mt-1 flex items-center gap-1">
-                            <span className="material-symbols-outlined text-xs">error</span>
+                            <AlertCircle className="w-3 h-3 shrink-0" />
                             {step2Errors.dropoffCommune}
                           </p>
                         )}
@@ -1088,7 +1146,7 @@ export const VendeurNewDelivery: React.FC = () => {
                         />
                         {step2Errors.address && (
                           <p className="text-[11px] text-red-600 font-semibold mt-1 flex items-center gap-1">
-                            <span className="material-symbols-outlined text-xs">error</span>
+                            <AlertCircle className="w-3 h-3 shrink-0" />
                             {step2Errors.address}
                           </p>
                         )}
@@ -1099,7 +1157,7 @@ export const VendeurNewDelivery: React.FC = () => {
                     <div className="pt-2 space-y-2">
                       <div className="flex items-center justify-between flex-wrap gap-2">
                         <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                          <span className="material-symbols-outlined text-sm text-blue-600">navigation</span>
+                          <Navigation className="w-3.5 h-3.5 text-blue-600" />
                           <span>Itinéraire &amp; Distance Google Maps</span>
                         </label>
                         <div className="flex items-center gap-2">
@@ -1125,6 +1183,8 @@ export const VendeurNewDelivery: React.FC = () => {
                         destination={destinationPos}
                         originLabel={pickupStoreName || 'Point Collecte (Boutique)'}
                         destinationLabel={`${clientName || 'Client'} (${dropoffCommune || 'Livraison'})`}
+                        onlineCouriers={onlineMapCouriers}
+                        onSelectOnlineCourier={handleSelectCourier}
                         interactive={true}
                         onOriginChange={(pos) => {
                           setOriginPos(pos);
@@ -1160,7 +1220,7 @@ export const VendeurNewDelivery: React.FC = () => {
                             Temps de trajet estimé {routeEstimate?.source === 'google_routes' ? '(Google Maps)' : ''}
                           </span>
                           <span className="text-sm font-extrabold text-indigo-800 flex items-center gap-1">
-                            <span className="material-symbols-outlined text-sm text-indigo-600">schedule</span>
+                            <Clock className="w-3.5 h-3.5 text-indigo-600" />
                             <span>{originPos && destinationPos ? `~${estimatedDurationText}` : '--'}</span>
                           </span>
                         </div>
@@ -1245,7 +1305,7 @@ export const VendeurNewDelivery: React.FC = () => {
                     />
                     {step2Errors.desc && (
                       <p className="text-[11px] text-red-600 font-semibold mt-1 flex items-center gap-1">
-                        <span className="material-symbols-outlined text-xs">error</span>
+                        <AlertCircle className="w-3 h-3 shrink-0" />
                         {step2Errors.desc}
                       </p>
                     )}
@@ -1294,7 +1354,8 @@ export const VendeurNewDelivery: React.FC = () => {
                           className="w-4 h-4 text-blue-600 rounded border-slate-300"
                         />
                         <span className="text-xs font-bold text-slate-800 flex items-center gap-1">
-                          <span>Fragile ⚠️</span>
+                          <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                          <span>Fragile</span>
                         </span>
                       </label>
                     </div>
@@ -1397,7 +1458,7 @@ export const VendeurNewDelivery: React.FC = () => {
                     onClick={() => setCurrentStep(1)}
                     className="min-h-[44px] px-5 py-2.5 rounded-xl border border-slate-200 text-slate-600 hover:text-slate-900 text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                   >
-                    <span className="material-symbols-outlined text-sm">arrow_back</span>
+                    <ArrowLeft className="w-3.5 h-3.5" />
                     <span>Retour : Client</span>
                   </button>
 
@@ -1408,7 +1469,7 @@ export const VendeurNewDelivery: React.FC = () => {
                   >
                     <span className="hidden sm:inline">Continuer vers Attribution GPS</span>
                     <span className="sm:hidden">Continuer (Étape 3 : Attribution)</span>
-                    <span className="material-symbols-outlined text-sm">arrow_forward</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
@@ -1418,7 +1479,7 @@ export const VendeurNewDelivery: React.FC = () => {
                 <div className="bg-white rounded-3xl p-5 border border-slate-200 shadow-xs space-y-3">
                   <div className="flex items-center justify-between pb-2 border-b border-slate-100">
                     <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                      <span className="material-symbols-outlined text-sm text-blue-600">person</span>
+                      <User className="w-3.5 h-3.5 text-blue-600" />
                       <span>Destinataire saisi</span>
                     </span>
                     <button
@@ -1433,7 +1494,7 @@ export const VendeurNewDelivery: React.FC = () => {
                   <div className="text-xs space-y-1.5">
                     <p className="font-bold text-slate-900">{clientName || 'Non renseigné'}</p>
                     <p className="text-slate-600 flex items-center gap-1">
-                      <span className="material-symbols-outlined text-xs text-emerald-600">call</span>
+                      <Phone className="w-3 h-3 text-emerald-600" />
                       {clientPhone || 'Aucun numéro'}
                     </p>
                     {clientNote && (
@@ -1458,7 +1519,7 @@ export const VendeurNewDelivery: React.FC = () => {
                 <div className="bg-white rounded-3xl p-6 border border-slate-200 shadow-xs space-y-4">
                   <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                     <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-                      <span className="material-symbols-outlined text-blue-600">receipt_long</span>
+                      <Receipt className="w-4 h-4 text-blue-600" />
                       <span>Récapitulatif de la livraison</span>
                     </h2>
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800">
@@ -1480,7 +1541,7 @@ export const VendeurNewDelivery: React.FC = () => {
                       className="text-slate-400 hover:text-blue-600 p-1"
                       title="Modifier le client"
                     >
-                      <span className="material-symbols-outlined text-sm">edit</span>
+                      <Pencil className="w-3.5 h-3.5" />
                     </button>
                   </div>
 
@@ -1500,7 +1561,7 @@ export const VendeurNewDelivery: React.FC = () => {
                         className="text-slate-400 hover:text-blue-600 p-1"
                         title="Modifier l'adresse"
                       >
-                        <span className="material-symbols-outlined text-sm">edit</span>
+                        <Pencil className="w-3.5 h-3.5" />
                       </button>
                     </div>
 
@@ -1517,7 +1578,7 @@ export const VendeurNewDelivery: React.FC = () => {
                   <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 text-xs space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-1">
                       <span className="text-slate-600">Contenu : <strong className="text-slate-900">{itemDescription || 'Marchandise'}</strong></span>
-                      <span className="text-slate-500 font-semibold">{itemFormat} • {itemWeight} kg {isFragile && '• ⚠️ Fragile'}</span>
+                      <span className="text-slate-500 font-semibold">{itemFormat} • {itemWeight} kg {isFragile && '• Fragile'}</span>
                     </div>
 
                     <div className="pt-2 border-t border-slate-200 flex flex-wrap justify-between items-center gap-1 text-xs">
@@ -1545,7 +1606,7 @@ export const VendeurNewDelivery: React.FC = () => {
                 <div className="p-5 rounded-3xl bg-slate-900 text-white space-y-4 shadow-md border border-slate-800">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
-                      <span className="material-symbols-outlined text-base">radar</span>
+                      <Radar className="w-4 h-4" />
                       <span>Mode d&apos;Attribution Intelligente</span>
                     </span>
                     <span className="text-[10px] bg-emerald-400/20 text-emerald-300 border border-emerald-400/30 px-2 py-0.5 rounded-full font-bold">
@@ -1564,7 +1625,7 @@ export const VendeurNewDelivery: React.FC = () => {
                           : 'text-slate-300 hover:text-white'
                       }`}
                     >
-                      <span className="material-symbols-outlined text-sm">my_location</span>
+                      <Crosshair className="w-3.5 h-3.5" />
                       <span>Auto GPS Proche</span>
                     </button>
                     <button
@@ -1576,7 +1637,7 @@ export const VendeurNewDelivery: React.FC = () => {
                           : 'text-slate-300 hover:text-white'
                       }`}
                     >
-                      <span className="material-symbols-outlined text-sm">person</span>
+                      <User className="w-3.5 h-3.5" />
                       <span>Attribution directe</span>
                     </button>
                   </div>
@@ -1595,7 +1656,7 @@ export const VendeurNewDelivery: React.FC = () => {
                           <option value="">Aucun — Proposer au plus proche par GPS</option>
                           {kycVerifiedCouriers.map((c) => (
                             <option key={c.id} value={c.id}>
-                              ⭐ {c.name} ({c.status === 'en_ligne' && c.isAvailable !== false ? 'En ligne' : c.status === 'en_course' ? 'En course' : 'Hors-ligne'})
+                              {c.name} ({c.status === 'en_ligne' && c.isAvailable !== false ? 'En ligne' : c.status === 'en_course' ? 'En course' : 'Hors-ligne'})
                             </option>
                           ))}
                         </select>
@@ -1620,12 +1681,12 @@ export const VendeurNewDelivery: React.FC = () => {
                       <p className="text-[11px] text-slate-300 leading-relaxed">
                         {rankedDispatchPreview.candidates.length > 0 ? (
                           <>
-                            🎯 <strong>1er destinataire ciblé :</strong>{' '}
+                            <strong>1er destinataire ciblé :</strong>{' '}
                             <span className="text-emerald-300 font-bold">
                               {rankedDispatchPreview.candidates[0].name}
                             </span>{' '}
                             {rankedDispatchPreview.candidates[0].isPreferred
-                              ? '(⭐ Livreur préféré prioritaire)'
+                              ? '(Livreur préféré prioritaire)'
                               : rankedDispatchPreview.candidates[0].distanceKm !== null
                               ? `(à ${rankedDispatchPreview.candidates[0].distanceKm} km du point de collecte)`
                               : ''}
@@ -1633,7 +1694,7 @@ export const VendeurNewDelivery: React.FC = () => {
                           </>
                         ) : (
                           <>
-                            ⚠️ Aucun livreur avec GPS récent et disponible détecté pour l&apos;instant. La course sera enregistrée et vous pourrez relancer la recherche à tout moment.
+                            Aucun livreur avec GPS récent et disponible détecté pour l&apos;instant. La course sera enregistrée et vous pourrez relancer la recherche à tout moment.
                           </>
                         )}
                       </p>
@@ -1642,7 +1703,7 @@ export const VendeurNewDelivery: React.FC = () => {
                         onClick={() => handleConfirmAssignment(true)}
                         className="w-full py-3 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-95"
                       >
-                        <span className="material-symbols-outlined text-base font-bold">radar</span>
+                        <Radar className="w-4 h-4" />
                         <span>Lancer l&apos;attribution automatique GPS</span>
                       </button>
                     </div>
@@ -1657,7 +1718,7 @@ export const VendeurNewDelivery: React.FC = () => {
                         onClick={() => handleConfirmAssignment(false)}
                         className="w-full py-3 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-95"
                       >
-                        <span className="material-symbols-outlined text-base">person_check</span>
+                        <UserCheck className="w-4 h-4" />
                         <span>Assigner à {currentSelectedDriver?.name || 'Aucun livreur disponible'}</span>
                       </button>
                     </div>
@@ -1671,7 +1732,7 @@ export const VendeurNewDelivery: React.FC = () => {
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-700">
                     <span className="flex items-center gap-1.5 text-blue-700">
-                      <span className="material-symbols-outlined text-base">map</span>
+                      <MapIcon className="w-4 h-4" />
                       <span>Visualisation du trajet &amp; Temps estimé (Google Maps)</span>
                     </span>
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 text-[11px]">
@@ -1692,6 +1753,8 @@ export const VendeurNewDelivery: React.FC = () => {
                     }
                     originLabel={`Retrait : ${pickupStoreName || 'Boutique'}`}
                     destinationLabel={`Livraison : ${clientName || 'Client'} (${dropoffCommune || 'Bénin'})`}
+                    onlineCouriers={onlineMapCouriers}
+                    onSelectOnlineCourier={handleSelectCourier}
                     interactive={false}
                     onRouteCalculated={setRouteEstimate}
                     heightClass="h-[260px] sm:h-[300px]"
@@ -1738,7 +1801,7 @@ export const VendeurNewDelivery: React.FC = () => {
 
                   {dispatchMode === 'auto' && (
                     <div className="p-3 bg-emerald-50 rounded-2xl border border-emerald-200 text-xs text-emerald-900 flex items-center gap-2.5">
-                      <span className="material-symbols-outlined text-lg text-emerald-600 shrink-0">radar</span>
+                      <Radar className="w-4 h-4 text-emerald-600 shrink-0" />
                       <p className="leading-snug">
                         <strong>Attribution Intelligente Active :</strong> Aucune diffusion massive. Le système propose la course uniquement au livreur prioritaire (préféré ou plus proche avec GPS valide &lt; 10 min) avec bascule automatique en cas de refus ou d&apos;expiration.
                       </p>
@@ -1777,14 +1840,16 @@ export const VendeurNewDelivery: React.FC = () => {
                                   <span>{courier.name}</span>
                                   <span className="text-[10px] font-semibold text-slate-500">({courier.vehicle})</span>
                                   {isPreferred && (
-                                    <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-extrabold">
-                                      ⭐ Préféré
+                                    <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-extrabold inline-flex items-center gap-0.5">
+                                      <Star className="w-2.5 h-2.5 fill-amber-600 text-amber-600" />
+                                      <span>Préféré</span>
                                     </span>
                                   )}
                                 </h4>
                                 <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-0.5 flex-wrap">
-                                  <span className="text-amber-600 font-bold flex items-center">
-                                    ★ {courier.rating}
+                                  <span className="text-amber-600 font-bold inline-flex items-center gap-0.5">
+                                    <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
+                                    <span>{courier.rating}</span>
                                   </span>
                                   <span>•</span>
                                   <span className={isOnline ? 'text-emerald-700 font-bold' : 'text-slate-500'}>
@@ -1815,7 +1880,7 @@ export const VendeurNewDelivery: React.FC = () => {
                                   isSelected ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300'
                                 }`}
                               >
-                                {isSelected && <span className="material-symbols-outlined text-xs font-bold">check</span>}
+                                {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
                               </div>
                             </div>
                           </div>
@@ -1832,7 +1897,7 @@ export const VendeurNewDelivery: React.FC = () => {
                     onClick={() => setCurrentStep(2)}
                     className="min-h-[44px] px-5 py-3 rounded-xl border border-slate-200 text-slate-600 hover:text-slate-900 text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                   >
-                    <span className="material-symbols-outlined text-sm">arrow_back</span>
+                    <ArrowLeft className="w-3.5 h-3.5" />
                     <span>Retour : Colis</span>
                   </button>
 
@@ -1843,7 +1908,7 @@ export const VendeurNewDelivery: React.FC = () => {
                       onClick={() => void handleConfirmAssignment(true)}
                       className="min-h-[44px] flex-1 py-3.5 px-6 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-extrabold text-xs sm:text-sm shadow-lg shadow-emerald-600/30 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer text-center"
                     >
-                      <span className="material-symbols-outlined text-lg">{isSubmitting ? 'progress_activity' : 'radar'}</span>
+                      {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Radar className="w-4 h-4" />}
                       <span className="hidden sm:inline">{isSubmitting ? 'Enregistrement sécurisé...' : "Publier & Lancer l'attribution GPS"}</span>
                       <span className="sm:hidden">{isSubmitting ? 'Enregistrement...' : "Lancer l'attribution GPS"}</span>
                     </button>
@@ -1854,7 +1919,7 @@ export const VendeurNewDelivery: React.FC = () => {
                       onClick={() => void handleConfirmAssignment(false)}
                       className="min-h-[44px] flex-1 py-3.5 px-6 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-extrabold text-xs sm:text-sm shadow-lg shadow-blue-600/30 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer text-center"
                     >
-                      <span className="material-symbols-outlined text-lg">{isSubmitting ? 'progress_activity' : 'person_check'}</span>
+                      {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserCheck className="w-4 h-4" />}
                       <span className="truncate">
                         {isSubmitting ? 'Enregistrement sécurisé...' : `Attribuer à ${currentSelectedDriver?.name || 'Aucun livreur disponible'}`}
                       </span>

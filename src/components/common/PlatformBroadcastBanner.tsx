@@ -1,4 +1,5 @@
 import React from 'react';
+import { Megaphone } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
 export const PlatformBroadcastBanner: React.FC = () => {
@@ -16,7 +17,7 @@ export const PlatformBroadcastBanner: React.FC = () => {
       <div className="max-w-7xl mx-auto w-full flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <span className="w-6 h-6 rounded-lg bg-white/20 flex items-center justify-center shrink-0 animate-pulse text-amber-200">
-            <span className="material-symbols-outlined text-base">campaign</span>
+            <Megaphone className="w-4 h-4" />
           </span>
           <div className="min-w-0">
             <div className="flex items-center gap-2">

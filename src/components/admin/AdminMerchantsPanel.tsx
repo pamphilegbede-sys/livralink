@@ -5,6 +5,19 @@ import {
   VendorCommercialConfig,
 } from '../../types';
 import { useApp } from '../../context/AppContext';
+import {
+  Check,
+  Crown,
+  Eye,
+  Mail,
+  MapPin,
+  Pencil,
+  Phone,
+  Plus,
+  Store,
+  Trash2,
+  X,
+} from 'lucide-react';
 
 const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
   actif: { label: 'Actif', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
@@ -251,7 +264,7 @@ export const AdminMerchantsPanel: React.FC<{
       <div className="bg-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-            <span className="material-symbols-outlined text-emerald-600">storefront</span>
+            <Store className="w-4 h-4 text-emerald-600" />
             <span>Gestion Complète des Boutiques Vendeurs ({filteredMerchants.length}/{merchants.length})</span>
           </h2>
           <p className="text-xs text-slate-500">
@@ -284,8 +297,8 @@ export const AdminMerchantsPanel: React.FC<{
               onClick={onOpenAddMerchant}
               className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs shadow-xs flex items-center gap-1.5 cursor-pointer"
             >
-              <span className="material-symbols-outlined text-sm">add_business</span>
-              <span>+ Boutique</span>
+              <Plus className="w-3.5 h-3.5" />
+              <span>Boutique</span>
             </button>
           )}
         </div>
@@ -313,8 +326,9 @@ export const AdminMerchantsPanel: React.FC<{
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <h3 className="font-extrabold text-sm text-slate-900 truncate">{merchant.storeName}</h3>
                       {merchant.isVerified && (
-                        <span className="px-1.5 py-0.5 rounded-full text-[9px] font-extrabold bg-blue-50 text-blue-700 border border-blue-200">
-                          ✓ KYC
+                        <span className="px-1.5 py-0.5 rounded-full text-[9px] font-extrabold bg-blue-50 text-blue-700 border border-blue-200 inline-flex items-center gap-0.5">
+                          <Check className="w-2.5 h-2.5" />
+                          <span>KYC</span>
                         </span>
                       )}
                     </div>
@@ -328,9 +342,18 @@ export const AdminMerchantsPanel: React.FC<{
                 </div>
 
                 <div className="text-[11px] text-slate-600 space-y-1 bg-slate-50 rounded-xl p-2.5 border border-slate-100">
-                  <p className="truncate">📧 {merchant.email || '—'}</p>
-                  <p>📞 {merchant.phone || '—'}</p>
-                  <p className="truncate">📍 {merchant.commune}{merchant.address ? ` — ${merchant.address}` : ''}</p>
+                  <p className="truncate flex items-center gap-1.5">
+                    <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <span className="truncate">{merchant.email || '—'}</span>
+                  </p>
+                  <p className="flex items-center gap-1.5">
+                    <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <span>{merchant.phone || '—'}</span>
+                  </p>
+                  <p className="truncate flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <span className="truncate">{merchant.commune}{merchant.address ? ` — ${merchant.address}` : ''}</span>
+                  </p>
                 </div>
 
                 <div className="grid grid-cols-3 gap-2 text-center">
@@ -356,7 +379,7 @@ export const AdminMerchantsPanel: React.FC<{
                   onClick={() => openDetailModal(merchant)}
                   className="px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                 >
-                  <span className="material-symbols-outlined text-xs">visibility</span>
+                  <Eye className="w-3.5 h-3.5" />
                   <span>Fiche</span>
                 </button>
                 {canManage && (
@@ -366,7 +389,7 @@ export const AdminMerchantsPanel: React.FC<{
                       onClick={() => openEditModal(merchant)}
                       className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                     >
-                      <span className="material-symbols-outlined text-xs">edit</span>
+                      <Pencil className="w-3.5 h-3.5" />
                       <span>Modifier</span>
                     </button>
                     <button
@@ -396,10 +419,11 @@ export const AdminMerchantsPanel: React.FC<{
                     <button
                       type="button"
                       onClick={() => impersonateMerchant(merchant.id)}
-                      className="px-2 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-[11px] font-bold cursor-pointer"
+                      className="px-2 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-[11px] font-bold cursor-pointer inline-flex items-center gap-1"
                       title="Ouvrir l'espace vendeur en Mode Directeur"
                     >
-                      👑 Gérer
+                      <Crown className="w-3.5 h-3.5" />
+                      <span>Gérer</span>
                     </button>
                     <button
                       type="button"
@@ -411,7 +435,7 @@ export const AdminMerchantsPanel: React.FC<{
                       className="px-2 py-1.5 text-slate-400 hover:text-red-600 rounded-xl text-[11px] cursor-pointer ml-auto"
                       title="Supprimer la boutique"
                     >
-                      <span className="material-symbols-outlined text-sm">delete</span>
+                      <Trash2 className="w-4 h-4" />
                     </button>
                   </>
                 )}
@@ -449,7 +473,7 @@ export const AdminMerchantsPanel: React.FC<{
                 onClick={() => setDetailMerchant(null)}
                 className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-500 cursor-pointer"
               >
-                <span className="material-symbols-outlined">close</span>
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -538,7 +562,7 @@ export const AdminMerchantsPanel: React.FC<{
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-extrabold text-slate-900">Modifier Boutique &amp; Conditions Commerciales</h3>
               <button type="button" onClick={() => setEditingMerchant(null)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
-                <span className="material-symbols-outlined">close</span>
+                <X className="w-4 h-4" />
               </button>
             </div>
 

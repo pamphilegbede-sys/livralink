@@ -1,5 +1,28 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { sendEmailVerification } from 'firebase/auth';
+import {
+  AlertCircle,
+  ArrowLeftRight,
+  Camera,
+  Car,
+  Check,
+  CheckCircle2,
+  Clock,
+  FileBadge,
+  FileText,
+  FolderCheck,
+  IdCard,
+  ImagePlus,
+  MailWarning,
+  RefreshCw,
+  RotateCw,
+  Send,
+  Shield,
+  ShieldCheck,
+  Trash2,
+  X,
+  XCircle,
+} from 'lucide-react';
 import { auth } from '../../firebase/config';
 import { useApp } from '../../context/AppContext';
 import {
@@ -15,29 +38,20 @@ import {
   isAllowedKycMimeType,
   normalizeMimeType,
 } from '../../firebase/storageService';
-
 import {
   KYC_ACTIVE_DOCUMENT_SLOTS,
   KycFormSlotDescriptor,
   getMissingRequiredKycSlots,
 } from '../../utils/kycSlots';
 
-export const BENIN_VEHICLE_OPTIONS = [
-  'Moto Haujue 115 / 125cc',
-  'Moto Bajaj Boxer 100 / 125cc',
-  'Moto TVS XL / HLX 125cc',
-  'Moto Dayang / Sanili / Lifan 125cc',
-  'Moto Kasea / Wave / Dream 110cc',
-  'Moto Électrique / Scooter Moped',
-  'Tricycle / Keke Napep (3 roues)',
-  'Voiture Berline / Compacte (Toyota, Hyundai, Nissan)',
-  'Voiture SUV / Break (Toyota, Suzuki, Kia)',
-  'Fourgonnette / Camionnette de livraison (Peugeot, HiAce)',
-  'Vélo / Deux-roues non motorisé',
-  'Autre engin (préciser)',
-];
-
 const KYC_DOCUMENT_SLOTS: KycFormSlotDescriptor[] = KYC_ACTIVE_DOCUMENT_SLOTS;
+
+const KYC_ID_TYPE_OPTIONS: Array<{ value: 'CIP' | 'CNI' | 'PASSPORT' | 'PERMIS'; label: string }> = [
+  { value: 'CIP', label: "CIP (Certificat d'Identification Personnelle)" },
+  { value: 'CNI', label: 'CNI Biométrique' },
+  { value: 'PASSPORT', label: 'Passeport' },
+  { value: 'PERMIS', label: 'Permis de conduire' },
+];
 
 interface KycSlotUiState {
   file: File | null;
@@ -81,6 +95,12 @@ const formatMimeBadge = (mime?: string, fileName?: string): string => {
   return norm ? norm.toUpperCase() : 'FICHIER';
 };
 
+const sanitizeUserFacingKycMessage = (message: unknown, fallback: string): string => {
+  const raw = typeof message === 'string' ? message.trim() : '';
+  const cleaned = raw.replace(/^\[KYC-STEP-[A-Z0-9]+\]\s*/i, '').trim();
+  return cleaned || fallback;
+};
+
 interface KYCSubmissionModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -119,25 +139,10 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
 
   const [lastName, setLastName] = useState(existingKyc?.lastName || '');
   const [firstName, setFirstName] = useState(existingKyc?.firstName || '');
-  const [phone, setPhone] = useState(existingKyc?.phone || '');
-  const [operatingZone, setOperatingZone] = useState(existingKyc?.operatingZone || '');
-
-  const [npi, setNpi] = useState(existingKyc?.npi || '');
-  const [idType, setIdType] = useState<'CIP' | 'CNI' | 'PASSPORT'>(existingKyc?.idType || 'CIP');
-  const [idNumber, setIdNumber] = useState(existingKyc?.idNumber || '');
-  const [ifuNumber, setIfuNumber] = useState(existingKyc?.ifuNumber || '');
-
-  const existingVehicle = existingKyc?.vehicleType || '';
-  const isKnownVehicle = BENIN_VEHICLE_OPTIONS.includes(existingVehicle);
-
-  const [vehicleSelect, setVehicleSelect] = useState<string>(
-    existingVehicle ? (isKnownVehicle ? existingVehicle : 'Autre engin (préciser)') : BENIN_VEHICLE_OPTIONS[0]
-  );
-  const [customVehicle, setCustomVehicle] = useState<string>(
-    existingVehicle && !isKnownVehicle ? existingVehicle : ''
-  );
-
   const [vehiclePlate, setVehiclePlate] = useState(existingKyc?.vehiclePlate || '');
+  const [idType, setIdType] = useState<'CIP' | 'CNI' | 'PASSPORT' | 'PERMIS'>(
+    existingKyc?.idType || 'CIP'
+  );
   const [hasAgreedTerms, setHasAgreedTerms] = useState(true);
 
   const [slots, setSlots] = useState<Record<KycDocumentSlotKey, KycSlotUiState>>(createInitialSlotsState);
@@ -197,20 +202,11 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
         .catch(() => {});
     }
 
-    setLastName(existingKyc?.lastName || '');
-    setFirstName(existingKyc?.firstName || '');
-    setPhone(existingKyc?.phone || '');
-    setOperatingZone(existingKyc?.operatingZone || '');
-    setNpi(existingKyc?.npi || '');
+    const fallbackParts = (existingKyc?.fullName || userProfile?.fullName || '').trim().split(/\s+/).filter(Boolean);
+    setLastName(existingKyc?.lastName || fallbackParts[0] || '');
+    setFirstName(existingKyc?.firstName || fallbackParts.slice(1).join(' ') || '');
+    setVehiclePlate(existingKyc?.vehiclePlate || (isSelectedCourierSelf ? selectedCourier?.vehiclePlate : '') || '');
     setIdType(existingKyc?.idType || 'CIP');
-    setIdNumber(existingKyc?.idNumber || '');
-    setIfuNumber(existingKyc?.ifuNumber || '');
-
-    const vType = existingKyc?.vehicleType || '';
-    const known = BENIN_VEHICLE_OPTIONS.includes(vType);
-    setVehicleSelect(vType ? (known ? vType : 'Autre engin (préciser)') : BENIN_VEHICLE_OPTIONS[0]);
-    setCustomVehicle(vType && !known ? vType : '');
-    setVehiclePlate(existingKyc?.vehiclePlate || '');
     setSubmitError(null);
     setUploadProgress(null);
 
@@ -267,7 +263,6 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
         !existingKyc?.documents?.idFront &&
         (existingKyc?.documentStoragePath || existingKyc?.documentPhotoUrl)
       ) {
-        // Rétrocompatibilité lecture pour un ancien dossier mono-fichier
         nextSlots.idFront = {
           file: null,
           previewUrl: null,
@@ -358,7 +353,6 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
       } catch {}
       uploadAbortRef.current = null;
     }
-    // Nettoyer uniquement les fichiers uploadés durant cette session non finalisée
     for (const tempPath of sessionUploadedPathsRef.current) {
       void cleanupOrphanKYCDocument(tempPath);
     }
@@ -381,13 +375,13 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
 
   const handleResendVerificationEmail = async () => {
     if (!auth.currentUser) {
-      showToast('Session Firebase requise pour renvoyer le lien de vérification.', 'error');
+      showToast('Session requise pour renvoyer le lien de vérification.', 'error');
       return;
     }
     setIsResendingEmail(true);
     try {
       await sendEmailVerification(auth.currentUser);
-      showToast('E-mail de vérification envoyé. Consultez votre boîte de réception (et spams).', 'success');
+      showToast('E-mail de vérification envoyé. Consultez votre boîte de réception.', 'success');
     } catch (err: any) {
       showToast(err?.message || "Impossible d'envoyer l'e-mail de vérification pour le moment.", 'error');
     } finally {
@@ -397,7 +391,7 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
 
   const handleRefreshVerificationStatus = async () => {
     if (!auth.currentUser) {
-      showToast('Session Firebase introuvable.', 'error');
+      showToast('Session introuvable.', 'error');
       return;
     }
     setIsCheckingEmail(true);
@@ -408,7 +402,7 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
       setEmailVerified(verified);
       if (verified) {
         setSubmitError(null);
-        showToast('Adresse e-mail vérifiée ! Vous pouvez maintenant soumettre votre dossier KYC.', 'success');
+        showToast('Adresse e-mail vérifiée. Vous pouvez maintenant soumettre votre dossier KYC.', 'success');
       } else {
         showToast('E-mail pas encore confirmé. Cliquez sur le lien reçu dans votre boîte mail.', 'info');
       }
@@ -464,11 +458,9 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
     if (previousSlot.uploadedAsset?.storagePath) {
       const prevPath = previousSlot.uploadedAsset.storagePath;
       if (sessionUploadedPathsRef.current.has(prevPath)) {
-        // Fichier temporaire uploadé dans cette session -> nettoyage immédiat
         sessionUploadedPathsRef.current.delete(prevPath);
         void cleanupOrphanKYCDocument(prevPath);
       } else {
-        // Ancien fichier d'un dossier refusé -> nettoyage différé APRÈS succès du commit Firestore
         replacedSavedPathsRef.current.add(prevPath);
       }
     }
@@ -567,40 +559,21 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
     }
 
     if (!lastName.trim() || !firstName.trim()) {
-      const msg = 'Veuillez renseigner votre Nom et vos Prénoms séparément.';
+      const msg = 'Veuillez renseigner votre Nom et votre Prénom.';
       setSubmitError(msg);
       showToast(msg, 'error');
       return;
     }
 
-    if (!phone.trim()) {
-      const msg = 'Veuillez renseigner votre numéro de téléphone.';
+    if (!vehiclePlate.trim()) {
+      const msg = "Veuillez renseigner votre numéro d'immatriculation.";
       setSubmitError(msg);
       showToast(msg, 'error');
       return;
     }
 
-    if (!operatingZone.trim()) {
-      const msg = "Veuillez préciser votre zone d'activité.";
-      setSubmitError(msg);
-      showToast(msg, 'error');
-      return;
-    }
-
-    if (!idNumber.trim()) {
-      const msg = "Veuillez renseigner le numéro de votre pièce d'identité.";
-      setSubmitError(msg);
-      showToast(msg, 'error');
-      return;
-    }
-
-    const finalVehicleType =
-      vehicleSelect === 'Autre engin (préciser)'
-        ? customVehicle.trim() || 'Moto / Engin'
-        : vehicleSelect;
-
-    if (!finalVehicleType.trim()) {
-      const msg = "Veuillez préciser votre type d'engin ou véhicule.";
+    if (!idType) {
+      const msg = 'Veuillez sélectionner le type de pièce justificative.';
       setSubmitError(msg);
       showToast(msg, 'error');
       return;
@@ -680,6 +653,25 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
     });
 
     const fullFormattedName = `${lastName.trim()} ${firstName.trim()}`.trim();
+    const resolvedPhone = (
+      existingKyc?.phone ||
+      userProfile?.phone ||
+      (isSelectedCourierSelf ? selectedCourier?.phone : '') ||
+      ''
+    )
+      .trim()
+      .slice(0, 32);
+    const resolvedVehicleType = (
+      existingKyc?.vehicleType ||
+      (isSelectedCourierSelf ? selectedCourier?.vehicle : '') ||
+      userProfile?.vehicleType ||
+      'Moto'
+    ).trim();
+    const resolvedOperatingZone = (
+      existingKyc?.operatingZone ||
+      userProfile?.locationCommune ||
+      'Cotonou'
+    ).trim();
 
     const retainedDocuments: KYCUserRequest['documents'] = {};
     for (const def of KYC_DOCUMENT_SLOTS) {
@@ -694,15 +686,13 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
       lastName: lastName.trim(),
       firstName: firstName.trim(),
       fullName: fullFormattedName,
-      phone: phone.trim(),
+      phone: resolvedPhone,
       role: 'coursier',
-      vehicleType: finalVehicleType,
-      vehiclePlate: vehiclePlate.trim(),
+      vehicleType: resolvedVehicleType,
+      vehiclePlate: vehiclePlate.trim().toUpperCase(),
       idType,
-      npi: npi.trim() || undefined,
-      idNumber: idNumber.trim(),
-      ifuNumber: ifuNumber.trim() || undefined,
-      operatingZone: operatingZone.trim(),
+      idNumber: existingKyc?.idNumber || '',
+      operatingZone: resolvedOperatingZone,
       pendingFiles,
       documents: retainedDocuments,
       status: 'en_attente',
@@ -772,13 +762,10 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
           return updated;
         });
       }
-      const stepPrefix =
-        err?.stepCode && !String(err?.message || '').includes(err.stepCode)
-          ? `[${err.stepCode}] `
-          : '';
-      const errMsg = `${stepPrefix}${
-        err?.message || '[KYC-STEP-D] Erreur lors de la soumission du dossier KYC. Veuillez réessayer.'
-      }`;
+      const errMsg = sanitizeUserFacingKycMessage(
+        err?.message,
+        'Erreur lors de la soumission du dossier KYC. Veuillez réessayer.'
+      );
       setSubmitError(errMsg);
       showToast(errMsg, 'error');
     } finally {
@@ -796,6 +783,16 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
 
   const completedRequiredCount = countCompletedRequiredSlots();
   const completedOptionalLicenseCount = countCompletedOptionalLicenseSlots();
+
+  const renderSlotIcon = (slotKey: KycDocumentSlotKey) => {
+    if (slotKey === 'drivingLicenseFront' || slotKey === 'drivingLicenseBack') {
+      return <Car className="w-4 h-4 text-blue-600 shrink-0" />;
+    }
+    if (slotKey === 'idBack') {
+      return <IdCard className="w-4 h-4 text-blue-600 shrink-0" />;
+    }
+    return <FileBadge className="w-4 h-4 text-blue-600 shrink-0" />;
+  };
 
   const renderSlotCard = (slotDef: KycFormSlotDescriptor) => {
     const slot = slots[slotDef.slotKey];
@@ -820,9 +817,7 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
         <div className="space-y-1">
           <div className="flex items-start justify-between gap-2">
             <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5 text-xs">
-              <span className="material-symbols-outlined text-blue-600 text-sm shrink-0">
-                {slotDef.icon}
-              </span>
+              {renderSlotIcon(slotDef.slotKey)}
               <span>{slotDef.title}</span>
             </span>
 
@@ -831,8 +826,9 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
                 {slot.progress}%
               </span>
             ) : slot.uploadStatus === 'uploaded' ? (
-              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold shrink-0">
-                ✓ Téléversé
+              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold shrink-0 inline-flex items-center gap-1">
+                <Check className="w-3 h-3" />
+                <span>Téléversé</span>
               </span>
             ) : slot.file ? (
               <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[10px] font-bold shrink-0">
@@ -856,14 +852,14 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
         {/* Preview Area */}
         {slot.isLoadingExisting ? (
           <div className="h-28 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 flex flex-col items-center justify-center text-slate-400 bg-white/60 dark:bg-slate-900/40">
-            <span className="material-symbols-outlined text-xl animate-spin">sync</span>
+            <RefreshCw className="w-5 h-5 animate-spin" />
             <span className="text-[10px] mt-1">Chargement sécurisé...</span>
           </div>
         ) : hasDoc ? (
           <div className="space-y-2 p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
             {isPdf ? (
               <div className="h-24 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 flex flex-col items-center justify-center text-red-700 dark:text-red-300 gap-1">
-                <span className="material-symbols-outlined text-3xl">picture_as_pdf</span>
+                <FileText className="w-7 h-7" />
                 {slot.previewUrl && (
                   <a
                     href={slot.previewUrl}
@@ -887,7 +883,7 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
               </div>
             ) : (
               <div className="h-24 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-500">
-                <span className="material-symbols-outlined text-3xl">description</span>
+                <FileText className="w-7 h-7" />
               </div>
             )}
 
@@ -915,8 +911,8 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
           </div>
         ) : (
           <div className="h-24 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 flex flex-col items-center justify-center text-slate-400 bg-white/50 dark:bg-slate-900/30">
-            <span className="material-symbols-outlined text-xl">add_photo_alternate</span>
-            <span className="text-[10px] mt-0.5">
+            <ImagePlus className="w-5 h-5" />
+            <span className="text-[10px] mt-1">
               {slotDef.optional ? 'Optionnel • Photo ou fichier (< 10 Mo)' : 'JPG, PNG, WebP ou PDF (< 10 Mo)'}
             </span>
           </div>
@@ -924,20 +920,20 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
 
         {slot.error && (
           <p className="text-[10px] font-bold text-red-700 dark:text-red-300 leading-tight">
-            {slot.error}
+            {sanitizeUserFacingKycMessage(slot.error, 'Document invalide.')}
           </p>
         )}
 
-        {/* Action Buttons: Camera Capture + Gallery/File + Replace + Delete */}
+        {/* Action Buttons */}
         <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
           <label
-            className={`flex-1 min-w-[110px] justify-center px-2.5 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl text-slate-800 dark:text-slate-200 font-bold text-[11px] shadow-2xs transition-colors inline-flex items-center gap-1 ${
+            className={`flex-1 min-w-[110px] justify-center px-2.5 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl text-slate-800 dark:text-slate-200 font-bold text-[11px] shadow-2xs transition-colors inline-flex items-center gap-1.5 ${
               isSubmissionLocked || isSubmitting
                 ? 'opacity-50 pointer-events-none'
                 : 'cursor-pointer'
             }`}
           >
-            <span className="material-symbols-outlined text-sm">photo_camera</span>
+            <Camera className="w-3.5 h-3.5" />
             <span>{hasDoc ? 'Reprendre' : 'Prendre une photo'}</span>
             <input
               type="file"
@@ -950,15 +946,13 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
           </label>
 
           <label
-            className={`flex-1 min-w-[110px] justify-center px-2.5 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl text-slate-800 dark:text-slate-200 font-bold text-[11px] shadow-2xs transition-colors inline-flex items-center gap-1 ${
+            className={`flex-1 min-w-[110px] justify-center px-2.5 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl text-slate-800 dark:text-slate-200 font-bold text-[11px] shadow-2xs transition-colors inline-flex items-center gap-1.5 ${
               isSubmissionLocked || isSubmitting
                 ? 'opacity-50 pointer-events-none'
                 : 'cursor-pointer'
             }`}
           >
-            <span className="material-symbols-outlined text-sm">
-              {hasDoc ? 'swap_horiz' : 'photo_library'}
-            </span>
+            {hasDoc ? <ArrowLeftRight className="w-3.5 h-3.5" /> : <ImagePlus className="w-3.5 h-3.5" />}
             <span>{hasDoc ? 'Remplacer' : 'Galerie / Fichier'}</span>
             <input
               type="file"
@@ -977,7 +971,7 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
               aria-label={`Supprimer ${slotDef.shortTitle}`}
               className="px-2.5 py-1.5 bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:hover:bg-red-900/50 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 rounded-xl font-bold text-[11px] inline-flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
             >
-              <span className="material-symbols-outlined text-sm">delete</span>
+              <Trash2 className="w-3.5 h-3.5" />
               <span>Supprimer</span>
             </button>
           )}
@@ -999,31 +993,34 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
         <div className="p-4 sm:p-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-4 bg-gradient-to-r from-blue-500/10 via-slate-500/5 to-transparent shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-md shadow-blue-600/20 shrink-0">
-              <span className="material-symbols-outlined text-2xl">verified_user</span>
+              <ShieldCheck className="w-6 h-6" />
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
-                  Contrôle &amp; Accréditation KYC Livreur
+                  Vérification KYC Livreur
                 </h2>
                 {currentStatus === 'valide' && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                    ✓ Validé par Administrateur
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 inline-flex items-center gap-1">
+                    <CheckCircle2 className="w-3 h-3" />
+                    <span>Validé</span>
                   </span>
                 )}
                 {currentStatus === 'en_attente' && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-                    ⏳ En examen Administrateur
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 inline-flex items-center gap-1">
+                    <Clock className="w-3 h-3" />
+                    <span>En attente</span>
                   </span>
                 )}
                 {currentStatus === 'refuse' && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300">
-                    ✕ Rejeté
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 inline-flex items-center gap-1">
+                    <XCircle className="w-3 h-3" />
+                    <span>Refusé</span>
                   </span>
                 )}
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Saisie obligatoire de vos informations, pièce d&apos;identité requise et permis de conduire facultatif.
+                Renseignez vos 4 informations essentielles et téléversez votre pièce d&apos;identité.
               </p>
             </div>
           </div>
@@ -1034,7 +1031,7 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
             className="w-9 h-9 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
             title="Fermer"
           >
-            <span className="material-symbols-outlined text-lg">close</span>
+            <X className="w-4 h-4" />
           </button>
         </div>
 
@@ -1043,7 +1040,7 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
           {!emailVerified && (
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 text-amber-950 dark:text-amber-200 text-xs">
               <div className="flex items-start gap-2.5">
-                <span className="material-symbols-outlined text-amber-600 text-xl shrink-0">mark_email_unread</span>
+                <MailWarning className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
                 <div>
                   <p className="font-bold">Vérification d&apos;adresse e-mail requise</p>
                   <p className="text-[11px] text-amber-900 dark:text-amber-300 mt-0.5">
@@ -1066,7 +1063,7 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
                   disabled={isCheckingEmail}
                   className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-amber-300 text-amber-900 dark:text-amber-200 font-bold text-[11px] disabled:opacity-50 cursor-pointer"
                 >
-                  {isCheckingEmail ? 'Vérif...' : "J'ai vérifié"}
+                  {isCheckingEmail ? 'Vérification...' : "J'ai vérifié"}
                 </button>
               </div>
             </div>
@@ -1074,57 +1071,56 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
 
           {currentStatus === 'valide' ? (
             <div className="flex items-center gap-3 p-3 rounded-2xl bg-emerald-100/80 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200 text-xs">
-              <span className="material-symbols-outlined text-emerald-600 text-2xl shrink-0">check_circle</span>
+              <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" />
               <div>
-                <p className="font-bold">Votre dossier KYC a été validé et accrédité par l&apos;administrateur !</p>
+                <p className="font-bold">Votre dossier KYC est validé et approuvé</p>
                 <p className="text-[11px] text-emerald-800 dark:text-emerald-300 mt-0.5">
-                  Vous êtes pleinement autorisé à passer en ligne et effectuer vos livraisons.
+                  Vous êtes autorisé à passer en ligne et effectuer vos livraisons.
                 </p>
               </div>
             </div>
           ) : currentStatus === 'en_attente' ? (
             <div className="flex items-center gap-3 p-3 rounded-2xl bg-amber-100/80 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 text-amber-950 dark:text-amber-200 text-xs">
-              <span className="material-symbols-outlined text-amber-600 text-2xl shrink-0 animate-spin">sync</span>
+              <RotateCw className="w-6 h-6 text-amber-600 shrink-0 animate-spin" />
               <div className="flex-1">
-                <p className="font-bold">Dossier KYC en cours d&apos;examen par l&apos;administrateur</p>
+                <p className="font-bold">Dossier en cours de vérification</p>
                 <p className="text-[11px] text-amber-900 dark:text-amber-300 mt-0.5">
-                  Votre dossier est verrouillé pendant la vérification. Vous serez notifié dès la décision de l&apos;administrateur.
+                  Votre dossier est verrouillé pendant l&apos;examen par l&apos;administration.
                 </p>
               </div>
             </div>
           ) : currentStatus === 'refuse' ? (
             <div className="flex items-center gap-3 p-3 rounded-2xl bg-red-100/80 dark:bg-red-950/60 border border-red-300 dark:border-red-800 text-red-950 dark:text-red-200 text-xs">
-              <span className="material-symbols-outlined text-red-600 text-2xl shrink-0">error</span>
+              <AlertCircle className="w-6 h-6 text-red-600 shrink-0" />
               <div>
-                <p className="font-bold">Votre dossier KYC a été refusé par l&apos;administrateur</p>
+                <p className="font-bold">Votre dossier KYC a été refusé</p>
                 <p className="text-[11px] text-red-900 dark:text-red-300 mt-0.5">
-                  Motif : {existingKyc?.rejectionReason || 'Documents illisibles ou informations non conformes. Veuillez remplacer les pièces concernées puis re-soumettre.'}
+                  Motif : {existingKyc?.rejectionReason || 'Documents illisibles ou informations non conformes. Veuillez corriger puis soumettre à nouveau.'}
                 </p>
               </div>
             </div>
           ) : (
             <div className="flex items-center gap-3 p-3 rounded-2xl bg-blue-100/70 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 text-blue-900 dark:text-blue-200 text-xs">
-              <span className="material-symbols-outlined text-blue-600 text-2xl shrink-0">shield</span>
+              <Shield className="w-6 h-6 text-blue-600 shrink-0" />
               <div>
                 <p className="font-bold">
                   Pièce d&apos;identité obligatoire ({completedRequiredCount}/2 pièces prêtes
                   {completedOptionalLicenseCount > 0 ? ` • permis ${completedOptionalLicenseCount}/2` : ''})
                 </p>
                 <p className="text-[11px] text-blue-800 dark:text-blue-300 mt-0.5">
-                  Téléversez le recto et le verso de votre pièce d&apos;identité (JPG, PNG, WebP ou PDF, &lt; 10 Mo). Le permis de conduire reste facultatif.
+                  Téléversez le recto et le verso de votre pièce (JPG, PNG, WebP ou PDF, &lt; 10 Mo). Le permis est facultatif.
                 </p>
               </div>
             </div>
           )}
         </div>
 
-        {/* KYC Form Content */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 custom-scrollbar text-xs">
-          {/* SEPARATE NOM ET PRÉNOMS */}
+        {/* Simplified KYC Form Content: strictly 4 fields + documents */}
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 custom-scrollbar text-xs">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
               <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">
-                Nom de famille (tel qu&apos;indiqué sur la pièce) *
+                Nom *
               </label>
               <input
                 type="text"
@@ -1139,7 +1135,7 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
 
             <div>
               <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">
-                Prénom(s) (tels qu&apos;indiqués sur la pièce) *
+                Prénom *
               </label>
               <input
                 type="text"
@@ -1147,170 +1143,53 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
                 disabled={isSubmissionLocked || isSubmitting}
                 value={firstName}
                 onChange={(e) => setFirstName(e.target.value)}
-                placeholder="ex: Pamphile Kodjo"
+                placeholder="ex: Pamphile"
                 className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white font-semibold outline-none focus:ring-2 focus:ring-blue-500 capitalize disabled:opacity-60"
               />
             </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            <div>
-              <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">
-                Numéro de téléphone (MoMo / WhatsApp) *
-              </label>
-              <input
-                type="tel"
-                required
-                disabled={isSubmissionLocked || isSubmitting}
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="ex: +229 97 00 00 00"
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-60"
-              />
-            </div>
 
             <div>
               <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">
-                Zone d&apos;activité principale *
+                Numéro d&apos;immatriculation *
               </label>
               <input
                 type="text"
                 required
                 disabled={isSubmissionLocked || isSubmitting}
-                value={operatingZone}
-                onChange={(e) => setOperatingZone(e.target.value)}
-                placeholder="ex: Cotonou, Abomey-Calavi, Porto-Novo"
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-60"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            <div>
-              <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">
-                Numéro Personnel d&apos;Identification (NPI)
-              </label>
-              <input
-                type="text"
-                disabled={isSubmissionLocked || isSubmitting}
-                value={npi}
-                onChange={(e) => setNpi(e.target.value)}
-                placeholder="Saisissez votre NPI (10 chiffres)"
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white font-mono outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-60"
+                value={vehiclePlate}
+                onChange={(e) => setVehiclePlate(e.target.value)}
+                placeholder="ex: BJ-8492-RB"
+                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white font-mono outline-none focus:ring-2 focus:ring-blue-500 uppercase disabled:opacity-60"
               />
             </div>
 
             <div>
               <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">
-                Numéro de pièce d&apos;identité *
-              </label>
-              <input
-                type="text"
-                required
-                disabled={isSubmissionLocked || isSubmitting}
-                value={idNumber}
-                onChange={(e) => setIdNumber(e.target.value)}
-                placeholder="Saisissez le numéro figurant sur la pièce"
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white font-mono outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-60"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            <div>
-              <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">
-                Type de pièce d&apos;identité *
+                Type de pièce justificative *
               </label>
               <select
+                required
                 disabled={isSubmissionLocked || isSubmitting}
                 value={idType}
-                onChange={(e) => setIdType(e.target.value as any)}
+                onChange={(e) => setIdType(e.target.value as 'CIP' | 'CNI' | 'PASSPORT' | 'PERMIS')}
                 className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white font-medium outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-60"
               >
-                <option value="CIP">CIP (Certificat d&apos;Identification Personnelle)</option>
-                <option value="CNI">CNI Biométrique Béninoise</option>
-                <option value="PASSPORT">Passeport CEDEAO / Bénin</option>
+                {KYC_ID_TYPE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
               </select>
             </div>
-
-            <div>
-              <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">
-                Numéro IFU (optionnel)
-              </label>
-              <input
-                type="text"
-                disabled={isSubmissionLocked || isSubmitting}
-                value={ifuNumber}
-                onChange={(e) => setIfuNumber(e.target.value)}
-                placeholder="Saisissez vos 13 chiffres IFU"
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white font-mono outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-60"
-              />
-            </div>
-          </div>
-
-          {/* BENIN VEHICLE / ENGIN SELECTION */}
-          <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div>
-                <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">
-                  Type d&apos;engin / Véhicule au Bénin *
-                </label>
-                <select
-                  disabled={isSubmissionLocked || isSubmitting}
-                  value={vehicleSelect}
-                  onChange={(e) => setVehicleSelect(e.target.value)}
-                  className="w-full p-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white font-medium outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-60"
-                >
-                  {BENIN_VEHICLE_OPTIONS.map((v) => (
-                    <option key={v} value={v}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">
-                  Plaque d&apos;immatriculation *
-                </label>
-                <input
-                  type="text"
-                  required
-                  disabled={isSubmissionLocked || isSubmitting}
-                  value={vehiclePlate}
-                  onChange={(e) => setVehiclePlate(e.target.value)}
-                  placeholder="ex: BJ-8492-RB"
-                  className="w-full p-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white font-mono outline-none focus:ring-2 focus:ring-blue-500 uppercase disabled:opacity-60"
-                />
-              </div>
-            </div>
-
-            {vehicleSelect === 'Autre engin (préciser)' && (
-              <div className="animate-in fade-in duration-200 pt-1">
-                <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">
-                  Saisissez le type ou modèle exact de votre engin *
-                </label>
-                <input
-                  type="text"
-                  required
-                  disabled={isSubmissionLocked || isSubmitting}
-                  value={customVehicle}
-                  onChange={(e) => setCustomVehicle(e.target.value)}
-                  placeholder="ex: Moto Tricycle Spéciale, Scooter Honda Dio 110cc, etc."
-                  className="w-full p-2.5 bg-white dark:bg-slate-900 border border-blue-300 dark:border-blue-700 rounded-xl text-slate-900 dark:text-white font-medium outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-60"
-                />
-              </div>
-            )}
-
           </div>
 
           {/* 1. REQUIRED IDENTITY DOCUMENTS (RECTO / VERSO) */}
           <div className="space-y-3">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-blue-600 text-base">folder_shared</span>
+                <FolderCheck className="w-4 h-4 text-blue-600" />
                 <span className="font-extrabold text-slate-900 dark:text-white text-xs sm:text-sm">
-                  Pièces d&apos;identité obligatoires
+                  Pièce justificative obligatoire (Recto &amp; Verso)
                 </span>
               </div>
               <span
@@ -1333,7 +1212,7 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
           <div className="space-y-3 pt-1">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-blue-600 text-base">directions_car</span>
+                <Car className="w-4 h-4 text-blue-600" />
                 <span className="font-extrabold text-slate-900 dark:text-white text-xs sm:text-sm">
                   Permis de conduire (facultatif)
                 </span>
@@ -1342,29 +1221,13 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
                 Facultatif • {completedOptionalLicenseCount}/2 photo{completedOptionalLicenseCount > 1 ? 's' : ''}
               </span>
             </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Vous pouvez photographier directement avec votre téléphone ou choisir depuis votre galerie le recto et/ou le verso de votre permis. Leur absence n&apos;empêche pas la soumission du dossier.
-            </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {optionalLicenseSlotsList.map((slotDef) => renderSlotCard(slotDef))}
             </div>
           </div>
 
-          {/* Notice confidentialité & analyse assistée par IA */}
-          <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed flex items-start gap-2.5">
-            <span className="material-symbols-outlined text-blue-600 text-base shrink-0 mt-0.5">privacy_tip</span>
-            <div>
-              <p className="font-bold text-slate-800 dark:text-slate-100">
-                Confidentialité &amp; vérification assistée par IA
-              </p>
-              <p className="mt-0.5">
-                Vos pièces justificatives sont stockées dans un espace privé sécurisé. Elles peuvent faire l&apos;objet d&apos;une analyse automatisée assistée par intelligence artificielle afin de vérifier la lisibilité et la cohérence du dossier. La validation ou le refus définitif est toujours décidé par un administrateur humain LivraLink.
-              </p>
-            </div>
-          </div>
-
-          {/* Checkboxes */}
+          {/* Certification */}
           <div className="space-y-2 pt-1">
             <label className="flex items-start gap-2.5 cursor-pointer">
               <input
@@ -1375,7 +1238,7 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
                 className="mt-0.5 rounded text-blue-600 focus:ring-blue-500"
               />
               <span className="text-slate-600 dark:text-slate-400 text-[11px]">
-                Je certifie sur l&apos;honneur l&apos;exactitude des informations et des pièces justificatives fournies et accepte le contrôle d&apos;accréditation LivraLink (incluant l&apos;analyse documentaire assistée décrite ci-dessus).
+                Je certifie l&apos;exactitude des informations et des pièces justificatives fournies pour la vérification de mon compte LivraLink.
               </span>
             </label>
           </div>
@@ -1385,11 +1248,11 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
             <div className="p-3 rounded-2xl bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 space-y-2">
               <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-blue-900 dark:text-blue-200">
                 <span className="flex items-center gap-1.5">
-                  <span className="material-symbols-outlined text-sm animate-spin">sync</span>
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                   <span>
                     {uploadProgress !== null && uploadProgress < 100
                       ? `Téléversement sécurisé des justificatifs (${uploadProgress}%)...`
-                      : 'Enregistrement du dossier KYC dans Firestore...'}
+                      : 'Enregistrement du dossier KYC...'}
                   </span>
                 </span>
                 <div className="flex items-center gap-2">
@@ -1418,9 +1281,9 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
               className="p-3.5 rounded-2xl bg-red-50 dark:bg-red-950/60 border border-red-300 dark:border-red-800 text-red-950 dark:text-red-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
             >
               <div className="flex items-start gap-2.5">
-                <span className="material-symbols-outlined text-red-600 text-xl shrink-0">error</span>
+                <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
                 <div>
-                  <p className="font-bold text-xs">Échec de la soumission du dossier KYC</p>
+                  <p className="font-bold text-xs">Impossible de soumettre le dossier</p>
                   <p className="text-[11px] mt-0.5 leading-relaxed">{submitError}</p>
                 </div>
               </div>
@@ -1431,7 +1294,7 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
                   disabled={isSubmitting}
                   className="px-3.5 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-[11px] font-bold shrink-0 cursor-pointer disabled:opacity-50"
                 >
-                  Réessayer l&apos;envoi
+                  Réessayer
                 </button>
               )}
             </div>
@@ -1452,17 +1315,17 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
                 disabled={isSubmitting || !emailVerified}
                 className="px-5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl font-bold shadow-md shadow-blue-600/20 transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer"
               >
-                <span className="material-symbols-outlined text-sm">{isSubmitting ? 'sync' : 'send'}</span>
+                {isSubmitting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
                 <span>
                   {isSubmitting
                     ? uploadProgress !== null && uploadProgress < 100
                       ? `Téléversement (${uploadProgress}%)...`
                       : 'Enregistrement...'
                     : submitError
-                    ? "Réessayer l'envoi"
+                    ? 'Réessayer'
                     : currentStatus === 'refuse'
-                    ? 'Re-soumettre mon dossier KYC'
-                    : 'Soumettre mon dossier KYC'}
+                    ? 'Soumettre à nouveau'
+                    : 'Soumettre mon dossier'}
                 </span>
               </button>
             )}

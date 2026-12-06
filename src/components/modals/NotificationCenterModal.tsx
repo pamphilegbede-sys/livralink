@@ -1,4 +1,22 @@
 import React, { useState } from 'react';
+import {
+  AlertTriangle,
+  BadgeCheck,
+  Bell,
+  BellOff,
+  BellRing,
+  Bike,
+  ChevronRight,
+  Handshake,
+  IdCard,
+  PlusCircle,
+  Trash2,
+  Truck,
+  Volume2,
+  VolumeX,
+  X,
+  Zap,
+} from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { AppNotification } from '../../types';
 
@@ -41,26 +59,26 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
     return true;
   });
 
-  const getNotificationIcon = (type: AppNotification['type']) => {
+  const renderNotificationIcon = (type: AppNotification['type']) => {
     switch (type) {
       case 'order_created':
-        return { icon: 'add_shopping_cart', bg: 'bg-blue-100 text-blue-700 dark:bg-blue-900/60 dark:text-blue-300' };
+        return { Icon: PlusCircle, bg: 'bg-blue-100 text-blue-700 dark:bg-blue-900/60 dark:text-blue-300' };
       case 'order_assigned':
-        return { icon: 'two_wheeler', bg: 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300' };
+        return { Icon: Bike, bg: 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300' };
       case 'order_accepted':
-        return { icon: 'handshake', bg: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/60 dark:text-indigo-300' };
+        return { Icon: Handshake, bg: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/60 dark:text-indigo-300' };
       case 'order_status':
-        return { icon: 'local_shipping', bg: 'bg-blue-100 text-blue-700 dark:bg-blue-900/60 dark:text-blue-300' };
+        return { Icon: Truck, bg: 'bg-blue-100 text-blue-700 dark:bg-blue-900/60 dark:text-blue-300' };
       case 'pod_validated':
-        return { icon: 'verified', bg: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300' };
+        return { Icon: BadgeCheck, bg: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300' };
       case 'priority_mission':
-        return { icon: 'bolt', bg: 'bg-orange-100 text-orange-700 dark:bg-orange-900/60 dark:text-orange-300' };
+        return { Icon: Zap, bg: 'bg-orange-100 text-orange-700 dark:bg-orange-900/60 dark:text-orange-300' };
       case 'dispute':
-        return { icon: 'warning', bg: 'bg-red-100 text-red-700 dark:bg-red-900/60 dark:text-red-300' };
+        return { Icon: AlertTriangle, bg: 'bg-red-100 text-red-700 dark:bg-red-900/60 dark:text-red-300' };
       case 'kyc':
-        return { icon: 'badge', bg: 'bg-purple-100 text-purple-700 dark:bg-purple-900/60 dark:text-purple-300' };
+        return { Icon: IdCard, bg: 'bg-purple-100 text-purple-700 dark:bg-purple-900/60 dark:text-purple-300' };
       default:
-        return { icon: 'notifications', bg: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300' };
+        return { Icon: Bell, bg: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300' };
     }
   };
 
@@ -97,7 +115,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
         <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3 bg-slate-50/50 dark:bg-slate-900/80">
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-2xl bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-xl">notifications</span>
+              <Bell className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
@@ -110,7 +128,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                   </span>
                 ) : (
                   <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300 text-[10px] font-bold">
-                    Toutes lues ✓
+                    Toutes lues
                   </span>
                 )}
               </div>
@@ -126,21 +144,23 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
             title="Fermer"
             aria-label="Fermer"
           >
-            <span className="material-symbols-outlined text-xl">close</span>
+            <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Real Device Notification Permission Status Banner */}
         <div className="px-5 py-2.5 bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white flex items-center justify-between gap-2 text-xs font-medium">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="material-symbols-outlined text-lg text-amber-400 shrink-0">
-              {notificationPermission === 'granted' ? 'volume_up' : 'volume_off'}
-            </span>
+            {notificationPermission === 'granted' ? (
+              <Volume2 className="w-4 h-4 text-amber-400 shrink-0" />
+            ) : (
+              <VolumeX className="w-4 h-4 text-amber-400 shrink-0" />
+            )}
             <span className="truncate text-slate-100">
               {notificationPermission === 'granted'
-                ? '🔔 Notifications système, Son & Vibreur actifs en tâche de fond'
+                ? 'Notifications système, Son & Vibreur actifs en tâche de fond'
                 : notificationPermission === 'denied'
-                ? '⚠️ Notifications bloquées par le navigateur (Autoriser dans les réglages)'
+                ? 'Notifications bloquées par le navigateur (Autoriser dans les réglages)'
                 : 'Alerter en cas de création de livraison (Son & Vibreur)'}
             </span>
           </div>
@@ -150,7 +170,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
               onClick={() => requestBrowserNotificationPermission()}
               className="px-3 py-1 bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold rounded-xl text-[11px] shrink-0 transition-all cursor-pointer shadow-md active:scale-95 flex items-center gap-1"
             >
-              <span className="material-symbols-outlined text-sm">notifications_active</span>
+              <BellRing className="w-3.5 h-3.5" />
               <span>Activer les alertes réelles</span>
             </button>
           )}
@@ -232,7 +252,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
           {filteredNotifications.length === 0 ? (
             <div className="py-12 px-4 text-center space-y-3">
               <div className="w-12 h-12 mx-auto rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center">
-                <span className="material-symbols-outlined text-2xl">notifications_off</span>
+                <BellOff className="w-6 h-6" />
               </div>
               <p className="font-bold text-slate-800 dark:text-slate-200 text-sm">
                 Aucune notification {activeFilter === 'unread' ? 'non lue' : ''}
@@ -243,7 +263,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
             </div>
           ) : (
             filteredNotifications.map((notif) => {
-              const { icon, bg } = getNotificationIcon(notif.type);
+              const { Icon, bg } = renderNotificationIcon(notif.type);
               return (
                 <article
                   key={notif.id}
@@ -260,7 +280,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                   )}
 
                   <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 shadow-2xs ${bg}`}>
-                    <span className="material-symbols-outlined text-lg">{icon}</span>
+                    <Icon className="w-4 h-4" />
                   </div>
 
                   <div className="flex-1 min-w-0 pr-6">
@@ -292,7 +312,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                         {notif.actionView && (
                           <span className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-0.5">
                             <span>Voir</span>
-                            <span className="material-symbols-outlined text-xs">chevron_right</span>
+                            <ChevronRight className="w-3.5 h-3.5" />
                           </span>
                         )}
                         <button
@@ -303,7 +323,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                           className="text-slate-400 hover:text-red-500 p-0.5 rounded-md transition-colors"
                           title="Supprimer la notification"
                         >
-                          <span className="material-symbols-outlined text-sm">delete</span>
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </div>

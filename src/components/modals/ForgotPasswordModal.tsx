@@ -1,5 +1,22 @@
 import React, { useState, useEffect } from 'react';
 import {
+  AlertCircle,
+  ArrowLeft,
+  BadgeCheck,
+  Check,
+  Eye,
+  EyeOff,
+  Hash,
+  KeyRound,
+  Lock,
+  LogIn,
+  Mail,
+  MailCheck,
+  Send,
+  Shield,
+  X,
+} from 'lucide-react';
+import {
   requestPasswordResetCode,
   verifyResetCodeAndSetPassword,
   getFirebaseAuthErrorMessage,
@@ -135,7 +152,7 @@ export const ForgotPasswordModal: React.FC<{
         <div className="px-4 py-3 sm:px-6 sm:py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100 shrink-0">
-              <span className="material-symbols-outlined text-xl sm:text-2xl">lock_reset</span>
+              <KeyRound className="w-5 h-5" />
             </div>
             <div className="truncate">
               <h3 className="font-bold text-sm sm:text-base text-slate-900 leading-tight truncate">
@@ -148,7 +165,7 @@ export const ForgotPasswordModal: React.FC<{
             onClick={handleClose}
             className="w-8 h-8 rounded-full hover:bg-slate-200/60 flex items-center justify-center text-slate-400 hover:text-slate-700 transition-colors shrink-0 min-h-[36px]"
           >
-            <span className="material-symbols-outlined text-xl">close</span>
+            <X className="w-4 h-4" />
           </button>
         </div>
 
@@ -156,7 +173,7 @@ export const ForgotPasswordModal: React.FC<{
         <div className="p-4 sm:p-6 space-y-4 max-h-[80vh] overflow-y-auto">
           {errorMsg && (
             <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium flex items-center gap-2 animate-in fade-in">
-              <span className="material-symbols-outlined text-base text-red-500 shrink-0">error</span>
+              <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
               <span className="leading-snug">{errorMsg}</span>
             </div>
           )}
@@ -174,7 +191,7 @@ export const ForgotPasswordModal: React.FC<{
                 </label>
                 <div className="relative">
                   <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                    <span className="material-symbols-outlined text-lg">mail</span>
+                    <Mail className="w-4 h-4" />
                   </span>
                   <input
                     id="reset-email"
@@ -189,7 +206,7 @@ export const ForgotPasswordModal: React.FC<{
               </div>
 
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 flex items-center gap-2.5 text-[11px] text-slate-500">
-                <span className="material-symbols-outlined text-blue-600 text-base">shield</span>
+                <Shield className="w-4 h-4 text-blue-600 shrink-0" />
                 <span>Transmission chiffrée SSL/TLS. Vos données personnelles sont strictement confidentielles.</span>
               </div>
 
@@ -214,7 +231,7 @@ export const ForgotPasswordModal: React.FC<{
                   ) : (
                     <>
                       <span>Envoyer le code</span>
-                      <span className="material-symbols-outlined text-sm">send</span>
+                      <Send className="w-3.5 h-3.5" />
                     </>
                   )}
                 </button>
@@ -228,7 +245,7 @@ export const ForgotPasswordModal: React.FC<{
               <div className="p-3.5 bg-blue-50/80 border border-blue-200/80 rounded-2xl space-y-1.5 text-xs text-blue-900">
                 <div className="font-bold flex items-center justify-between">
                   <span className="flex items-center gap-1.5">
-                    <span className="material-symbols-outlined text-base text-blue-600">mark_email_read</span>
+                    <MailCheck className="w-4 h-4 text-blue-600" />
                     <span>Code &amp; Lien envoyés à :</span>
                   </span>
                   <span className="text-[10px] bg-blue-100 text-blue-800 font-bold px-2 py-0.5 rounded-full">
@@ -249,7 +266,7 @@ export const ForgotPasswordModal: React.FC<{
                 </label>
                 <div className="relative">
                   <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                    <span className="material-symbols-outlined text-lg">pin</span>
+                    <Hash className="w-4 h-4" />
                   </span>
                   <input
                     id="verification-code"
@@ -270,7 +287,7 @@ export const ForgotPasswordModal: React.FC<{
                 </label>
                 <div className="relative">
                   <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                    <span className="material-symbols-outlined text-lg">lock</span>
+                    <Lock className="w-4 h-4" />
                   </span>
                   <input
                     id="reset-new-pwd"
@@ -287,9 +304,7 @@ export const ForgotPasswordModal: React.FC<{
                     onClick={() => setShowPassword(!showPassword)}
                     className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600"
                   >
-                    <span className="material-symbols-outlined text-base">
-                      {showPassword ? 'visibility_off' : 'visibility'}
-                    </span>
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
               </div>
@@ -300,7 +315,7 @@ export const ForgotPasswordModal: React.FC<{
                 </label>
                 <div className="relative">
                   <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                    <span className="material-symbols-outlined text-lg">lock</span>
+                    <Lock className="w-4 h-4" />
                   </span>
                   <input
                     id="reset-confirm-pwd"
@@ -321,7 +336,7 @@ export const ForgotPasswordModal: React.FC<{
                   onClick={() => setStep('request')}
                   className="text-blue-600 font-semibold hover:underline flex items-center gap-1"
                 >
-                  <span className="material-symbols-outlined text-sm">arrow_back</span>
+                  <ArrowLeft className="w-3.5 h-3.5" />
                   <span>Changer d'e-mail</span>
                 </button>
                 <button
@@ -355,7 +370,7 @@ export const ForgotPasswordModal: React.FC<{
                   ) : (
                     <>
                       <span>Mettre à jour</span>
-                      <span className="material-symbols-outlined text-sm">check</span>
+                      <Check className="w-3.5 h-3.5" />
                     </>
                   )}
                 </button>
@@ -367,7 +382,7 @@ export const ForgotPasswordModal: React.FC<{
           {step === 'success' && (
             <div className="space-y-4 text-center py-3 animate-in fade-in">
               <div className="w-14 h-14 rounded-full bg-emerald-100 text-emerald-600 mx-auto flex items-center justify-center shadow-xs">
-                <span className="material-symbols-outlined text-3xl">verified</span>
+                <BadgeCheck className="w-7 h-7" />
               </div>
 
               <div className="space-y-1">
@@ -380,7 +395,7 @@ export const ForgotPasswordModal: React.FC<{
               </div>
 
               <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 text-xs text-emerald-900 font-medium flex items-center justify-center gap-2">
-                <span className="material-symbols-outlined text-emerald-600 text-sm">lock</span>
+                <Lock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                 <span>Compte sécurisé • Authentification prête</span>
               </div>
 
@@ -390,7 +405,7 @@ export const ForgotPasswordModal: React.FC<{
                   onClick={handleConnectNow}
                   className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md shadow-emerald-600/20 flex items-center justify-center gap-1.5 transition-all active:scale-95"
                 >
-                  <span className="material-symbols-outlined text-base">login</span>
+                  <LogIn className="w-4 h-4" />
                   <span>Se connecter à mon compte</span>
                 </button>
               </div>

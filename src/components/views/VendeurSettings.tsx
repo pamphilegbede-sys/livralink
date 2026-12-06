@@ -9,6 +9,20 @@ import { BeninZoneSelector } from '../common/BeninZoneSelector';
 import { DarkModeToggle } from '../common/DarkModeToggle';
 import { doc, updateDoc } from 'firebase/firestore';
 import { auth, db } from '../../firebase/config';
+import {
+  Award,
+  Check,
+  ClipboardCheck,
+  Crosshair,
+  Info,
+  LogOut,
+  Radar,
+  Settings,
+  Shield,
+  Store,
+  Truck,
+  Wallet,
+} from 'lucide-react';
 
 interface ValidationResult {
   id: string;
@@ -282,8 +296,9 @@ export const VendeurSettings: React.FC = () => {
                   <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white">
                     Paramètres Vendeur
                   </h1>
-                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 text-xs font-bold border border-emerald-200 dark:border-emerald-800">
-                    Vérifié ✓
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 text-xs font-bold border border-emerald-200 dark:border-emerald-800">
+                    <Check className="w-3 h-3" />
+                    <span>Vérifié</span>
                   </span>
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -298,7 +313,7 @@ export const VendeurSettings: React.FC = () => {
                 onClick={handleSave}
                 className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-md shadow-blue-600/20 active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer"
               >
-                <span className="material-symbols-outlined text-base">check</span>
+                <Check className="w-4 h-4" />
                 <span>Enregistrer</span>
               </button>
             </div>
@@ -312,7 +327,7 @@ export const VendeurSettings: React.FC = () => {
             <div className="p-4 sm:p-5 rounded-3xl bg-slate-900 text-white shadow-xl space-y-3 border border-purple-500/30 animate-fade-in">
               <div className="flex items-center justify-between pb-2 border-b border-slate-800">
                 <div className="flex items-center gap-2">
-                  <span className="material-symbols-outlined text-purple-400 text-xl">fact_check</span>
+                  <ClipboardCheck className="w-5 h-5 text-purple-400" />
                   <h3 className="font-extrabold text-sm text-white">
                     Rapport de validation technique des fonctionnalités
                   </h3>
@@ -334,7 +349,7 @@ export const VendeurSettings: React.FC = () => {
                       <span className={`px-2 py-0.5 rounded text-[10px] font-black ${
                         r.status === 'PASS' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40' : 'bg-red-500/20 text-red-400 border border-red-500/40'
                       }`}>
-                        {r.status === 'PASS' ? 'PASSÉ ✓' : 'ÉCHOUÉ ✕'}
+                        {r.status === 'PASS' ? 'PASSÉ' : 'ÉCHOUÉ'}
                       </span>
                     </div>
                     <p className="text-[11px] text-slate-400">{r.message}</p>
@@ -355,7 +370,7 @@ export const VendeurSettings: React.FC = () => {
                   : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
-              <span className="material-symbols-outlined text-base">store</span>
+              <Store className="w-4 h-4" />
               <span>1. Profil &amp; Boutique</span>
             </button>
 
@@ -368,7 +383,7 @@ export const VendeurSettings: React.FC = () => {
                   : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
-              <span className="material-symbols-outlined text-base">local_shipping</span>
+              <Truck className="w-4 h-4" />
               <span>2. Expéditions &amp; Zones</span>
             </button>
 
@@ -381,7 +396,7 @@ export const VendeurSettings: React.FC = () => {
                   : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
-              <span className="material-symbols-outlined text-base">account_balance_wallet</span>
+              <Wallet className="w-4 h-4" />
               <span>3. Paiements &amp; Facturation</span>
             </button>
 
@@ -394,7 +409,7 @@ export const VendeurSettings: React.FC = () => {
                   : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
-              <span className="material-symbols-outlined text-base">settings</span>
+              <Settings className="w-4 h-4" />
               <span>4. Notifications &amp; Thème</span>
             </button>
           </div>
@@ -405,7 +420,7 @@ export const VendeurSettings: React.FC = () => {
               <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
                 <div className="flex items-center gap-2.5">
                   <span className="w-8 h-8 rounded-xl bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold">
-                    <span className="material-symbols-outlined text-lg">store</span>
+                    <Store className="w-4 h-4" />
                   </span>
                   <div>
                     <h2 className="font-extrabold text-slate-900 dark:text-white text-sm">
@@ -432,7 +447,7 @@ export const VendeurSettings: React.FC = () => {
                   className="px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 hover:bg-blue-100 text-xs font-bold flex items-center gap-1 cursor-pointer transition-all"
                   title="Détecter automatiquement ma position GPS"
                 >
-                  <span className="material-symbols-outlined text-sm">my_location</span>
+                  <Crosshair className="w-3.5 h-3.5" />
                   <span>Détecter GPS</span>
                 </button>
               </div>
@@ -530,7 +545,7 @@ export const VendeurSettings: React.FC = () => {
                     className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600 font-medium"
                   >
                     {BENIN_DEPARTMENTS.map((dept) => (
-                      <optgroup key={dept.code} label={`📍 ${dept.name}`}>
+                      <optgroup key={dept.code} label={dept.name}>
                         {dept.communes.map((commune) => (
                           <option key={commune} value={commune}>
                             {commune}
@@ -564,7 +579,7 @@ export const VendeurSettings: React.FC = () => {
               <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
                 <div className="flex items-center gap-2.5">
                   <span className="w-8 h-8 rounded-xl bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold">
-                    <span className="material-symbols-outlined text-lg">local_shipping</span>
+                    <Truck className="w-4 h-4" />
                   </span>
                   <div>
                     <h2 className="font-extrabold text-slate-900 dark:text-white text-sm">
@@ -624,7 +639,7 @@ export const VendeurSettings: React.FC = () => {
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <h3 className="font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
-                      <span className="material-symbols-outlined text-indigo-600 dark:text-indigo-400 text-base">radar</span>
+                      <Radar className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                       <span>Attribution Automatique GPS &amp; Livreur Préféré</span>
                     </h3>
                     <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
@@ -653,7 +668,7 @@ export const VendeurSettings: React.FC = () => {
                         .filter((c) => c.isKycVerified || c.kycStatus === 'valide')
                         .map((c) => (
                           <option key={c.id} value={c.id}>
-                            ⭐ {c.name} ({c.vehicle} • {c.status === 'en_ligne' && c.isAvailable !== false ? 'En ligne' : c.status === 'en_course' ? 'En course' : 'Hors-ligne'})
+                            {c.name} ({c.vehicle} • {c.status === 'en_ligne' && c.isAvailable !== false ? 'En ligne' : c.status === 'en_course' ? 'En course' : 'Hors-ligne'})
                           </option>
                         ))}
                     </select>
@@ -679,7 +694,7 @@ export const VendeurSettings: React.FC = () => {
 
               {/* Official Pricing Notice */}
               <div className="p-3.5 rounded-2xl bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-xs text-blue-900 dark:text-blue-200 flex items-center gap-2.5">
-                <span className="material-symbols-outlined text-blue-600 text-lg shrink-0">info</span>
+                <Info className="w-4 h-4 text-blue-600 shrink-0" />
                 <span>
                   <strong>Tarification officielle {platformConfig.general.appName} :</strong> Calibrée automatiquement à {platformConfig.pricing.pricePerKmFCFA} {platformConfig.general.currency}/km par le moteur GPS en direct.
                 </span>
@@ -693,7 +708,7 @@ export const VendeurSettings: React.FC = () => {
               <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
                 <div className="flex items-center gap-2.5">
                   <span className="w-8 h-8 rounded-xl bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold">
-                    <span className="material-symbols-outlined text-lg">account_balance_wallet</span>
+                    <Wallet className="w-4 h-4" />
                   </span>
                   <div>
                     <h2 className="font-extrabold text-slate-900 dark:text-white text-sm">
@@ -708,7 +723,7 @@ export const VendeurSettings: React.FC = () => {
 
               <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex items-center justify-between text-xs">
                 <div className="flex items-center gap-2">
-                  <span className="material-symbols-outlined text-emerald-600 text-xl">stars</span>
+                  <Award className="w-5 h-5 text-emerald-600 shrink-0" />
                   <div>
                     <strong className="text-slate-900 dark:text-white">
                       Commission {platformConfig.general.appName} Vendeur : {platformConfig.commissions.platformCommissionPercent}%
@@ -716,14 +731,15 @@ export const VendeurSettings: React.FC = () => {
                     <p className="text-slate-600 dark:text-slate-300 text-[11px]">Tarif configuré par l&apos;administration de la plateforme.</p>
                   </div>
                 </div>
-                <span className="px-2.5 py-1 rounded-full bg-emerald-200 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-100 font-extrabold text-[10px]">
-                  Offre Active ✓
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-200 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-100 font-extrabold text-[10px]">
+                  <Check className="w-3 h-3" />
+                  <span>Offre Active</span>
                 </span>
               </div>
 
               <div className="space-y-3 text-xs">
                 <label className="block font-bold text-slate-700 dark:text-slate-300">
-                  Mode de règlement préféré lors des remises (Modèle Direct MVP)
+                  Mode de règlement préféré lors des remises (Règlement Direct)
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {[
@@ -745,10 +761,11 @@ export const VendeurSettings: React.FC = () => {
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className={`px-2 py-0.5 rounded font-bold text-[10px] ${
+                          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-bold text-[10px] ${
                             isSelected ? 'bg-blue-600 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
                           }`}>
-                            {isSelected ? 'Sélectionné ✓' : 'Disponible'}
+                            {isSelected && <Check className="w-3 h-3" />}
+                            <span>{isSelected ? 'Sélectionné' : 'Disponible'}</span>
                           </span>
                         </div>
                         <h4 className="font-extrabold text-slate-900 dark:text-white">{option.title}</h4>
@@ -758,7 +775,7 @@ export const VendeurSettings: React.FC = () => {
                   })}
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Note MVP : LivraLink ne prélève aucune commission (0%) et n&apos;effectue pas encore de débit automatique en ligne. Les montants COD et frais de course sont réglés directement entre les parties.
+                  Information tarifaire : LivraLink ne prélève actuellement aucune commission (0%). Les montants COD et frais de course sont réglés directement entre les parties.
                 </p>
               </div>
             </div>
@@ -839,7 +856,7 @@ export const VendeurSettings: React.FC = () => {
           {/* Footer Security Row */}
           <div className="p-4 bg-slate-100 dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
             <div className="flex items-center gap-2">
-              <span className="material-symbols-outlined text-blue-600 dark:text-blue-400">shield</span>
+              <Shield className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
               <span className="text-slate-700 dark:text-slate-300 font-bold">
                 Session Vendeur Sécurisée • Support {platformConfig.general.appName} ({platformConfig.emails.supportEmail} · {platformConfig.contacts.customerServicePhone})
               </span>
@@ -850,7 +867,7 @@ export const VendeurSettings: React.FC = () => {
               onClick={logout}
               className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl flex items-center gap-1.5 shadow-xs active:scale-95 transition-all cursor-pointer"
             >
-              <span className="material-symbols-outlined text-sm">logout</span>
+              <LogOut className="w-3.5 h-3.5" />
               <span>Se déconnecter</span>
             </button>
           </div>

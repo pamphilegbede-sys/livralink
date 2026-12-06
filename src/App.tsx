@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react';
+import { BatteryFull, Signal, Wifi } from 'lucide-react';
 import { AppProvider, useApp, type AppView } from './context/AppContext';
 import { Toast } from './components/common/Toast';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
@@ -10,7 +11,11 @@ import { UpdateNotificationBanner } from './components/common/UpdateNotification
 import { LandingPage } from './components/views/LandingPage';
 import { NotFoundView } from './components/views/NotFoundView';
 import { applySeoMetadata } from './config/seo';
-import { canAccessVendorSpace, canAccessCourierSpace } from './utils/deliveryIsolation';
+import {
+  canAccessVendorSpace,
+  canAccessCourierSpace,
+  requiresEmailVerificationGate,
+} from './utils/deliveryIsolation';
 import {
   lazyWithPreload,
   registerViewPreloaders,
@@ -28,6 +33,7 @@ import { initWebVitalsRum } from './utils/webVitalsRum';
 const LoginVendeurPage = lazyWithPreload(() => import('./components/views/LoginVendeurPage').then(m => ({ default: m.LoginVendeurPage })));
 const LoginLivreurPage = lazyWithPreload(() => import('./components/views/LoginLivreurPage').then(m => ({ default: m.LoginLivreurPage })));
 const RegisterPage = lazyWithPreload(() => import('./components/views/RegisterPage').then(m => ({ default: m.RegisterPage })));
+const EmailVerificationGateView = lazyWithPreload(() => import('./components/views/EmailVerificationGateView').then(m => ({ default: m.EmailVerificationGateView })));
 const VendeurDashboard = lazyWithPreload(() => import('./components/views/VendeurDashboard').then(m => ({ default: m.VendeurDashboard })));
 const VendeurNewDelivery = lazyWithPreload(() => import('./components/views/VendeurNewDelivery').then(m => ({ default: m.VendeurNewDelivery })));
 const VendeurTracking = lazyWithPreload(() => import('./components/views/VendeurTracking').then(m => ({ default: m.VendeurTracking })));
@@ -46,6 +52,7 @@ registerViewPreloaders({
   login_vendeur: LoginVendeurPage.preload,
   login_livreur: LoginLivreurPage.preload,
   register: RegisterPage.preload,
+  verify_email: EmailVerificationGateView.preload,
   vendeur_dashboard: VendeurDashboard.preload,
   vendeur_new_delivery: VendeurNewDelivery.preload,
   vendeur_tracking: VendeurTracking.preload,
@@ -83,9 +90,10 @@ const MainAppRouter: React.FC = () => {
     setSelectedDelivery,
     acceptDelivery,
     refuseDelivery,
-    isAuthLoading, 
-    isTestModalOpen, 
-    closeTestModal, 
+    isAuthLoading,
+    isEmailVerified,
+    isTestModalOpen,
+    closeTestModal,
     isDarkMode,
     priorityMissionAlert,
     dismissPriorityMissionAlert,
@@ -111,11 +119,16 @@ const MainAppRouter: React.FC = () => {
   const [deviceMode, setDeviceMode] = useState<'responsive' | 'mobile-mock'>('responsive');
 
   const isAuthenticated = Boolean(firebaseUser && userProfile);
+  const resolvedEmailVerified = Boolean(isEmailVerified || firebaseUser?.emailVerified);
+  const needsEmailVerification = requiresEmailVerificationGate({
+    isAuthenticated,
+    emailVerified: resolvedEmailVerified,
+  });
   const canAccessVendeur = canAccessVendorSpace({
     isAuthenticated,
     profileRole: userProfile?.role,
     email: firebaseUser?.email || userProfile?.email,
-    emailVerified: firebaseUser?.emailVerified,
+    emailVerified: resolvedEmailVerified,
     isAdminAuthenticated,
     isDirectorModeActive,
     currentRole,
@@ -124,15 +137,38 @@ const MainAppRouter: React.FC = () => {
     isAuthenticated,
     profileRole: userProfile?.role,
     email: firebaseUser?.email || userProfile?.email,
-    emailVerified: firebaseUser?.emailVerified,
+    emailVerified: resolvedEmailVerified,
     isAdminAuthenticated,
     isDirectorModeActive,
     currentRole,
   });
+  const canAccessAdmin = Boolean(
+    isAuthenticated &&
+    resolvedEmailVerified &&
+    (isUserMasterAdmin || (userProfile?.role === 'admin' && isAdminAuthenticated))
+  );
 
   const effectiveView: AppView = (() => {
+    if (needsEmailVerification) {
+      if (
+        currentView.startsWith('vendeur_') ||
+        currentView.startsWith('livreur_') ||
+        currentView === 'admin_console' ||
+        currentView === 'verify_email'
+      ) {
+        return 'verify_email';
+      }
+      return currentView;
+    }
+    if (currentView === 'verify_email') {
+      if (!isAuthenticated) return 'landing';
+      if (isUserMasterAdmin || userProfile?.role === 'admin') return 'admin_console';
+      if (userProfile?.role === 'livreur') return 'livreur_dashboard';
+      return 'vendeur_dashboard';
+    }
     if (currentView.startsWith('vendeur_') && !canAccessVendeur) return 'login_vendeur';
     if (currentView.startsWith('livreur_') && !canAccessLivreur) return 'login_livreur';
+    if (currentView === 'admin_console' && !canAccessAdmin) return 'landing';
     return currentView;
   })();
 
@@ -178,6 +214,7 @@ const MainAppRouter: React.FC = () => {
 
   const isCourierActive = Boolean(
     firebaseUser != null &&
+    resolvedEmailVerified &&
     (userProfile?.role === 'livreur' || isUserMasterAdmin) &&
     currentView.startsWith('livreur_')
   );
@@ -195,6 +232,8 @@ const MainAppRouter: React.FC = () => {
         return <LoginLivreurPage />;
       case 'register':
         return <RegisterPage />;
+      case 'verify_email':
+        return <EmailVerificationGateView />;
       case 'vendeur_dashboard':
         return canAccessVendeur ? <VendeurDashboard /> : <LoginVendeurPage />;
       case 'vendeur_new_delivery':
@@ -218,7 +257,7 @@ const MainAppRouter: React.FC = () => {
       case 'livreur_chat':
         return canAccessLivreur ? <ChatView /> : <LoginLivreurPage />;
       case 'admin_console':
-        return <AdminConsole />;
+        return canAccessAdmin ? <AdminConsole /> : <LandingPage />;
       case 'not_found':
         return <NotFoundView />;
       default:
@@ -274,9 +313,9 @@ const MainAppRouter: React.FC = () => {
                 <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
               </div>
               <div className="flex items-center gap-1 text-[11px]">
-                <span className="material-symbols-outlined text-[13px]">signal_cellular_4_bar</span>
-                <span className="material-symbols-outlined text-[13px]">wifi</span>
-                <span className="material-symbols-outlined text-[14px]">battery_full</span>
+                <Signal className="w-3 h-3" />
+                <Wifi className="w-3 h-3" />
+                <BatteryFull className="w-3.5 h-3.5" />
               </div>
             </div>
 

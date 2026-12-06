@@ -397,7 +397,7 @@ export interface KYCUserRequest {
   role: 'coursier' | 'marchand';
   vehicleType: string;
   vehiclePlate?: string;
-  idType?: 'CIP' | 'CNI' | 'PASSPORT';
+  idType?: 'CIP' | 'CNI' | 'PASSPORT' | 'PERMIS';
   npi?: string; // Numéro Personnel d'Identification (NPI) distinct
   idNumber: string; // Numéro de pièce d'identité distinct
   ifuNumber?: string;

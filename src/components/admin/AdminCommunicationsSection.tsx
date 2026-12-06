@@ -1,4 +1,24 @@
 import React, { useState, useEffect } from 'react';
+import {
+  AlertTriangle,
+  Bell,
+  Bike,
+  Check,
+  Crown,
+  Eye,
+  Globe,
+  History,
+  Mail,
+  Megaphone,
+  RefreshCw,
+  Send,
+  Shield,
+  ShieldCheck,
+  Store,
+  Target,
+  User,
+  UserSearch,
+} from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { auth } from '../../firebase/config';
 
@@ -125,7 +145,7 @@ export const AdminCommunicationsSection: React.FC = () => {
         <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-1">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold">
             <span>TOTAL ANNONCES</span>
-            <span className="material-symbols-outlined text-blue-600 dark:text-blue-400 text-xl">campaign</span>
+            <Megaphone className="w-5 h-5 text-blue-600 dark:text-blue-400" />
           </div>
           <div className="text-2xl font-black text-slate-900 dark:text-white">
             {announcementsHistory.length}
@@ -136,7 +156,7 @@ export const AdminCommunicationsSection: React.FC = () => {
         <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-1">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold">
             <span>DISTRIBUTION MARCHANDS</span>
-            <span className="material-symbols-outlined text-sky-600 text-xl">storefront</span>
+            <Store className="w-5 h-5 text-sky-600" />
           </div>
           <div className="text-2xl font-black text-slate-900 dark:text-white">
             {merchants.length}
@@ -147,7 +167,7 @@ export const AdminCommunicationsSection: React.FC = () => {
         <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-1">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold">
             <span>DISTRIBUTION LIVREURS</span>
-            <span className="material-symbols-outlined text-emerald-600 text-xl">two_wheeler</span>
+            <Bike className="w-5 h-5 text-emerald-600" />
           </div>
           <div className="text-2xl font-black text-slate-900 dark:text-white">
             {couriers.length}
@@ -158,7 +178,7 @@ export const AdminCommunicationsSection: React.FC = () => {
         <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-1">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold">
             <span>ISOLATION SÉCURISÉE</span>
-            <span className="material-symbols-outlined text-purple-600 text-xl">verified_user</span>
+            <ShieldCheck className="w-5 h-5 text-purple-600" />
           </div>
           <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400">
             100% UID
@@ -174,7 +194,7 @@ export const AdminCommunicationsSection: React.FC = () => {
           <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
             <div className="flex items-center gap-2.5">
               <div className="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-900/50 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold">
-                <span className="material-symbols-outlined text-xl">send</span>
+                <Send className="w-5 h-5" />
               </div>
               <div>
                 <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
@@ -186,8 +206,9 @@ export const AdminCommunicationsSection: React.FC = () => {
               </div>
             </div>
 
-            <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-              🎯 {recipientCount} destinataire{recipientCount > 1 ? 's' : ''}
+            <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 inline-flex items-center gap-1.5">
+              <Target className="w-3.5 h-3.5" />
+              <span>{recipientCount} destinataire{recipientCount > 1 ? 's' : ''}</span>
             </span>
           </div>
 
@@ -214,26 +235,32 @@ export const AdminCommunicationsSection: React.FC = () => {
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {[
-                  { id: 'tous', label: '🌐 Tous les utilisateurs', desc: 'Vendeurs, livreurs, admins' },
-                  { id: 'vendeurs', label: '🏪 Vendeurs uniquement', desc: `${merchants.length} boutiques` },
-                  { id: 'livreurs', label: '🛵 Livreurs uniquement', desc: `${couriers.length} coursiers` },
-                  { id: 'admins', label: '👑 Administrateurs', desc: 'Super-admins' },
-                  { id: 'individuel', label: '👤 Utilisateur Précis', desc: 'Cible unique par UID' },
-                ].map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setAudience(item.id as any)}
-                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                      audience === item.id
-                        ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/60 ring-2 ring-blue-500/20 text-blue-900 dark:text-blue-100 font-bold'
-                        : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-300 text-xs'
-                    }`}
-                  >
-                    <div className="text-xs font-bold">{item.label}</div>
-                    <div className="text-[10px] text-slate-400 mt-0.5">{item.desc}</div>
-                  </button>
-                ))}
+                  { id: 'tous', label: 'Tous les utilisateurs', desc: 'Vendeurs, livreurs, admins', Icon: Globe },
+                  { id: 'vendeurs', label: 'Vendeurs uniquement', desc: `${merchants.length} boutiques`, Icon: Store },
+                  { id: 'livreurs', label: 'Livreurs uniquement', desc: `${couriers.length} coursiers`, Icon: Bike },
+                  { id: 'admins', label: 'Administrateurs', desc: 'Super-admins', Icon: Crown },
+                  { id: 'individuel', label: 'Utilisateur Précis', desc: 'Cible unique par UID', Icon: User },
+                ].map((item) => {
+                  const ItemIcon = item.Icon;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setAudience(item.id as any)}
+                      className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                        audience === item.id
+                          ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/60 ring-2 ring-blue-500/20 text-blue-900 dark:text-blue-100 font-bold'
+                          : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-300 text-xs'
+                      }`}
+                    >
+                      <div className="text-xs font-bold flex items-center gap-1.5">
+                        <ItemIcon className="w-3.5 h-3.5 shrink-0" />
+                        <span>{item.label}</span>
+                      </div>
+                      <div className="text-[10px] text-slate-400 mt-0.5">{item.desc}</div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -241,7 +268,7 @@ export const AdminCommunicationsSection: React.FC = () => {
             {audience === 'individuel' && (
               <div className="p-4 rounded-2xl bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/80 space-y-3">
                 <div className="text-xs font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
-                  <span className="material-symbols-outlined text-base text-amber-600">person_search</span>
+                  <UserSearch className="w-4 h-4 text-amber-600" />
                   <span>Sélectionner l'utilisateur destinataire unique :</span>
                 </div>
 
@@ -265,14 +292,14 @@ export const AdminCommunicationsSection: React.FC = () => {
                       <optgroup label="Boutiques Vendeurs">
                         {merchants.map((m) => (
                           <option key={m.id} value={m.id}>
-                            🏪 {m.storeName} ({m.managerName})
+                            {m.storeName} ({m.managerName})
                           </option>
                         ))}
                       </optgroup>
                       <optgroup label="Livreurs Partenaires">
                         {couriers.map((c) => (
                           <option key={c.id} value={c.id}>
-                            🛵 {c.name} ({c.phone})
+                            {c.name} ({c.phone})
                           </option>
                         ))}
                       </optgroup>
@@ -302,24 +329,30 @@ export const AdminCommunicationsSection: React.FC = () => {
               </label>
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { id: 'notification', label: '🔔 Notification In-App', desc: 'Isolée par UID' },
-                  { id: 'email', label: '📧 E-mail SMTP', desc: 'Envoi direct' },
-                  { id: 'both', label: '🔔📧 Notification + E-mail', desc: 'Canal complet (Recommandé)' },
-                ].map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setChannel(item.id as any)}
-                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                      channel === item.id
-                        ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/60 ring-2 ring-blue-500/20 text-blue-900 dark:text-blue-100 font-bold'
-                        : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-300 text-xs'
-                    }`}
-                  >
-                    <div className="text-xs font-bold">{item.label}</div>
-                    <div className="text-[10px] text-slate-400 mt-0.5">{item.desc}</div>
-                  </button>
-                ))}
+                  { id: 'notification', label: 'Notification In-App', desc: 'Isolée par UID', Icon: Bell },
+                  { id: 'email', label: 'E-mail SMTP', desc: 'Envoi direct', Icon: Mail },
+                  { id: 'both', label: 'Notification + E-mail', desc: 'Canal complet (Recommandé)', Icon: Send },
+                ].map((item) => {
+                  const ChanIcon = item.Icon;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setChannel(item.id as any)}
+                      className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                        channel === item.id
+                          ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/60 ring-2 ring-blue-500/20 text-blue-900 dark:text-blue-100 font-bold'
+                          : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-300 text-xs'
+                      }`}
+                    >
+                      <div className="text-xs font-bold flex items-center gap-1.5">
+                        <ChanIcon className="w-3.5 h-3.5 shrink-0" />
+                        <span>{item.label}</span>
+                      </div>
+                      <div className="text-[10px] text-slate-400 mt-0.5">{item.desc}</div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -347,12 +380,12 @@ export const AdminCommunicationsSection: React.FC = () => {
               >
                 {isSubmitting ? (
                   <>
-                    <span className="material-symbols-outlined text-base animate-spin">sync</span>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
                     <span>Diffusion en cours...</span>
                   </>
                 ) : (
                   <>
-                    <span className="material-symbols-outlined text-base">campaign</span>
+                    <Megaphone className="w-4 h-4" />
                     <span>Lancer la diffusion de la communication</span>
                   </>
                 )}
@@ -366,7 +399,7 @@ export const AdminCommunicationsSection: React.FC = () => {
           <div className="bg-slate-900 text-white rounded-3xl p-6 border border-slate-800 shadow-xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-amber-400 text-lg">preview</span>
+                <Eye className="w-4 h-4 text-amber-400" />
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
                   Aperçu de la notification In-App
                 </span>
@@ -380,11 +413,11 @@ export const AdminCommunicationsSection: React.FC = () => {
             <div className="bg-slate-800/90 rounded-2xl p-4 border border-slate-700/80 space-y-3">
               <div className="flex items-start gap-3">
                 <div className="w-9 h-9 rounded-xl bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-blue-400 shrink-0">
-                  <span className="material-symbols-outlined text-lg">campaign</span>
+                  <Megaphone className="w-4 h-4" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="text-xs font-extrabold text-white truncate">
-                    📢 {title.trim() || 'Titre de la communication officielle'}
+                    {title.trim() || 'Titre de la communication officielle'}
                   </div>
                   <p className="text-[11px] text-slate-300 mt-1 leading-relaxed whitespace-pre-wrap">
                     {message.trim() || 'Le corps de votre message s\'affichera ici exactement comme il sera reçu par l\'utilisateur sur son compte.'}
@@ -400,7 +433,7 @@ export const AdminCommunicationsSection: React.FC = () => {
             {/* Security Isolation Guarantee Note */}
             <div className="p-3.5 rounded-xl bg-emerald-950/40 border border-emerald-800/60 text-emerald-300 text-xs space-y-1">
               <div className="font-bold flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-sm text-emerald-400">shield</span>
+                <Shield className="w-3.5 h-3.5 text-emerald-400" />
                 <span>Garantie d'Isolation des Données</span>
               </div>
               <p className="text-[11px] text-emerald-200/90 leading-relaxed">
@@ -416,7 +449,7 @@ export const AdminCommunicationsSection: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-purple-100 dark:bg-purple-900/50 text-purple-600 dark:text-purple-400 flex items-center justify-center font-bold">
-              <span className="material-symbols-outlined text-lg">history</span>
+              <History className="w-4 h-4" />
             </div>
             <div>
               <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
@@ -433,19 +466,19 @@ export const AdminCommunicationsSection: React.FC = () => {
             onClick={fetchAnnouncementsHistory}
             className="self-start sm:self-auto px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 text-slate-700 dark:text-slate-300 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
           >
-            <span className="material-symbols-outlined text-sm">refresh</span>
+            <RefreshCw className="w-3.5 h-3.5" />
             <span>Rafraîchir</span>
           </button>
         </div>
 
         {isLoadingHistory ? (
           <div className="py-8 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
-            <span className="material-symbols-outlined text-lg animate-spin text-blue-600">sync</span>
+            <RefreshCw className="w-4 h-4 animate-spin text-blue-600" />
             <span>Chargement du journal des annonces...</span>
           </div>
         ) : announcementsHistory.length === 0 ? (
           <div className="py-10 text-center text-xs text-slate-400 space-y-2">
-            <span className="material-symbols-outlined text-3xl text-slate-300">campaign</span>
+            <Megaphone className="w-8 h-8 text-slate-300 mx-auto" />
             <p className="font-semibold text-slate-700 dark:text-slate-300">Aucune communication enregistrée pour le moment</p>
             <p>Utilisez le formulaire ci-dessus pour envoyer votre première annonce ciblée.</p>
           </div>
@@ -473,18 +506,20 @@ export const AdminCommunicationsSection: React.FC = () => {
                       {item.title}
                     </td>
                     <td className="py-3.5 px-3">
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                        {item.audience === 'tous' && '🌐 Tous'}
-                        {item.audience === 'vendeurs' && '🏪 Vendeurs'}
-                        {item.audience === 'livreurs' && '🛵 Livreurs'}
-                        {item.audience === 'admins' && '👑 Admins'}
-                        {item.audience === 'individuel' && '👤 Individuel'}
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 inline-flex items-center gap-1">
+                        {item.audience === 'tous' && <><Globe className="w-3 h-3" /><span>Tous</span></>}
+                        {item.audience === 'vendeurs' && <><Store className="w-3 h-3" /><span>Vendeurs</span></>}
+                        {item.audience === 'livreurs' && <><Bike className="w-3 h-3" /><span>Livreurs</span></>}
+                        {item.audience === 'admins' && <><Crown className="w-3 h-3" /><span>Admins</span></>}
+                        {item.audience === 'individuel' && <><User className="w-3 h-3" /><span>Individuel</span></>}
                       </span>
                     </td>
                     <td className="py-3.5 px-3 text-slate-600 dark:text-slate-400 text-[11px]">
-                      {item.channel === 'both' && '🔔📧 Notification + Email'}
-                      {item.channel === 'notification' && '🔔 Notification'}
-                      {item.channel === 'email' && '📧 Email'}
+                      <span className="inline-flex items-center gap-1">
+                        {item.channel === 'both' && <><Bell className="w-3 h-3" /><span>Notification + Email</span></>}
+                        {item.channel === 'notification' && <><Bell className="w-3 h-3" /><span>Notification</span></>}
+                        {item.channel === 'email' && <><Mail className="w-3 h-3" /><span>Email</span></>}
+                      </span>
                     </td>
                     <td className="py-3.5 px-3 text-center font-bold text-slate-900 dark:text-white">
                       {item.recipientCount}
@@ -493,12 +528,16 @@ export const AdminCommunicationsSection: React.FC = () => {
                       {item.sentBy}
                     </td>
                     <td className="py-3.5 px-3 text-right">
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold inline-flex items-center gap-1 ${
                         item.status === 'complete'
                           ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
                           : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
                       }`}>
-                        {item.status === 'complete' ? '✓ Diffusé' : '⚠️ Partiel'}
+                        {item.status === 'complete' ? (
+                          <><Check className="w-3 h-3" /><span>Diffusé</span></>
+                        ) : (
+                          <><AlertTriangle className="w-3 h-3" /><span>Partiel</span></>
+                        )}
                       </span>
                     </td>
                   </tr>
@@ -514,7 +553,7 @@ export const AdminCommunicationsSection: React.FC = () => {
         <div className="fixed inset-0 z-[9999] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
           <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 sm:p-8 max-w-md w-full border border-slate-200 dark:border-slate-800 shadow-2xl space-y-4">
             <div className="w-12 h-12 rounded-2xl bg-blue-100 dark:bg-blue-900/50 text-blue-600 dark:text-blue-400 flex items-center justify-center shadow-xs">
-              <span className="material-symbols-outlined text-2xl">campaign</span>
+              <Megaphone className="w-6 h-6" />
             </div>
 
             <div className="space-y-1.5">

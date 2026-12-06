@@ -36,8 +36,16 @@ export interface SpaceAccessInput {
   currentRole?: UserRole | string;
 }
 
+export const isEmailVerifiedForAccess = (emailVerified?: boolean | null): boolean =>
+  emailVerified === true;
+
+export const requiresEmailVerificationGate = (input: {
+  isAuthenticated: boolean;
+  emailVerified?: boolean | null;
+}): boolean => Boolean(input.isAuthenticated && input.emailVerified !== true);
+
 export const canAccessVendorSpace = (input: SpaceAccessInput): boolean => {
-  if (!input.isAuthenticated) return false;
+  if (!input.isAuthenticated || !isEmailVerifiedForAccess(input.emailVerified)) return false;
   if (isVerifiedMasterAdminEmail(input.email, input.emailVerified)) return true;
   if (input.profileRole === 'vendeur') return true;
   return Boolean(
@@ -47,7 +55,7 @@ export const canAccessVendorSpace = (input: SpaceAccessInput): boolean => {
 };
 
 export const canAccessCourierSpace = (input: SpaceAccessInput): boolean => {
-  if (!input.isAuthenticated) return false;
+  if (!input.isAuthenticated || !isEmailVerifiedForAccess(input.emailVerified)) return false;
   if (isVerifiedMasterAdminEmail(input.email, input.emailVerified)) return true;
   if (input.profileRole === 'livreur') return true;
   return Boolean(

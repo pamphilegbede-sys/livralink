@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Headphones, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
 export const DisputeResolutionModal: React.FC<{
@@ -25,7 +26,7 @@ export const DisputeResolutionModal: React.FC<{
         <div className="flex items-center justify-between pb-3 border-b border-slate-100">
           <div className="flex items-center gap-2">
             <span className="w-8 h-8 rounded-xl bg-red-100 text-red-700 flex items-center justify-center">
-              <span className="material-symbols-outlined text-lg" data-icon="support_agent">support_agent</span>
+              <Headphones className="w-4 h-4" />
             </span>
             <div>
               <h3 className="font-bold text-slate-900 text-base">Intervention Superviseur Dispatch</h3>
@@ -33,7 +34,7 @@ export const DisputeResolutionModal: React.FC<{
             </div>
           </div>
           <button onClick={onClose} className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg">
-            <span className="material-symbols-outlined text-lg" data-icon="close">close</span>
+            <X className="w-4 h-4" />
           </button>
         </div>
 

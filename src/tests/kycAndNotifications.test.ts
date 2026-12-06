@@ -49,7 +49,7 @@ class MockKycNotificationSimulator {
     this.addNotification({
       type: 'kyc',
       recipientId: courierId,
-      title: '🎉 Accréditation KYC validée !',
+      title: 'Accréditation KYC validée !',
       message: 'Votre dossier a été validé.',
     });
     return rec;
@@ -65,7 +65,7 @@ class MockKycNotificationSimulator {
     this.addNotification({
       type: 'kyc',
       recipientId: courierId,
-      title: '❌ Dossier KYC non validé',
+      title: 'Dossier KYC non validé',
       message: `Motif : ${reason}`,
     });
     return rec;
@@ -150,7 +150,7 @@ describe('Suite de tests — KYC, Notifications & Isolation (LivraLink)', () => 
     sim.addNotification({
       type: 'order_created',
       recipientId,
-      title: '📦 Nouvelle livraison #LL-999',
+      title: 'Nouvelle livraison #LL-999',
       message: 'Course créée avec succès',
       orderId: '#LL-999',
     });
@@ -159,7 +159,7 @@ describe('Suite de tests — KYC, Notifications & Isolation (LivraLink)', () => 
     sim.addNotification({
       type: 'order_created',
       recipientId,
-      title: '📦 Nouvelle livraison #LL-999',
+      title: 'Nouvelle livraison #LL-999',
       message: 'Course créée avec succès',
       orderId: '#LL-999',
     });
@@ -168,11 +168,11 @@ describe('Suite de tests — KYC, Notifications & Isolation (LivraLink)', () => 
     assert.equal(notifs.length, 1, 'Aucun doublon ne doit être créé pour le même événement');
 
     // Simulation de snapshot initial (missions existantes mémorisées sans générer de spam)
-    sim.simulateInitialSnapshotLoad('livreur_abc', [{ id: '#LL-HISTORICAL', title: '⚡ Mission prioritaire disponible' }]);
+    sim.simulateInitialSnapshotLoad('livreur_abc', [{ id: '#LL-HISTORICAL', title: 'Mission prioritaire disponible' }]);
     sim.addNotification({
       type: 'priority_mission',
       recipientId: 'livreur_abc',
-      title: '⚡ Mission prioritaire disponible',
+      title: 'Mission prioritaire disponible',
       message: 'Ancienne course',
       orderId: '#LL-HISTORICAL',
     });

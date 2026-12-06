@@ -16,6 +16,18 @@ import {
   estimateFallbackDurationMinutes,
   formatTravelDuration,
 } from '../../config/maps';
+import {
+  Bike,
+  Car,
+  Clock,
+  ExternalLink,
+  Info,
+  Map as MapIcon,
+  MapPin,
+  MousePointerClick,
+  Ruler,
+  Store,
+} from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
 export interface LatLng {
@@ -23,13 +35,26 @@ export interface LatLng {
   lng: number;
 }
 
+export interface OnlineCourierPin {
+  id: string;
+  name: string;
+  position: LatLng;
+  vehicle?: string;
+  zone?: string;
+  distanceKm?: number | null;
+  isSelected?: boolean;
+  status?: 'en_ligne' | 'en_course';
+}
+
 export interface GoogleMapDeliveryProps {
   origin?: LatLng | null;
   destination?: LatLng | null;
   originLabel?: string;
   destinationLabel?: string;
-  courierPosition?: LatLng;
+  courierPosition?: LatLng | null;
   courierName?: string;
+  onlineCouriers?: OnlineCourierPin[];
+  onSelectOnlineCourier?: (courierId: string) => void;
   interactive?: boolean;
   onDestinationChange?: (newPos: LatLng) => void;
   onOriginChange?: (newPos: LatLng) => void;
@@ -50,15 +75,20 @@ interface InternalRouteState extends RouteEstimationResult {
 const MapRouteRenderer: React.FC<{
   origin?: LatLng | null;
   destination?: LatLng | null;
-  courierPosition?: LatLng;
+  courierPosition?: LatLng | null;
+  onlineCouriers?: OnlineCourierPin[];
   travelMode: DeliveryTravelMode;
   onRouteStateChange: (state: InternalRouteState | null) => void;
-}> = ({ origin, destination, courierPosition, travelMode, onRouteStateChange }) => {
+}> = ({ origin, destination, courierPosition, onlineCouriers, travelMode, onRouteStateChange }) => {
   const map = useMap();
   const routesLib = useMapsLibrary('routes');
   const polylinesRef = useRef<google.maps.Polyline[]>([]);
   const onRouteStateChangeRef = useRef(onRouteStateChange);
   onRouteStateChangeRef.current = onRouteStateChange;
+
+  const onlineCouriersKey = (onlineCouriers || [])
+    .map((c) => `${c.id}:${c.position.lat.toFixed(4)},${c.position.lng.toFixed(4)}`)
+    .join('|');
 
   useEffect(() => {
     const clearPolylines = () => {
@@ -73,15 +103,31 @@ const MapRouteRenderer: React.FC<{
     clearPolylines();
 
     if (!origin && !destination) {
-      map.setCenter({ lat: 6.3703, lng: 2.4312 });
-      map.setZoom(12);
+      if (onlineCouriers && onlineCouriers.length === 1) {
+        map.setCenter(onlineCouriers[0].position);
+        map.setZoom(14);
+      } else if (onlineCouriers && onlineCouriers.length > 1) {
+        const bounds = new google.maps.LatLngBounds();
+        onlineCouriers.forEach((c) => bounds.extend(c.position));
+        map.fitBounds(bounds, { top: 55, right: 45, bottom: 55, left: 45 });
+      } else {
+        map.setCenter({ lat: 6.3703, lng: 2.4312 });
+        map.setZoom(12);
+      }
       onRouteStateChangeRef.current(null);
       return;
     }
 
     if (origin && !destination) {
-      map.setCenter(origin);
-      map.setZoom(14);
+      if (onlineCouriers && onlineCouriers.length > 0) {
+        const bounds = new google.maps.LatLngBounds();
+        bounds.extend(origin);
+        onlineCouriers.forEach((c) => bounds.extend(c.position));
+        map.fitBounds(bounds, { top: 55, right: 45, bottom: 55, left: 45 });
+      } else {
+        map.setCenter(origin);
+        map.setZoom(14);
+      }
       onRouteStateChangeRef.current(null);
       return;
     }
@@ -291,7 +337,7 @@ const MapRouteRenderer: React.FC<{
       cancelled = true;
       clearPolylines();
     };
-  }, [map, routesLib, origin?.lat, origin?.lng, destination?.lat, destination?.lng, courierPosition?.lat, courierPosition?.lng, travelMode]);
+  }, [map, routesLib, origin?.lat, origin?.lng, destination?.lat, destination?.lng, courierPosition?.lat, courierPosition?.lng, onlineCouriersKey, travelMode]);
 
   return null;
 };
@@ -303,6 +349,8 @@ export const GoogleMapDelivery: React.FC<GoogleMapDeliveryProps> = ({
   destinationLabel = 'Point de Livraison (Client)',
   courierPosition,
   courierName = 'Coursier LivraLink',
+  onlineCouriers = [],
+  onSelectOnlineCourier,
   interactive = false,
   onDestinationChange,
   onOriginChange,
@@ -447,6 +495,7 @@ export const GoogleMapDelivery: React.FC<GoogleMapDeliveryProps> = ({
               origin={origin}
               destination={destination}
               courierPosition={courierPosition}
+              onlineCouriers={onlineCouriers}
               travelMode={selectedTravelMode}
               onRouteStateChange={handleRouteStateChange}
             />
@@ -456,7 +505,7 @@ export const GoogleMapDelivery: React.FC<GoogleMapDeliveryProps> = ({
               <AdvancedMarker position={origin} title={originLabel}>
                 <div className="relative group cursor-pointer flex flex-col items-center">
                   <div className="bg-blue-600 text-white p-2 rounded-xl shadow-lg border-2 border-white flex items-center justify-center transform hover:scale-110 transition-transform">
-                    <span className="material-symbols-outlined text-lg">store</span>
+                    <Store className="w-4 h-4" />
                   </div>
                   <span className="bg-slate-900/90 text-white text-[10px] font-bold px-2 py-0.5 rounded-md shadow-md mt-1 whitespace-nowrap">
                     {originLabel}
@@ -470,7 +519,7 @@ export const GoogleMapDelivery: React.FC<GoogleMapDeliveryProps> = ({
               <AdvancedMarker position={destination} title={destinationLabel}>
                 <div className="relative group cursor-pointer flex flex-col items-center">
                   <div className="bg-emerald-600 text-white p-2 rounded-xl shadow-lg border-2 border-white flex items-center justify-center transform hover:scale-110 transition-transform">
-                    <span className="material-symbols-outlined text-lg">home_pin</span>
+                    <MapPin className="w-4 h-4" />
                   </div>
                   <span className="bg-emerald-800 text-white text-[10px] font-bold px-2 py-0.5 rounded-md shadow-md mt-1 whitespace-nowrap">
                     {destinationLabel}
@@ -479,12 +528,12 @@ export const GoogleMapDelivery: React.FC<GoogleMapDeliveryProps> = ({
               </AdvancedMarker>
             )}
 
-            {/* Pin Coursier si assigné (Orange / Moto) */}
+            {/* Pin Coursier assigné en direct (Ambre) */}
             {courierPosition && (
               <AdvancedMarker position={courierPosition} title={courierName}>
                 <div className="relative group cursor-pointer flex flex-col items-center animate-bounce">
                   <div className="bg-amber-500 text-slate-950 p-2 rounded-xl shadow-xl border-2 border-white flex items-center justify-center">
-                    <span className="material-symbols-outlined text-xl">two_wheeler</span>
+                    <Bike className="w-5 h-5" />
                   </div>
                   <span className="bg-amber-600 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-md shadow-md mt-1 whitespace-nowrap">
                     {courierName}
@@ -492,12 +541,48 @@ export const GoogleMapDelivery: React.FC<GoogleMapDeliveryProps> = ({
                 </div>
               </AdvancedMarker>
             )}
+
+            {/* Pins Livreurs en ligne à proximité / sur la flotte */}
+            {onlineCouriers.map((mc) => (
+              <AdvancedMarker
+                key={mc.id}
+                position={mc.position}
+                title={`${mc.name}${mc.vehicle ? ` (${mc.vehicle})` : ''}`}
+                onClick={onSelectOnlineCourier ? () => onSelectOnlineCourier(mc.id) : undefined}
+              >
+                <div className="relative group cursor-pointer flex flex-col items-center">
+                  <div
+                    className={`p-1.5 rounded-xl shadow-lg border-2 border-white flex items-center justify-center transition-transform hover:scale-110 ${
+                      mc.isSelected
+                        ? 'bg-blue-600 text-white ring-4 ring-blue-300'
+                        : mc.status === 'en_course'
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-emerald-500 text-white'
+                    }`}
+                  >
+                    <Bike className="w-4 h-4" />
+                  </div>
+                  <span
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-md shadow-md mt-1 whitespace-nowrap ${
+                      mc.isSelected
+                        ? 'bg-blue-700 text-white'
+                        : 'bg-slate-900/90 text-white'
+                    }`}
+                  >
+                    {mc.name}
+                    {typeof mc.distanceKm === 'number' && Number.isFinite(mc.distanceKm)
+                      ? ` · ${mc.distanceKm} km`
+                      : ''}
+                  </span>
+                </div>
+              </AdvancedMarker>
+            ))}
           </Map>
 
           {/* Overlay d'information Google Maps en haut à gauche */}
           <div className="absolute top-3 left-3 z-10 bg-white/95 backdrop-blur-md px-3 py-2 rounded-2xl shadow-md border border-slate-200 text-xs flex items-center gap-2 max-w-[92%] flex-wrap">
             <div className="flex items-center gap-1 text-blue-600 font-extrabold">
-              <span className="material-symbols-outlined text-base">map</span>
+              <MapIcon className="w-4 h-4" />
               <span>Google Maps</span>
             </div>
             <div className="h-3.5 w-px bg-slate-300"></div>
@@ -505,7 +590,7 @@ export const GoogleMapDelivery: React.FC<GoogleMapDeliveryProps> = ({
             {hasBothPoints ? (
               <>
                 <div className="flex items-center gap-1 font-bold text-slate-800" title="Distance du trajet">
-                  <span className="material-symbols-outlined text-sm text-slate-500">straighten</span>
+                  <Ruler className="w-3.5 h-3.5 text-slate-500" />
                   <span>{effectiveDistanceKm} km</span>
                 </div>
                 <div className="h-3.5 w-px bg-slate-300"></div>
@@ -520,7 +605,7 @@ export const GoogleMapDelivery: React.FC<GoogleMapDeliveryProps> = ({
                   {isComputingRoute ? (
                     <span className="w-3 h-3 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin"></span>
                   ) : (
-                    <span className="material-symbols-outlined text-sm text-indigo-600">schedule</span>
+                    <Clock className="w-3.5 h-3.5 text-indigo-600" />
                   )}
                   <span>~{effectiveDurationText}</span>
                   <span className="text-[10px] font-semibold text-indigo-600">
@@ -542,33 +627,38 @@ export const GoogleMapDelivery: React.FC<GoogleMapDeliveryProps> = ({
                       <button
                         type="button"
                         onClick={() => setSelectedTravelMode('TWO_WHEELER')}
-                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold flex items-center gap-0.5 transition-colors cursor-pointer ${
+                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold flex items-center gap-1 transition-colors cursor-pointer ${
                           selectedTravelMode === 'TWO_WHEELER'
                             ? 'bg-blue-600 text-white shadow-2xs'
                             : 'text-slate-600 hover:text-slate-900'
                         }`}
                         title="Estimer pour deux-roues / moto"
                       >
-                        <span className="material-symbols-outlined text-xs">two_wheeler</span>
+                        <Bike className="w-3 h-3" />
                         <span>Moto</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => setSelectedTravelMode('DRIVING')}
-                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold flex items-center gap-0.5 transition-colors cursor-pointer ${
+                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold flex items-center gap-1 transition-colors cursor-pointer ${
                           selectedTravelMode === 'DRIVING'
                             ? 'bg-blue-600 text-white shadow-2xs'
                             : 'text-slate-600 hover:text-slate-900'
                         }`}
                         title="Estimer pour voiture / utilitaire"
                       >
-                        <span className="material-symbols-outlined text-xs">directions_car</span>
+                        <Car className="w-3 h-3" />
                         <span>Voiture</span>
                       </button>
                     </div>
                   </>
                 )}
               </>
+            ) : onlineCouriers.length > 0 && !origin && !destination ? (
+              <span className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+                {onlineCouriers.length} livreur(s) actif(s) localisé(s) en direct
+              </span>
             ) : origin ? (
               <span className="text-[11px] text-blue-700 font-semibold flex items-center gap-1">
                 <span className="w-2 h-2 rounded-full bg-blue-600"></span>
@@ -581,7 +671,7 @@ export const GoogleMapDelivery: React.FC<GoogleMapDeliveryProps> = ({
               </span>
             ) : (
               <span className="text-[11px] text-slate-500 font-medium flex items-center gap-1">
-                <span className="material-symbols-outlined text-xs text-amber-500">info</span>
+                <Info className="w-3.5 h-3.5 text-amber-500" />
                 Positionnez vos points de collecte et livraison
               </span>
             )}
@@ -591,11 +681,11 @@ export const GoogleMapDelivery: React.FC<GoogleMapDeliveryProps> = ({
               href={googleMapsUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-[11px] font-bold text-blue-700 hover:text-blue-900 underline flex items-center gap-0.5 ml-auto"
+              className="text-[11px] font-bold text-blue-700 hover:text-blue-900 underline flex items-center gap-1 ml-auto"
               title="Ouvrir l'itinéraire dans Google Maps"
             >
               <span>GPS</span>
-              <span className="material-symbols-outlined text-xs">open_in_new</span>
+              <ExternalLink className="w-3 h-3" />
             </a>
           </div>
 
@@ -613,7 +703,7 @@ export const GoogleMapDelivery: React.FC<GoogleMapDeliveryProps> = ({
                       : 'text-slate-300 hover:text-white'
                   }`}
                 >
-                  <span className="material-symbols-outlined text-xs">store</span>
+                  <Store className="w-3.5 h-3.5" />
                   <span>Point Collecte (Boutique)</span>
                 </button>
                 <button
@@ -625,13 +715,13 @@ export const GoogleMapDelivery: React.FC<GoogleMapDeliveryProps> = ({
                       : 'text-slate-300 hover:text-white'
                   }`}
                 >
-                  <span className="material-symbols-outlined text-xs">home_pin</span>
+                  <MapPin className="w-3.5 h-3.5" />
                   <span>Point Livraison (Client)</span>
                 </button>
               </div>
 
               <div className="bg-slate-900/80 backdrop-blur-md text-white text-[10px] font-medium px-2.5 py-1.5 rounded-xl shadow-md flex items-center gap-1 pointer-events-none ml-auto">
-                <span className="material-symbols-outlined text-xs text-amber-300">touch_app</span>
+                <MousePointerClick className="w-3.5 h-3.5 text-amber-300" />
                 <span>Cliquez sur la carte pour définir la position</span>
               </div>
             </div>

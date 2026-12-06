@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Check, CheckCheck, Copy, MessageCircle, Send, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
 export const WhatsAppPreviewModal: React.FC = () => {
@@ -36,7 +37,7 @@ export const WhatsAppPreviewModal: React.FC = () => {
         <div className="flex items-center justify-between pb-3 border-b border-slate-100">
           <div className="flex items-center gap-2">
             <span className="w-8 h-8 rounded-xl bg-emerald-500 text-white flex items-center justify-center">
-              <span className="material-symbols-outlined text-lg" data-icon="chat">chat</span>
+              <MessageCircle className="w-4 h-4" />
             </span>
             <div>
               <h3 className="font-bold text-slate-900 text-base">Contact WhatsApp Direct</h3>
@@ -47,7 +48,7 @@ export const WhatsAppPreviewModal: React.FC = () => {
             onClick={() => setIsWhatsAppModalOpen(false)}
             className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
           >
-            <span className="material-symbols-outlined text-lg" data-icon="close">close</span>
+            <X className="w-4 h-4" />
           </button>
         </div>
 
@@ -61,7 +62,7 @@ export const WhatsAppPreviewModal: React.FC = () => {
             <p className="whitespace-pre-line">{whatsAppData.message}</p>
             <div className="flex justify-end items-center gap-1 text-[10px] text-slate-400 pt-1">
               <span>{currentTimeLabel}</span>
-              <span className="material-symbols-outlined text-xs text-blue-500">done_all</span>
+              <CheckCheck className="w-3.5 h-3.5 text-blue-500" />
             </div>
           </div>
         </div>
@@ -73,7 +74,7 @@ export const WhatsAppPreviewModal: React.FC = () => {
             rel="noopener noreferrer"
             className="w-full py-3 px-4 bg-[#25D366] hover:bg-[#128C7E] text-white rounded-xl font-bold text-xs shadow-md transition-all active:scale-95 flex items-center justify-center gap-2 no-underline"
           >
-            <span className="material-symbols-outlined text-base">send</span>
+            <Send className="w-4 h-4" />
             <span>Ouvrir dans WhatsApp (+229 Bénin)</span>
           </a>
           <button
@@ -81,7 +82,7 @@ export const WhatsAppPreviewModal: React.FC = () => {
             onClick={handleCopy}
             className="w-full py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-semibold text-xs transition-all active:scale-95 flex items-center justify-center gap-1.5"
           >
-            <span className="material-symbols-outlined text-sm">{copied ? 'check' : 'content_copy'}</span>
+            {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
             <span>{copied ? 'Copié !' : 'Copier le texte du message'}</span>
           </button>
         </div>

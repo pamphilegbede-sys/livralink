@@ -5,9 +5,19 @@ import { Sidebar } from '../common/Sidebar';
 import { MobileBottomNav } from '../common/MobileBottomNav';
 import { GoogleMapDelivery } from '../maps/GoogleMapDelivery';
 import { getLocationForCommune, calculateDistanceKm } from '../../config/maps';
+import { getLiveOrderCourierPosition, isValidGpsCoordinate } from '../../utils/dispatchEngine';
 import { DeliveryOrder } from '../../types';
 
 import { OnboardingGuideModal } from '../modals/OnboardingGuideModal';
+import {
+  AlertCircle,
+  Clock,
+  Crosshair,
+  Hourglass,
+  Map as MapIcon,
+  ShieldCheck,
+  Star,
+} from 'lucide-react';
 
 export const LivreurDashboard: React.FC = () => {
   const {
@@ -249,7 +259,7 @@ export const LivreurDashboard: React.FC = () => {
                 }`}
                 title="Actualiser votre position GPS pour recevoir les livraisons les plus proches"
               >
-                <span className="material-symbols-outlined text-sm">my_location</span>
+                <Crosshair className="w-3.5 h-3.5" />
                 <span>
                   {gpsTrackingStatus === 'active'
                     ? 'GPS Actif'
@@ -289,6 +299,22 @@ export const LivreurDashboard: React.FC = () => {
             </div>
           </div>
 
+          {/* GPS Denied Alert */}
+          {gpsTrackingStatus === 'denied' && (
+            <div className="p-3.5 rounded-xl border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-900 dark:text-red-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <span>
+                La géolocalisation est bloquée dans votre navigateur. Autorisez l&apos;accès GPS pour recevoir les courses à proximité et partager votre suivi en direct.
+              </span>
+              <button
+                type="button"
+                onClick={() => void syncCourierGpsPosition()}
+                className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold text-xs shrink-0 cursor-pointer"
+              >
+                Réessayer GPS
+              </button>
+            </div>
+          )}
+
           {/* KYC Alert if not approved */}
           {!isKycApproved && (
             <div
@@ -301,17 +327,13 @@ export const LivreurDashboard: React.FC = () => {
               }`}
             >
               <div className="flex items-center gap-2">
-                <span
-                  className={`material-symbols-outlined text-lg shrink-0 ${
-                    kycStatus === 'en_attente'
-                      ? 'text-blue-600'
-                      : kycStatus === 'refuse'
-                      ? 'text-red-600'
-                      : 'text-amber-600'
-                  }`}
-                >
-                  {kycStatus === 'en_attente' ? 'hourglass_top' : kycStatus === 'refuse' ? 'error' : 'verified_user'}
-                </span>
+                {kycStatus === 'en_attente' ? (
+                  <Hourglass className="w-4 h-4 text-blue-600 shrink-0" />
+                ) : kycStatus === 'refuse' ? (
+                  <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+                ) : (
+                  <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0" />
+                )}
                 <span>
                   {kycStatus === 'en_attente'
                     ? 'Votre dossier KYC a bien été transmis et est en cours d’examen par l’administrateur.'
@@ -425,8 +447,9 @@ export const LivreurDashboard: React.FC = () => {
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-mono font-bold text-blue-600 dark:text-blue-400">{order.id}</span>
                           {order.targetIsPreferred && (
-                            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold text-[10px]">
-                              ⭐ Client vous préfère
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold text-[10px]">
+                              <Star className="w-3 h-3 fill-amber-500 text-amber-600" />
+                              <span>Client vous préfère</span>
                             </span>
                           )}
                           {typeof order.targetCourierDistanceKm === 'number' && (
@@ -435,8 +458,9 @@ export const LivreurDashboard: React.FC = () => {
                             </span>
                           )}
                           {remainingSec !== null && (
-                            <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-800 font-black text-[10px] font-mono">
-                              ⏳ {remainingSec}s
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 text-red-800 font-black text-[10px] font-mono">
+                              <Clock className="w-3 h-3" />
+                              <span>{remainingSec}s</span>
                             </span>
                           )}
                           <span className="text-slate-700 dark:text-slate-200 font-medium">{order.itemDescription} ({order.itemWeightKg || 1} kg)</span>
@@ -474,7 +498,7 @@ export const LivreurDashboard: React.FC = () => {
                           onClick={() => setExpandedMapOrderId(isMapExpanded ? null : order.id)}
                           className="text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 flex items-center gap-1"
                         >
-                          <span className="material-symbols-outlined text-sm">map</span>
+                          <MapIcon className="w-3.5 h-3.5" />
                           <span>{isMapExpanded ? 'Masquer carte' : 'Tracé carte'}</span>
                         </button>
 
@@ -522,6 +546,13 @@ export const LivreurDashboard: React.FC = () => {
                 destination={activeDropoffCoords}
                 originLabel={`Collecte: ${activeOrder.pickupLocation.name}`}
                 destinationLabel={`Client: ${activeOrder.clientName}`}
+                courierPosition={
+                  getLiveOrderCourierPosition(activeOrder, nowMs) ||
+                  (isValidGpsCoordinate(userProfile?.locationLat, userProfile?.locationLng)
+                    ? { lat: Number(userProfile!.locationLat), lng: Number(userProfile!.locationLng) }
+                    : undefined)
+                }
+                courierName="Votre position GPS"
                 heightClass="h-[280px]"
               />
 

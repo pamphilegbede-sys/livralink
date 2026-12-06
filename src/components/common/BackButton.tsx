@@ -1,4 +1,5 @@
 import React from 'react';
+import { ArrowLeft } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
 export interface BackButtonProps {
@@ -55,7 +56,7 @@ export const BackButton: React.FC<BackButtonProps> = ({
       title="Retour à la page précédente"
       aria-label="Retour à la page précédente"
     >
-      <span className="material-symbols-outlined text-base">arrow_back</span>
+      <ArrowLeft className="w-4 h-4 shrink-0" />
       <span className={showLabelOnMobile ? 'font-bold' : 'hidden sm:inline font-bold'}>{label}</span>
     </button>
   );

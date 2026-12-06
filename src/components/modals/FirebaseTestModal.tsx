@@ -1,5 +1,21 @@
 import React, { useState } from 'react';
 import {
+  Bike,
+  Check,
+  CheckCircle2,
+  FlaskConical,
+  KeyRound,
+  LogIn,
+  Mail,
+  MapPin,
+  Phone,
+  Play,
+  RefreshCw,
+  ShieldCheck,
+  Store,
+  X,
+} from 'lucide-react';
+import {
   ALL_TEST_PROFILES,
   runFiveAuthTests,
   AuthTestReport,
@@ -69,7 +85,7 @@ export const FirebaseTestModal: React.FC<{
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center border border-emerald-500/20">
-              <span className="material-symbols-outlined text-2xl">verified_user</span>
+              <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
               <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
@@ -87,7 +103,7 @@ export const FirebaseTestModal: React.FC<{
             onClick={onClose}
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200/50 transition-colors"
           >
-            <span className="material-symbols-outlined text-xl">close</span>
+            <X className="w-5 h-5" />
           </button>
         </div>
 
@@ -129,19 +145,21 @@ export const FirebaseTestModal: React.FC<{
                 </button>
                 <button
                   onClick={() => setFilterRole('livreur')}
-                  className={`px-2 py-1 rounded-md transition-colors ${
+                  className={`px-2 py-1 rounded-md transition-colors flex items-center gap-1 ${
                     filterRole === 'livreur' ? 'bg-white font-bold text-emerald-700 shadow-2xs' : 'text-slate-600'
                   }`}
                 >
-                  🛵 Livreurs (4)
+                  <Bike className="w-3 h-3" />
+                  <span>Livreurs (4)</span>
                 </button>
                 <button
                   onClick={() => setFilterRole('vendeur')}
-                  className={`px-2 py-1 rounded-md transition-colors ${
+                  className={`px-2 py-1 rounded-md transition-colors flex items-center gap-1 ${
                     filterRole === 'vendeur' ? 'bg-white font-bold text-blue-700 shadow-2xs' : 'text-slate-600'
                   }`}
                 >
-                  🛍️ Vendeurs (3)
+                  <Store className="w-3 h-3" />
+                  <span>Vendeurs (3)</span>
                 </button>
               </div>
             )}
@@ -153,12 +171,12 @@ export const FirebaseTestModal: React.FC<{
             >
               {isRunningTests ? (
                 <>
-                  <span className="material-symbols-outlined text-sm animate-spin">refresh</span>
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                   Exécution...
                 </>
               ) : (
                 <>
-                  <span className="material-symbols-outlined text-sm">play_arrow</span>
+                  <Play className="w-3.5 h-3.5" />
                   Exécuter les Tests &amp; Validations
                 </>
               )}
@@ -192,9 +210,7 @@ export const FirebaseTestModal: React.FC<{
                               : 'bg-emerald-100 text-emerald-700 border border-emerald-200'
                           }`}
                         >
-                          <span className="material-symbols-outlined text-lg">
-                            {p.role === 'vendeur' ? 'storefront' : 'two_wheeler'}
-                          </span>
+                          {p.role === 'vendeur' ? <Store className="w-4 h-4" /> : <Bike className="w-4 h-4" />}
                         </div>
                         <div>
                           <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
@@ -220,11 +236,11 @@ export const FirebaseTestModal: React.FC<{
                     </div>
 
                     <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-100 text-[11px] font-mono text-slate-600 space-y-1">
-                      <div>📧 <strong>Email :</strong> {p.email}</div>
-                      <div>🔑 <strong>Mot de passe :</strong> {p.password}</div>
-                      <div>📱 <strong>Tél :</strong> {p.phone}</div>
-                      {p.vehicleType && <div>🛵 <strong>Véhicule :</strong> {p.vehicleType}</div>}
-                      {p.zone && <div>📍 <strong>Zone :</strong> {p.zone}</div>}
+                      <div className="flex items-center gap-1.5"><Mail className="w-3 h-3 text-slate-400 shrink-0" /><span><strong>Email :</strong> {p.email}</span></div>
+                      <div className="flex items-center gap-1.5"><KeyRound className="w-3 h-3 text-slate-400 shrink-0" /><span><strong>Mot de passe :</strong> {p.password}</span></div>
+                      <div className="flex items-center gap-1.5"><Phone className="w-3 h-3 text-slate-400 shrink-0" /><span><strong>Tél :</strong> {p.phone}</span></div>
+                      {p.vehicleType && <div className="flex items-center gap-1.5"><Bike className="w-3 h-3 text-slate-400 shrink-0" /><span><strong>Véhicule :</strong> {p.vehicleType}</span></div>}
+                      {p.zone && <div className="flex items-center gap-1.5"><MapPin className="w-3 h-3 text-slate-400 shrink-0" /><span><strong>Zone :</strong> {p.zone}</span></div>}
                     </div>
 
                     <div className="flex items-center gap-2 pt-1">
@@ -236,7 +252,7 @@ export const FirebaseTestModal: React.FC<{
                             : 'bg-slate-900 hover:bg-slate-800'
                         }`}
                       >
-                        <span className="material-symbols-outlined text-sm">login</span>
+                        <LogIn className="w-3.5 h-3.5" />
                         Se connecter ({p.role.toUpperCase()})
                       </button>
                     </div>
@@ -251,7 +267,7 @@ export const FirebaseTestModal: React.FC<{
               {!testResults && !isRunningTests && (
                 <div className="text-center py-12 space-y-3">
                   <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
-                    <span className="material-symbols-outlined text-2xl">science</span>
+                    <FlaskConical className="w-6 h-6" />
                   </div>
                   <h4 className="text-sm font-bold text-slate-800">Aucun test encore exécuté</h4>
                   <p className="text-xs text-slate-500 max-w-sm mx-auto">
@@ -269,7 +285,7 @@ export const FirebaseTestModal: React.FC<{
               {isRunningTests && (
                 <div className="text-center py-12 space-y-3">
                   <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto animate-spin">
-                    <span className="material-symbols-outlined text-2xl">refresh</span>
+                    <RefreshCw className="w-6 h-6" />
                   </div>
                   <h4 className="text-sm font-bold text-slate-800">Exécution des tests Firebase en cours...</h4>
                   <p className="text-xs text-slate-500">
@@ -282,7 +298,7 @@ export const FirebaseTestModal: React.FC<{
                 <div className="space-y-3">
                   <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between text-xs text-emerald-800">
                     <div className="flex items-center gap-2 font-bold">
-                      <span className="material-symbols-outlined text-emerald-600">check_circle</span>
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                       {testResults.length} / {testResults.length} Tests d'Authentification &amp; Validation Validés avec Succès
                     </div>
                     <span className="text-[11px] bg-emerald-200/60 text-emerald-900 px-2.5 py-0.5 rounded-full font-bold">
@@ -319,23 +335,23 @@ export const FirebaseTestModal: React.FC<{
 
                         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px] bg-slate-50 p-2 rounded-lg border border-slate-100">
                           <div className="flex items-center gap-1">
-                            <span className="material-symbols-outlined text-xs text-emerald-600">check</span>
+                            <Check className="w-3.5 h-3.5 text-emerald-600" />
                             <span>Format Email</span>
                           </div>
                           <div className="flex items-center gap-1">
-                            <span className="material-symbols-outlined text-xs text-emerald-600">check</span>
+                            <Check className="w-3.5 h-3.5 text-emerald-600" />
                             <span>Mot de passe &gt;= 6</span>
                           </div>
                           <div className="flex items-center gap-1">
-                            <span className="material-symbols-outlined text-xs text-emerald-600">check</span>
+                            <Check className="w-3.5 h-3.5 text-emerald-600" />
                             <span>Rôle : <strong>{t.role}</strong></span>
                           </div>
                           <div className="flex items-center gap-1">
-                            <span className="material-symbols-outlined text-xs text-emerald-600">check</span>
+                            <Check className="w-3.5 h-3.5 text-emerald-600" />
                             <span>Firestore OK</span>
                           </div>
                           <div className="flex items-center gap-1">
-                            <span className="material-symbols-outlined text-xs text-emerald-600">check</span>
+                            <Check className="w-3.5 h-3.5 text-emerald-600" />
                             <span>Reset MDP OK</span>
                           </div>
                         </div>

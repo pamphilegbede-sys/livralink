@@ -1,4 +1,5 @@
 import React from 'react';
+import { CheckCircle2, Shield, ShieldCheck, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
 interface PrivacyPolicyModalProps {
@@ -28,7 +29,7 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({
         <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3 bg-slate-50/80 dark:bg-slate-900">
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-2xl bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold">
-              <span className="material-symbols-outlined text-xl">shield_lock</span>
+              <Shield className="w-5 h-5" />
             </div>
             <div>
               <h3 className="font-extrabold text-slate-900 dark:text-white text-base">
@@ -45,14 +46,14 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({
             onClick={onClose}
             className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
           >
-            <span className="material-symbols-outlined text-xl">close</span>
+            <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Scrollable Content Body */}
         <div className="flex-1 overflow-y-auto custom-scrollbar p-5 space-y-4 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
           <div className="p-3.5 rounded-2xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/60 text-blue-900 dark:text-blue-200 flex items-start gap-2.5">
-            <span className="material-symbols-outlined text-base text-blue-600 shrink-0 mt-0.5">verified_user</span>
+            <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
             <div>
               <strong className="block text-slate-900 dark:text-white">Engagement de Transparence &amp; Sécurité</strong>
               Conformément au Code du Numérique en République du Bénin (Loi n° 2017-20), LivraLink s'engage à protéger l'intégralité de vos données personnelles et commerciales.
@@ -95,7 +96,7 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({
               3. Modèle Financier Direct (P2P / Cash / MoMo)
             </h4>
             <p>
-              Pour la version MVP de LivraLink, aucun fonds bancaire ou commission n'est prélevé directement par la plateforme. Tous les paiements de marchandises (COD) et les frais de livraison s'effectuent directement de main à main ou par transfert Mobile Money entre les vendeurs, livreurs et clients.
+              Sur LivraLink, les paiements de marchandises (COD) et les frais de livraison peuvent s'effectuer en espèces à la livraison ou par Mobile Money selon les modalités configurées sur la plateforme.
             </p>
           </section>
 
@@ -144,7 +145,7 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({
                 }}
                 className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-md transition-all active:scale-95 flex items-center gap-1.5"
               >
-                <span className="material-symbols-outlined text-base">check_circle</span>
+                <CheckCircle2 className="w-4 h-4" />
                 <span>J'accepte les conditions</span>
               </button>
             )}

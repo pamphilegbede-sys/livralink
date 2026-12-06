@@ -1,4 +1,5 @@
 import React from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 interface PaginationProps {
   currentPage: number;
@@ -42,7 +43,7 @@ export const PaginationControls: React.FC<PaginationProps> = ({
           className="min-h-[36px] px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-semibold text-slate-700 transition-colors flex items-center gap-1 shadow-2xs"
           title="Page précédente"
         >
-          <span className="material-symbols-outlined text-sm">chevron_left</span>
+          <ChevronLeft className="w-4 h-4" />
           <span className="hidden sm:inline">Précédent</span>
         </button>
 
@@ -58,7 +59,7 @@ export const PaginationControls: React.FC<PaginationProps> = ({
           title="Page suivante"
         >
           <span className="hidden sm:inline">Suivant</span>
-          <span className="material-symbols-outlined text-sm">chevron_right</span>
+          <ChevronRight className="w-4 h-4" />
         </button>
       </div>
     </div>

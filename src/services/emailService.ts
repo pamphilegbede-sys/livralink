@@ -86,7 +86,7 @@ export const sendWelcomeEmail = async (payload: {
     to: payload.email,
     recipientName: payload.fullName,
     recipientRole: payload.role,
-    subject: `Bienvenue sur LivraLink, ${payload.fullName} ! 🚀 Votre compte ${payload.role === 'vendeur' ? 'Vendeur' : 'Livreur'} est activé`,
+    subject: `Bienvenue sur LivraLink, ${payload.fullName} ! Votre compte ${payload.role === 'vendeur' ? 'Vendeur' : 'Livreur'} est activé`,
     previewText: `Félicitations pour votre inscription sur LivraLink Bénin. Votre espace est prêt.`,
     htmlContent: `
       <div style="font-family: sans-serif; padding: 20px; color: #0f172a;">
@@ -135,7 +135,7 @@ export const sendPasswordChangedConfirmationEmail = async (payload: {
     type: 'password_changed_confirmation',
     to: payload.email,
     recipientName: payload.fullName || payload.email.split('@')[0],
-    subject: '🔐 LivraLink : Votre mot de passe a été modifié',
+    subject: 'LivraLink : Votre mot de passe a été modifié',
     previewText: 'Confirmation de sécurité : votre mot de passe a été mis à jour avec succès.',
     htmlContent: `
       <div style="font-family: sans-serif; padding: 20px; color: #0f172a;">
@@ -189,14 +189,14 @@ export const sendKycConfirmationEmail = async (payload: {
     recipientName: payload.fullName,
     recipientRole: payload.role,
     subject: isApproved
-      ? `🎉 Compte Activé ! Votre vérification KYC LivraLink est confirmée, ${payload.fullName}`
-      : `⚠️ Dossier KYC LivraLink : Action requise pour la validation de votre compte`,
+      ? `Compte Activé ! Votre vérification KYC LivraLink est confirmée, ${payload.fullName}`
+      : `Dossier KYC LivraLink : Action requise pour la validation de votre compte`,
     previewText: isApproved
       ? `Bonne nouvelle ! Votre dossier KYC est validé et votre compte ${roleLabel} est 100% opérationnel.`
       : `Information sur votre dossier d'accréditation LivraLink.`,
     htmlContent: `
       <div style="font-family: sans-serif; padding: 20px; color: #0f172a;">
-        <h2 style="color: ${isApproved ? '#16a34a' : '#dc2626'};">${isApproved ? '🎉 Votre compte est activé !' : '⚠️ Mise à jour de votre dossier KYC'}</h2>
+        <h2 style="color: ${isApproved ? '#16a34a' : '#dc2626'};">${isApproved ? 'Votre compte est activé !' : 'Mise à jour de votre dossier KYC'}</h2>
         <p>Bonjour <strong>${escapeHtmlText(payload.fullName)}</strong>,</p>
         ${
           isApproved
@@ -251,7 +251,7 @@ export const sendKycSubmissionEmail = async (payload: {
     to: payload.email,
     recipientName: payload.fullName,
     recipientRole: payload.role,
-    subject: `📥 Réception de vos documents KYC - LivraLink Bénin`,
+    subject: `Réception de vos documents KYC - LivraLink Bénin`,
     previewText: `Nous avons bien reçu vos pièces d'identité (${payload.idType || 'Document'} #${payload.idNumber || ''}). Traitement en cours.`,
     htmlContent: `
       <div style="font-family: sans-serif; padding: 20px; color: #0f172a;">

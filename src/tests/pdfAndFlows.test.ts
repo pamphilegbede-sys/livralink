@@ -102,12 +102,15 @@ test('Vendor strict UID isolation hides other vendors orders and protects duplic
   assert.ok(!csv.csvContent.includes('#LL-8002'));
 });
 
-test('Space access guards enforce role separation unless verified Master Admin', () => {
-  assert.equal(canAccessVendorSpace({ isAuthenticated: false, profileRole: 'vendeur' }), false);
-  assert.equal(canAccessVendorSpace({ isAuthenticated: true, profileRole: 'vendeur' }), true);
-  assert.equal(canAccessVendorSpace({ isAuthenticated: true, profileRole: 'livreur' }), false);
-  assert.equal(canAccessCourierSpace({ isAuthenticated: true, profileRole: 'vendeur' }), false);
-  assert.equal(canAccessCourierSpace({ isAuthenticated: true, profileRole: 'livreur' }), true);
+test('Space access guards enforce role separation and verified email unless verified Master Admin', () => {
+  assert.equal(canAccessVendorSpace({ isAuthenticated: false, profileRole: 'vendeur', emailVerified: true }), false);
+  assert.equal(canAccessVendorSpace({ isAuthenticated: true, profileRole: 'vendeur', emailVerified: false }), false);
+  assert.equal(canAccessVendorSpace({ isAuthenticated: true, profileRole: 'vendeur' }), false);
+  assert.equal(canAccessVendorSpace({ isAuthenticated: true, profileRole: 'vendeur', emailVerified: true }), true);
+  assert.equal(canAccessVendorSpace({ isAuthenticated: true, profileRole: 'livreur', emailVerified: true }), false);
+  assert.equal(canAccessCourierSpace({ isAuthenticated: true, profileRole: 'vendeur', emailVerified: true }), false);
+  assert.equal(canAccessCourierSpace({ isAuthenticated: true, profileRole: 'livreur', emailVerified: false }), false);
+  assert.equal(canAccessCourierSpace({ isAuthenticated: true, profileRole: 'livreur', emailVerified: true }), true);
   assert.equal(
     canAccessVendorSpace({
       isAuthenticated: true,
@@ -116,6 +119,15 @@ test('Space access guards enforce role separation unless verified Master Admin',
       emailVerified: true,
     }),
     true
+  );
+  assert.equal(
+    canAccessVendorSpace({
+      isAuthenticated: true,
+      profileRole: 'admin',
+      email: 'pamphile.gbede@gmail.com',
+      emailVerified: false,
+    }),
+    false
   );
 });
 

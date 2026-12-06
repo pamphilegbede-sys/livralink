@@ -160,6 +160,7 @@ test('Détection automatique du thème système LivraLink (light/dark/system)', 
   await t.test('AppProvider et index.html intègrent la détection système en temps réel et pré-hydratation', () => {
     const appCtxSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/context/AppContext.tsx'), 'utf8');
     const htmlSrc = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+    const initThemeSrc = fs.readFileSync(path.resolve(process.cwd(), 'public/init-theme.js'), 'utf8');
 
     assert.ok(appCtxSrc.includes('readSavedThemeMode'));
     assert.ok(appCtxSrc.includes('getSystemThemePreference'));
@@ -167,7 +168,8 @@ test('Détection automatique du thème système LivraLink (light/dark/system)', 
     assert.ok(appCtxSrc.includes("window.addEventListener('storage', handleStorageSync)"));
     assert.ok(appCtxSrc.includes('resolvedTheme'));
     assert.ok(appCtxSrc.includes('systemTheme'));
-    assert.ok(htmlSrc.includes('(prefers-color-scheme: dark)'));
-    assert.ok(htmlSrc.includes('livralink_theme_mode'));
+    assert.ok(htmlSrc.includes('src="/init-theme.js"'));
+    assert.ok(initThemeSrc.includes('(prefers-color-scheme: dark)'));
+    assert.ok(initThemeSrc.includes('livralink_theme_mode'));
   });
 });

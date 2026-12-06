@@ -1,4 +1,39 @@
 import React, { useState, useEffect } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Award,
+  BadgeCheck,
+  Banknote,
+  BellRing,
+  Bike,
+  Camera,
+  Check,
+  CheckCircle2,
+  ClipboardCheck,
+  Clock,
+  Headphones,
+  Landmark,
+  LocateFixed,
+  Lock,
+  Map,
+  MessageCircle,
+  Navigation,
+  PenTool,
+  PhoneCall,
+  PlusSquare,
+  Route,
+  Send,
+  ShieldCheck,
+  Smartphone,
+  Store,
+  ToggleRight,
+  TrendingUp,
+  Wallet,
+  X,
+  Zap,
+  Hash,
+} from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
 export interface OnboardingGuideModalProps {
@@ -148,11 +183,11 @@ export const OnboardingGuideModal: React.FC<OnboardingGuideModalProps> = ({
         type: "Contrôle de Sécurité",
         headline: "Bordereau Numérique #POD-8492",
         subline: "Validé le 24 Octobre 2026 à 14:32:05",
-        tag: "Triple Garantie Validée ✓",
+        tag: "Triple Garantie Validée",
         details: [
-          { label: "Photo de conformité", value: "Présente & Archivée ✓", color: "text-emerald-600 dark:text-emerald-400 font-bold" },
-          { label: "Signature tactile", value: "Certifiée sur écran ✓", color: "text-emerald-600 dark:text-emerald-400 font-bold" },
-          { label: "Code OTP secret", value: "Vérifié (OTP: 7492) ✓", color: "text-emerald-600 dark:text-emerald-400 font-bold" }
+          { label: "Photo de conformité", value: "Présente & Archivée", color: "text-emerald-600 dark:text-emerald-400 font-bold" },
+          { label: "Signature tactile", value: "Certifiée sur écran", color: "text-emerald-600 dark:text-emerald-400 font-bold" },
+          { label: "Code OTP secret", value: "Vérifié (OTP: 7492)", color: "text-emerald-600 dark:text-emerald-400 font-bold" }
         ]
       }
     },
@@ -207,7 +242,7 @@ export const OnboardingGuideModal: React.FC<OnboardingGuideModalProps> = ({
         details: [
           { label: "Statut d'intervention", value: "En ligne (Prêt à rouler)", color: "text-emerald-600 dark:text-emerald-400 font-bold" },
           { label: "Moyen de transport", value: "Moto 125cc" },
-          { label: "Note de réputation", value: "★ 4.9 / 5.0 (Certifié)" }
+          { label: "Note de réputation", value: "4.9 / 5.0 (Certifié)" }
         ]
       }
     },
@@ -258,7 +293,7 @@ export const OnboardingGuideModal: React.FC<OnboardingGuideModalProps> = ({
         tag: "Navigation Active",
         details: [
           { label: "Distance restante", value: "1.8 km (5 min)" },
-          { label: "Collecte marchand", value: "Effectuée avec succès ✓" },
+          { label: "Collecte marchand", value: "Effectuée avec succès" },
           { label: "Espèces à récupérer", value: "18 000 FCFA (Pour le vendeur)" }
         ]
       }
@@ -283,9 +318,9 @@ export const OnboardingGuideModal: React.FC<OnboardingGuideModalProps> = ({
         subline: "Statut : Colis livré en mains propres",
         tag: "POD Débloqué",
         details: [
-          { label: "Photo de livraison", value: "Capturée avec succès ✓", color: "text-emerald-600 dark:text-emerald-400 font-bold" },
-          { label: "Signature client", value: "Enregistrée sur écran ✓", color: "text-emerald-600 dark:text-emerald-400 font-bold" },
-          { label: "Code OTP", value: "Code 7492 vérifié ✓", color: "text-emerald-600 dark:text-emerald-400 font-bold" }
+          { label: "Photo de livraison", value: "Capturée avec succès", color: "text-emerald-600 dark:text-emerald-400 font-bold" },
+          { label: "Signature client", value: "Enregistrée sur écran", color: "text-emerald-600 dark:text-emerald-400 font-bold" },
+          { label: "Code OTP", value: "Code 7492 vérifié", color: "text-emerald-600 dark:text-emerald-400 font-bold" }
         ]
       }
     },
@@ -347,8 +382,8 @@ export const OnboardingGuideModal: React.FC<OnboardingGuideModalProps> = ({
     } catch {}
     showToast(
       role === 'vendeur'
-        ? "🎉 Félicitations ! Votre espace Vendeur est prêt."
-        : "🎉 Félicitations ! Vous êtes prêt à accepter vos premières courses.",
+        ? "Félicitations ! Votre espace Vendeur est prêt."
+        : "Félicitations ! Vous êtes prêt à accepter vos premières courses.",
       'success'
     );
     onClose();
@@ -358,6 +393,47 @@ export const OnboardingGuideModal: React.FC<OnboardingGuideModalProps> = ({
       setCurrentView('vendeur_new_delivery');
     } else {
       setCurrentView('livreur_missions');
+    }
+  };
+
+  const renderIcon = (name: string, className: string) => {
+    switch (name) {
+      case 'storefront': return <Store className={className} />;
+      case 'schedule': return <Clock className={className} />;
+      case 'distance': return <Route className={className} />;
+      case 'verified_user':
+      case 'security': return <ShieldCheck className={className} />;
+      case 'add_box': return <PlusSquare className={className} />;
+      case 'my_location': return <LocateFixed className={className} />;
+      case 'payments': return <Banknote className={className} />;
+      case 'bolt':
+      case 'flash_on': return <Zap className={className} />;
+      case 'chat': return <MessageCircle className={className} />;
+      case 'send': return <Send className={className} />;
+      case 'two_wheeler': return <Bike className={className} />;
+      case 'phone_in_talk':
+      case 'call': return <PhoneCall className={className} />;
+      case 'fact_check': return <ClipboardCheck className={className} />;
+      case 'photo_camera': return <Camera className={className} />;
+      case 'draw': return <PenTool className={className} />;
+      case 'pin': return <Hash className={className} />;
+      case 'account_balance_wallet':
+      case 'wallet': return <Wallet className={className} />;
+      case 'account_balance': return <Landmark className={className} />;
+      case 'phone_android':
+      case 'smartphone': return <Smartphone className={className} />;
+      case 'toggle_on': return <ToggleRight className={className} />;
+      case 'support_agent': return <Headphones className={className} />;
+      case 'notifications_active': return <BellRing className={className} />;
+      case 'map': return <Map className={className} />;
+      case 'check_circle': return <CheckCircle2 className={className} />;
+      case 'navigation':
+      case 'near_me': return <Navigation className={className} />;
+      case 'verified': return <BadgeCheck className={className} />;
+      case 'lock': return <Lock className={className} />;
+      case 'trending_up': return <TrendingUp className={className} />;
+      case 'stars': return <Award className={className} />;
+      default: return <CheckCircle2 className={className} />;
     }
   };
 
@@ -384,9 +460,7 @@ export const OnboardingGuideModal: React.FC<OnboardingGuideModalProps> = ({
         <div className="px-5 sm:px-7 pt-5 sm:pt-6 pb-4 flex items-center justify-between border-b border-slate-100 dark:border-slate-800 gap-3">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <div className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${currentStepData.iconBg}`}>
-              <span className="material-symbols-outlined text-2xl">
-                {currentStepData.icon}
-              </span>
+              {renderIcon(currentStepData.icon, 'w-5 h-5')}
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
@@ -411,7 +485,7 @@ export const OnboardingGuideModal: React.FC<OnboardingGuideModalProps> = ({
             title="Fermer le guide"
             aria-label="Fermer le guide"
           >
-            <span className="material-symbols-outlined text-xl">close</span>
+            <X className="w-5 h-5" />
           </button>
         </div>
 
@@ -478,7 +552,7 @@ export const OnboardingGuideModal: React.FC<OnboardingGuideModalProps> = ({
                   className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/70 flex items-start gap-3"
                 >
                   <div className="w-7 h-7 rounded-xl bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 flex items-center justify-center shrink-0 mt-0.5">
-                    <span className="material-symbols-outlined text-base">{item.icon}</span>
+                    {renderIcon(item.icon, 'w-4 h-4')}
                   </div>
                   <div>
                     <h5 className="text-xs font-bold text-slate-900 dark:text-white">
@@ -521,7 +595,7 @@ export const OnboardingGuideModal: React.FC<OnboardingGuideModalProps> = ({
                 onClick={handlePrev}
                 className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold transition-all active:scale-95 flex items-center gap-1"
               >
-                <span className="material-symbols-outlined text-sm">arrow_back</span>
+                <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Précédent</span>
               </button>
             ) : (
@@ -541,7 +615,7 @@ export const OnboardingGuideModal: React.FC<OnboardingGuideModalProps> = ({
                 className="min-h-[44px] px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md shadow-blue-600/20 active:scale-95 transition-all flex items-center gap-1.5"
               >
                 <span>Étape suivante</span>
-                <span className="material-symbols-outlined text-sm">arrow_forward</span>
+                <ArrowRight className="w-3.5 h-3.5" />
               </button>
             ) : (
               <button
@@ -549,8 +623,8 @@ export const OnboardingGuideModal: React.FC<OnboardingGuideModalProps> = ({
                 onClick={handleComplete}
                 className="min-h-[44px] px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-bold shadow-md shadow-emerald-600/20 active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer"
               >
-                <span>{role === 'vendeur' ? 'Créer ma 1ère course 🚀' : 'Explorer mes missions 🛵'}</span>
-                <span className="material-symbols-outlined text-sm">check</span>
+                <span>{role === 'vendeur' ? 'Créer ma 1ère course' : 'Explorer mes missions'}</span>
+                <Check className="w-3.5 h-3.5" />
               </button>
             )}
           </div>

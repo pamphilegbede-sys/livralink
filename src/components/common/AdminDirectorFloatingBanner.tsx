@@ -1,4 +1,5 @@
 import React from 'react';
+import { Crown, LayoutDashboard, SlidersHorizontal, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
 export const AdminDirectorFloatingBanner: React.FC = () => {
@@ -32,8 +33,8 @@ export const AdminDirectorFloatingBanner: React.FC = () => {
         
         {/* Left: Indicator & Context */}
         <div className="flex items-center gap-2.5 min-w-0">
-          <span className="w-7 h-7 rounded-lg bg-amber-400/20 text-amber-300 border border-amber-400/40 flex items-center justify-center font-bold text-sm shrink-0 shadow-inner">
-            👑
+          <span className="w-7 h-7 rounded-lg bg-amber-400/20 text-amber-300 border border-amber-400/40 flex items-center justify-center font-bold shrink-0 shadow-inner">
+            <Crown className="w-4 h-4" />
           </span>
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
@@ -55,19 +56,19 @@ export const AdminDirectorFloatingBanner: React.FC = () => {
           <button
             type="button"
             onClick={handleOpenAdminFeatures}
-            className="px-3 py-1.5 rounded-xl bg-purple-600/80 hover:bg-purple-600 text-white text-[11px] font-bold transition-all flex items-center gap-1 active:scale-95 border border-purple-400/30 cursor-pointer shadow-xs"
+            className="px-3 py-1.5 rounded-xl bg-purple-600/80 hover:bg-purple-600 text-white text-[11px] font-bold transition-all flex items-center gap-1.5 active:scale-95 border border-purple-400/30 cursor-pointer shadow-xs"
             title="Activer ou désactiver des fonctionnalités sur cette page"
           >
-            <span className="material-symbols-outlined text-sm">toggle_on</span>
-            <span>Gérer les fonctionnalités</span>
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span>Fonctionnalités</span>
           </button>
 
           <button
             type="button"
             onClick={handleOpenAdminConsole}
-            className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold transition-all flex items-center gap-1 active:scale-95 shadow-xs cursor-pointer"
+            className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold transition-all flex items-center gap-1.5 active:scale-95 shadow-xs cursor-pointer"
           >
-            <span className="material-symbols-outlined text-sm">dashboard</span>
+            <LayoutDashboard className="w-3.5 h-3.5" />
             <span>Console Admin</span>
           </button>
 
@@ -77,7 +78,7 @@ export const AdminDirectorFloatingBanner: React.FC = () => {
             className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-red-500/80 text-white text-[11px] font-bold transition-all flex items-center gap-1 active:scale-95 border border-white/20 cursor-pointer"
             title="Quitter le mode supervision et revenir à l'admin"
           >
-            <span className="material-symbols-outlined text-sm">close</span>
+            <X className="w-3.5 h-3.5" />
             <span>Quitter</span>
           </button>
         </div>

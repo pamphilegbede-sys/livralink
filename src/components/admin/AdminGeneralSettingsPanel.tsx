@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Settings } from 'lucide-react';
 import { PlatformFeatureFlags, PlatformGeneralConfig } from '../../types';
 import { useApp } from '../../context/AppContext';
 
@@ -58,7 +59,7 @@ export const AdminGeneralSettingsPanel: React.FC = () => {
       <div className="bg-white p-5 sm:p-6 rounded-3xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-            <span className="material-symbols-outlined text-slate-800">settings_applications</span>
+            <Settings className="w-4 h-4 text-slate-800" />
             <span>Paramètres Généraux de l’Application</span>
           </h2>
           <p className="text-xs text-slate-500">

@@ -6,6 +6,18 @@ import { MobileBottomNav } from '../common/MobileBottomNav';
 import { filterVendorDeliveries, buildVendorDeliveryCsv } from '../../utils/deliveryIsolation';
 import { buildVendorPdfReportBytes } from '../../utils/pdfReportGenerator';
 import { filterItemsByTimeframe } from '../../utils/csvExport';
+import {
+  BadgeCheck,
+  Banknote,
+  CheckCircle2,
+  Download,
+  FileSpreadsheet,
+  MapPin,
+  Receipt,
+  Share2,
+  TrendingUp,
+  Truck,
+} from 'lucide-react';
 
 export const VendeurReports: React.FC = () => {
   const {
@@ -141,8 +153,8 @@ export const VendeurReports: React.FC = () => {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs">
             <div className="flex items-center gap-3">
               <div className="flex items-center gap-2">
-                <span className="p-2 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
-                  <span className="material-symbols-outlined text-xl">insights</span>
+                <span className="p-2 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 inline-flex">
+                  <TrendingUp className="w-5 h-5" />
                 </span>
                 <div>
                   <h1 className="text-lg font-bold text-slate-900 dark:text-white">Rapports &amp; Performance Vendeur</h1>
@@ -191,7 +203,7 @@ export const VendeurReports: React.FC = () => {
                   onClick={handleExportExcel}
                   className="min-h-[44px] flex-1 sm:flex-initial px-3.5 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs rounded-xl transition-all flex items-center justify-center gap-1.5 active:scale-95"
                 >
-                  <span className="material-symbols-outlined text-base text-emerald-600 dark:text-emerald-400">table_chart</span>
+                  <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                   <span>Export Excel</span>
                 </button>
                 <button
@@ -199,7 +211,7 @@ export const VendeurReports: React.FC = () => {
                   onClick={handleExportPDF}
                   className="min-h-[44px] flex-1 sm:flex-initial px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center justify-center gap-1.5 active:scale-95"
                 >
-                  <span className="material-symbols-outlined text-base">download</span>
+                  <Download className="w-4 h-4" />
                   <span>Rapport PDF</span>
                 </button>
               </div>
@@ -212,15 +224,15 @@ export const VendeurReports: React.FC = () => {
             <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-2">
               <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
                 <span>TOTAL ENCAISSÉ (COD)</span>
-                <span className="p-1.5 bg-emerald-50 text-emerald-600 rounded-lg material-symbols-outlined text-lg">
-                  payments
+                <span className="p-1.5 bg-emerald-50 text-emerald-600 rounded-lg inline-flex">
+                  <Banknote className="w-4 h-4" />
                 </span>
               </div>
               <div className="text-xl sm:text-2xl lg:text-3xl font-black text-slate-900 leading-tight">
                 {totalCODCollected.toLocaleString('fr-FR')} <span className="text-xs font-bold text-slate-400">FCFA</span>
               </div>
               <div className="flex items-center gap-1 text-xs text-emerald-600 font-bold">
-                <span className="material-symbols-outlined text-sm">verified</span>
+                <BadgeCheck className="w-3.5 h-3.5" />
                 <span>{deliveredOrders} commande{deliveredOrders > 1 ? 's' : ''} livrée{deliveredOrders > 1 ? 's' : ''}</span>
               </div>
             </div>
@@ -229,8 +241,8 @@ export const VendeurReports: React.FC = () => {
             <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-xs space-y-2">
               <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
                 <span>TAUX DE RÉUSSITE</span>
-                <span className="p-1.5 bg-blue-50 text-blue-600 rounded-lg material-symbols-outlined text-lg">
-                  task_alt
+                <span className="p-1.5 bg-blue-50 text-blue-600 rounded-lg inline-flex">
+                  <CheckCircle2 className="w-4 h-4" />
                 </span>
               </div>
               <div className="text-xl sm:text-2xl lg:text-3xl font-black text-blue-900 leading-tight">
@@ -245,8 +257,8 @@ export const VendeurReports: React.FC = () => {
             <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-xs space-y-2">
               <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
                 <span>EXPÉDITIONS TRAITÉES</span>
-                <span className="p-1.5 bg-indigo-50 text-indigo-600 rounded-lg material-symbols-outlined text-lg">
-                  local_shipping
+                <span className="p-1.5 bg-indigo-50 text-indigo-600 rounded-lg inline-flex">
+                  <Truck className="w-4 h-4" />
                 </span>
               </div>
               <div className="text-xl sm:text-2xl lg:text-3xl font-black text-slate-900 leading-tight">
@@ -261,15 +273,15 @@ export const VendeurReports: React.FC = () => {
             <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-xs space-y-2">
               <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
                 <span>BUDGET LIVRAISON</span>
-                <span className="p-1.5 bg-amber-50 text-amber-600 rounded-lg material-symbols-outlined text-lg">
-                  receipt_long
+                <span className="p-1.5 bg-amber-50 text-amber-600 rounded-lg inline-flex">
+                  <Receipt className="w-4 h-4" />
                 </span>
               </div>
               <div className="text-xl sm:text-2xl lg:text-3xl font-black text-slate-900 leading-tight">
                 {totalDeliveryFees.toLocaleString('fr-FR')} <span className="text-xs font-bold text-slate-400">FCFA</span>
               </div>
               <p className="text-[11px] text-amber-700 font-medium">
-                Commission LivraLink : 0% (Tarif MVP)
+                Commission LivraLink : 0% (Offre de lancement)
               </p>
             </div>
           </div>
@@ -283,8 +295,8 @@ export const VendeurReports: React.FC = () => {
                   <h3 className="font-bold text-slate-900 text-sm">Ventes par Canal d'Acquisition</h3>
                   <p className="text-xs text-slate-500">Volume de commandes expédiées par réseau</p>
                 </div>
-                <span className="p-2 bg-slate-50 rounded-xl text-slate-600 material-symbols-outlined text-lg">
-                  hub
+                <span className="p-2 bg-slate-50 rounded-xl text-slate-600 inline-flex">
+                  <Share2 className="w-4 h-4" />
                 </span>
               </div>
 
@@ -326,8 +338,8 @@ export const VendeurReports: React.FC = () => {
                   <h3 className="font-bold text-slate-900 text-sm">Top Communes de Destination</h3>
                   <p className="text-xs text-slate-500">Concentration géographique de vos acheteurs</p>
                 </div>
-                <span className="p-2 bg-slate-50 rounded-xl text-slate-600 material-symbols-outlined text-lg">
-                  map
+                <span className="p-2 bg-slate-50 rounded-xl text-slate-600 inline-flex">
+                  <MapPin className="w-4 h-4" />
                 </span>
               </div>
 

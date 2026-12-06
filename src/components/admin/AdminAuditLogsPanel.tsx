@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
+import { ShieldCheck } from 'lucide-react';
 import { PlatformAuditLog } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { downloadCsvFile } from '../../utils/csvExport';
@@ -72,7 +73,7 @@ export const AdminAuditLogsPanel: React.FC = () => {
       <div className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-            <span className="material-symbols-outlined text-slate-800">policy</span>
+            <ShieldCheck className="w-4 h-4 text-slate-800" />
             <span>Journal d’Audit Immuable Serveur ({filteredServerLogs.length})</span>
           </h2>
           <p className="text-xs text-slate-500">

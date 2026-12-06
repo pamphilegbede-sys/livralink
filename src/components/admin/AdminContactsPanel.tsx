@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Phone } from 'lucide-react';
 import { PlatformContactsConfig } from '../../types';
 import { useApp } from '../../context/AppContext';
 
@@ -48,7 +49,7 @@ export const AdminContactsPanel: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
           <div>
             <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-              <span className="material-symbols-outlined text-blue-600">contact_phone</span>
+              <Phone className="w-4 h-4 text-blue-600" />
               <span>Configuration des Numéros de Téléphone &amp; Support</span>
             </h2>
             <p className="text-xs text-slate-500">

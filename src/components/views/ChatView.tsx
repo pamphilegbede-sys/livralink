@@ -5,6 +5,24 @@ import { Sidebar } from '../common/Sidebar';
 import { MobileBottomNav } from '../common/MobileBottomNav';
 import { ChatMessage, UserRole } from '../../types';
 import { isOrderOwnedByVendor } from '../../utils/deliveryIsolation';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Bike,
+  Clock,
+  ExternalLink,
+  HelpCircle,
+  KeyRound,
+  MapPin,
+  MessageCircle,
+  MessagesSquare,
+  Package,
+  Phone,
+  Search,
+  Send,
+  ShieldCheck,
+  Store,
+} from 'lucide-react';
 
 export const ChatView: React.FC = () => {
   const {
@@ -126,7 +144,7 @@ export const ChatView: React.FC = () => {
             contactName: d.courier.name,
             contactRole: 'livreur',
             contactPhone: d.courier.phone,
-            contactSubtitle: `Moto ${d.courier.vehicle || ''} · ★ ${d.courier.rating || 4.9}`,
+            contactSubtitle: `Moto ${d.courier.vehicle || ''} · Note ${(d.courier.rating || 4.9).toFixed(1)}`,
             lastMessage: `Course ${d.id} en cours (${d.dropoffLocation.commune})`,
             lastTimestamp: d.createdAt || new Date().toISOString(),
             unreadCount: 0,
@@ -256,16 +274,16 @@ export const ChatView: React.FC = () => {
   // Quick preset chips for rapid delivery coordination
   const presets = currentRole === 'vendeur'
     ? [
-        { label: '📍 Point de collecte', text: `Le colis est prêt à notre boutique pour l'enlèvement.`, tag: 'pickup_ready' as const },
-        { label: '🔑 Code OTP Client', text: `Le code secret OTP pour la validation POD a été généré.`, tag: 'otp' as const },
-        { label: '📞 Contact Client', text: `Pouvez-vous contacter le destinataire à l'approche ?`, tag: 'client_unreachable' as const },
-        { label: '⚠️ Consigne Spéciale', text: `Colis fragile. Merci de manipuler avec précaution.`, tag: 'delay' as const },
+        { label: 'Point de collecte', icon: MapPin, text: `Le colis est prêt à notre boutique pour l'enlèvement.`, tag: 'pickup_ready' as const },
+        { label: 'Code OTP Client', icon: KeyRound, text: `Le code secret OTP pour la validation POD a été généré.`, tag: 'otp' as const },
+        { label: 'Contact Client', icon: Phone, text: `Pouvez-vous contacter le destinataire à l'approche ?`, tag: 'client_unreachable' as const },
+        { label: 'Consigne Spéciale', icon: AlertTriangle, text: `Colis fragile. Merci de manipuler avec précaution.`, tag: 'delay' as const },
       ]
     : [
-        { label: '📍 Arrivé sur place', text: `Je suis arrivé devant la boutique pour récupérer le colis.`, tag: 'location' as const },
-        { label: '📦 Colis récupéré', text: `Colis en main. Je démarre le trajet vers le client.`, tag: 'pickup_ready' as const },
-        { label: '⏳ Légère attente', text: `Ralentissement trafic. Arrivée estimée dans 10 minutes.`, tag: 'delay' as const },
-        { label: '❓ Client Injoignable', text: `Je suis sur le lieu de livraison mais le client ne répond pas.`, tag: 'client_unreachable' as const },
+        { label: 'Arrivé sur place', icon: MapPin, text: `Je suis arrivé devant la boutique pour récupérer le colis.`, tag: 'location' as const },
+        { label: 'Colis récupéré', icon: Package, text: `Colis en main. Je démarre le trajet vers le client.`, tag: 'pickup_ready' as const },
+        { label: 'Légère attente', icon: Clock, text: `Ralentissement trafic. Arrivée estimée dans 10 minutes.`, tag: 'delay' as const },
+        { label: 'Client Injoignable', icon: HelpCircle, text: `Je suis sur le lieu de livraison mais le client ne répond pas.`, tag: 'client_unreachable' as const },
       ];
 
   return (
@@ -291,7 +309,7 @@ export const ChatView: React.FC = () => {
               <div className="p-3.5 border-b border-slate-200/80 dark:border-slate-800 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <span className="material-symbols-outlined text-blue-600 dark:text-blue-400 text-xl">forum</span>
+                    <MessagesSquare className="w-5 h-5 text-blue-600 dark:text-blue-400" />
                     <h2 className="font-extrabold text-sm text-slate-900 dark:text-white">Conversations</h2>
                   </div>
                   <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300">
@@ -300,9 +318,7 @@ export const ChatView: React.FC = () => {
                 </div>
 
                 <div className="relative">
-                  <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">
-                    search
-                  </span>
+                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
                     type="text"
                     value={searchQuery}
@@ -317,7 +333,7 @@ export const ChatView: React.FC = () => {
               <div className="flex-1 overflow-y-auto custom-scrollbar divide-y divide-slate-100 dark:divide-slate-800/60">
                 {filteredConversations.length === 0 ? (
                   <div className="p-6 text-center text-xs text-slate-400 space-y-2">
-                    <span className="material-symbols-outlined text-3xl text-slate-300">chat_bubble_outline</span>
+                    <MessageCircle className="w-7 h-7 text-slate-300 mx-auto" />
                     <p>Aucune conversation trouvée.</p>
                   </div>
                 ) : (
@@ -343,7 +359,7 @@ export const ChatView: React.FC = () => {
                               ? 'bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border border-blue-200'
                               : 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-200'
                           }`}>
-                            {c.contactRole === 'vendeur' ? '🛍️' : '🛵'}
+                            {c.contactRole === 'vendeur' ? <Store className="w-4 h-4" /> : <Bike className="w-4 h-4" />}
                           </div>
                           {c.unreadCount > 0 && (
                             <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center animate-bounce">
@@ -403,7 +419,7 @@ export const ChatView: React.FC = () => {
                         className="md:hidden p-1.5 rounded-xl hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500"
                         title="Retour aux conversations"
                       >
-                        <span className="material-symbols-outlined text-xl">arrow_back</span>
+                        <ArrowLeft className="w-5 h-5" />
                       </button>
 
                       <div className={`w-10 h-10 rounded-2xl flex items-center justify-center font-bold text-sm shrink-0 ${
@@ -411,7 +427,7 @@ export const ChatView: React.FC = () => {
                           ? 'bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300'
                           : 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
                       }`}>
-                        {activeConversation.contactRole === 'vendeur' ? '🛍️' : '🛵'}
+                        {activeConversation.contactRole === 'vendeur' ? <Store className="w-5 h-5" /> : <Bike className="w-5 h-5" />}
                       </div>
 
                       <div className="min-w-0">
@@ -463,7 +479,7 @@ export const ChatView: React.FC = () => {
                           className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 font-bold text-xs hover:bg-emerald-100 transition-colors flex items-center gap-1.5 cursor-pointer"
                           title="Ouvrir WhatsApp"
                         >
-                          <span className="material-symbols-outlined text-sm">chat</span>
+                          <MessageCircle className="w-3.5 h-3.5" />
                           <span className="hidden sm:inline">WhatsApp</span>
                         </button>
                       )}
@@ -481,7 +497,7 @@ export const ChatView: React.FC = () => {
                           className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs hover:bg-slate-200 transition-colors flex items-center gap-1 cursor-pointer"
                           title="Voir les détails de la course"
                         >
-                          <span className="material-symbols-outlined text-sm">open_in_new</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
                           <span className="hidden sm:inline">Course</span>
                         </button>
                       )}
@@ -492,7 +508,7 @@ export const ChatView: React.FC = () => {
                   <div className="flex-1 overflow-y-auto custom-scrollbar p-4 space-y-3 bg-slate-50/30 dark:bg-slate-950/30">
                     {/* Welcome Context Banner */}
                     <div className="p-3 rounded-2xl bg-blue-50/70 dark:bg-blue-950/40 border border-blue-100 dark:border-blue-900/60 text-blue-900 dark:text-blue-200 text-xs flex items-center gap-2.5 max-w-lg mx-auto">
-                      <span className="material-symbols-outlined text-base text-blue-600 shrink-0">verified_user</span>
+                      <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0" />
                       <span>
                         Canal direct sécurisé pour coordonner la collecte et la livraison du colis.
                       </span>
@@ -500,7 +516,7 @@ export const ChatView: React.FC = () => {
 
                     {activeMessages.length === 0 ? (
                       <div className="py-12 text-center text-xs text-slate-400 space-y-2">
-                        <span className="material-symbols-outlined text-3xl text-slate-300">forum</span>
+                        <MessagesSquare className="w-8 h-8 text-slate-300 mx-auto" />
                         <p>Aucun message échangé pour l'instant.</p>
                         <p className="text-[11px] text-slate-400">
                           Utilisez les réponses rapides ci-dessous pour démarrer la discussion !
@@ -530,12 +546,37 @@ export const ChatView: React.FC = () => {
                               }`}
                             >
                               {msg.quickTag && (
-                                <div className="mb-1.5 pb-1 border-b border-white/20 dark:border-slate-700 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider">
-                                  {msg.quickTag === 'location' && <span>📍 Information de localisation</span>}
-                                  {msg.quickTag === 'otp' && <span>🔑 Validation OTP</span>}
-                                  {msg.quickTag === 'delay' && <span>⏳ Signalement Retard</span>}
-                                  {msg.quickTag === 'pickup_ready' && <span>📦 Prêt pour Enlèvement</span>}
-                                  {msg.quickTag === 'client_unreachable' && <span>❓ Client Injoignable</span>}
+                                <div className="mb-1.5 pb-1 border-b border-white/20 dark:border-slate-700 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider">
+                                  {msg.quickTag === 'location' && (
+                                    <span className="inline-flex items-center gap-1">
+                                      <MapPin className="w-3 h-3" />
+                                      <span>Information de localisation</span>
+                                    </span>
+                                  )}
+                                  {msg.quickTag === 'otp' && (
+                                    <span className="inline-flex items-center gap-1">
+                                      <KeyRound className="w-3 h-3" />
+                                      <span>Validation OTP</span>
+                                    </span>
+                                  )}
+                                  {msg.quickTag === 'delay' && (
+                                    <span className="inline-flex items-center gap-1">
+                                      <Clock className="w-3 h-3" />
+                                      <span>Signalement Retard</span>
+                                    </span>
+                                  )}
+                                  {msg.quickTag === 'pickup_ready' && (
+                                    <span className="inline-flex items-center gap-1">
+                                      <Package className="w-3 h-3" />
+                                      <span>Prêt pour Enlèvement</span>
+                                    </span>
+                                  )}
+                                  {msg.quickTag === 'client_unreachable' && (
+                                    <span className="inline-flex items-center gap-1">
+                                      <HelpCircle className="w-3 h-3" />
+                                      <span>Client Injoignable</span>
+                                    </span>
+                                  )}
                                 </div>
                               )}
                               <p className="whitespace-pre-wrap">{msg.text}</p>
@@ -552,16 +593,20 @@ export const ChatView: React.FC = () => {
                     <span className="text-[10px] font-extrabold uppercase text-slate-400 shrink-0">
                       Messages rapides :
                     </span>
-                    {presets.map((p, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => handlePresetClick(p)}
-                        className="px-2.5 py-1 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-[11px] font-semibold hover:bg-blue-50 dark:hover:bg-blue-950 hover:text-blue-600 dark:hover:text-blue-400 transition-all shrink-0 cursor-pointer shadow-2xs active:scale-95"
-                      >
-                        {p.label}
-                      </button>
-                    ))}
+                    {presets.map((p, idx) => {
+                      const PresetIcon = p.icon;
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => handlePresetClick(p)}
+                          className="px-2.5 py-1 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-[11px] font-semibold hover:bg-blue-50 dark:hover:bg-blue-950 hover:text-blue-600 dark:hover:text-blue-400 transition-all shrink-0 cursor-pointer shadow-2xs active:scale-95 inline-flex items-center gap-1.5"
+                        >
+                          <PresetIcon className="w-3.5 h-3.5 shrink-0" />
+                          <span>{p.label}</span>
+                        </button>
+                      );
+                    })}
                   </div>
 
                   {/* Message Input Form */}
@@ -587,13 +632,13 @@ export const ChatView: React.FC = () => {
                       }`}
                     >
                       <span>Envoyer</span>
-                      <span className="material-symbols-outlined text-base">send</span>
+                      <Send className="w-4 h-4" />
                     </button>
                   </form>
                 </>
               ) : (
                 <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-slate-400 space-y-3">
-                  <span className="material-symbols-outlined text-5xl text-slate-300">chat</span>
+                  <MessageCircle className="w-12 h-12 text-slate-300" />
                   <p className="font-bold text-sm text-slate-700 dark:text-slate-300">
                     Sélectionnez une conversation
                   </p>

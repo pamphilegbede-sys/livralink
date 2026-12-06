@@ -49,24 +49,24 @@ export const registerServiceWorkerWithWorkbox = async (): Promise<ServiceWorkerR
 
     wb.addEventListener('installed', (event) => {
       if (event.isUpdate) {
-        console.log('🔄 Mise à jour du Service Worker LivraLink détectée et installée.');
+        console.log('Mise à jour du Service Worker LivraLink détectée et installée.');
         notifyUpdateListeners(true);
       } else {
-        console.log('✅ Service Worker LivraLink initialisé avec succès via workbox-window.');
+        console.log('Service Worker LivraLink initialisé avec succès via workbox-window.');
       }
     });
 
     wb.addEventListener('waiting', () => {
-      console.log('⏳ Un nouveau Service Worker LivraLink attend d\'être activé.');
+      console.log('Un nouveau Service Worker LivraLink attend d\'être activé.');
       notifyUpdateListeners(true);
     });
 
     wb.addEventListener('controlling', () => {
-      console.log('⚡ Service Worker LivraLink a pris le contrôle de la page.');
+      console.log('Service Worker LivraLink a pris le contrôle de la page.');
     });
 
     wb.addEventListener('activated', () => {
-      console.log('⚡ Service Worker LivraLink activé et opérationnel.');
+      console.log('Service Worker LivraLink activé et opérationnel.');
     });
 
     const reg = await wb.register();
@@ -78,7 +78,7 @@ export const registerServiceWorkerWithWorkbox = async (): Promise<ServiceWorkerR
         if (installingWorker) {
           installingWorker.addEventListener('statechange', () => {
             if (installingWorker.state === 'installed' && navigator.serviceWorker.controller) {
-              console.log('✨ Nouvelle version du Service Worker prête à être activée.');
+              console.log('Nouvelle version du Service Worker prête à être activée.');
               notifyUpdateListeners(true);
             }
           });

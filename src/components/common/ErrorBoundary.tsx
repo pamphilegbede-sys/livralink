@@ -1,4 +1,5 @@
 import React, { Component, ErrorInfo, ReactNode } from 'react';
+import { AlertTriangle, Home, RefreshCw } from 'lucide-react';
 import { logErrorToRemote } from '../../services/apiClient';
 
 interface Props {
@@ -76,9 +77,7 @@ export class ErrorBoundary extends Component<Props, State> {
         <div className="min-h-[420px] flex-1 flex items-center justify-center p-6 bg-slate-50 font-['Plus_Jakarta_Sans']">
           <div className="max-w-md w-full bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/90 shadow-xl text-center space-y-4">
             <div className={`w-14 h-14 mx-auto rounded-2xl ${isChunkError ? 'bg-blue-100 text-blue-600' : 'bg-amber-100/80 text-amber-600'} flex items-center justify-center shadow-xs`}>
-              <span className="material-symbols-outlined text-3xl">
-                {isChunkError ? 'published_with_changes' : 'warning'}
-              </span>
+              {isChunkError ? <RefreshCw className="w-7 h-7" /> : <AlertTriangle className="w-7 h-7" />}
             </div>
 
             <div className="space-y-1.5">
@@ -110,7 +109,7 @@ export class ErrorBoundary extends Component<Props, State> {
                 onClick={this.handleReset}
                 className="min-h-[44px] py-2.5 px-3 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-2xs"
               >
-                <span className="material-symbols-outlined text-sm">refresh</span>
+                <RefreshCw className="w-3.5 h-3.5" />
                 <span>{isChunkError ? 'Mettre à jour' : 'Réessayer'}</span>
               </button>
               <button
@@ -120,7 +119,7 @@ export class ErrorBoundary extends Component<Props, State> {
                 }}
                 className="min-h-[44px] py-2.5 px-3 bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5"
               >
-                <span className="material-symbols-outlined text-sm">home</span>
+                <Home className="w-3.5 h-3.5" />
                 <span>Accueil</span>
               </button>
             </div>

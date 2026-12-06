@@ -174,7 +174,7 @@ export const mapFirestoreUserToCourier = (data: FirestoreUserRecord, docId: stri
     priceFCFA: 2000,
     commissionFCFA: 0,
     netEarningFCFA: 2000,
-    badge: isAccredited ? 'Livreur Vérifié KYC ★' : 'Nouveau Livreur',
+    badge: isAccredited ? 'Livreur Vérifié KYC' : 'Nouveau Livreur',
     isKycVerified: isAccredited,
     kycStatus: (data.kycStatus as Courier['kycStatus']) || (isAccredited ? 'valide' : 'non_soumis'),
     locationLat: typeof data.locationLat === 'number' && Number.isFinite(data.locationLat) ? data.locationLat : undefined,

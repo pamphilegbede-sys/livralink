@@ -26,6 +26,7 @@ export const VIEW_NAVIGATION_DEPTH: Readonly<Record<AppView, number>> = {
   login_vendeur: 1,
   login_livreur: 1,
   register: 1,
+  verify_email: 1,
   vendeur_dashboard: 2,
   livreur_dashboard: 2,
   admin_console: 2,

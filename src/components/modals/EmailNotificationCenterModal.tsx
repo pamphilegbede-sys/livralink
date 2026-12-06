@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { CheckCircle2, History, KeyRound, Mail, MailCheck, MailOpen, RefreshCw, Send, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { fetchSentEmailsHistory, SentEmailItem, sendWelcomeEmail, sendPasswordChangedConfirmationEmail } from '../../services/emailService';
 import { buildSandboxedEmailPreviewDocument } from '../../utils/htmlSanitizer';
@@ -128,7 +129,7 @@ export const EmailNotificationCenterModal: React.FC<EmailNotificationCenterModal
         <header className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 bg-slate-50 dark:bg-slate-900/80">
           <div className="flex items-center gap-3">
             <span className="p-2.5 rounded-2xl bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400">
-              <span className="material-symbols-outlined text-2xl">mark_email_read</span>
+              <MailCheck className="w-6 h-6" />
             </span>
             <div>
               <h2 className="text-lg font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
@@ -151,7 +152,7 @@ export const EmailNotificationCenterModal: React.FC<EmailNotificationCenterModal
               className="p-2 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 rounded-xl hover:bg-slate-200/50 dark:hover:bg-slate-800 transition-colors"
               title="Rafraîchir"
             >
-              <span className={`material-symbols-outlined text-lg ${isLoading ? 'animate-spin' : ''}`}>sync</span>
+              <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
             </button>
             <button
               type="button"
@@ -159,7 +160,7 @@ export const EmailNotificationCenterModal: React.FC<EmailNotificationCenterModal
               className="p-2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl hover:bg-slate-200/50 dark:hover:bg-slate-800 transition-colors"
               title="Fermer"
             >
-              <span className="material-symbols-outlined text-xl">close</span>
+              <X className="w-5 h-5" />
             </button>
           </div>
         </header>
@@ -222,7 +223,7 @@ export const EmailNotificationCenterModal: React.FC<EmailNotificationCenterModal
               disabled={isSendingTest}
               className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-all flex items-center gap-1 cursor-pointer disabled:opacity-50"
             >
-              <span className="material-symbols-outlined text-sm">send</span>
+              <Send className="w-3.5 h-3.5" />
               <span>Tester E-mail Bienvenue</span>
             </button>
 
@@ -232,7 +233,7 @@ export const EmailNotificationCenterModal: React.FC<EmailNotificationCenterModal
               disabled={isSendingTest}
               className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all flex items-center gap-1 cursor-pointer disabled:opacity-50"
             >
-              <span className="material-symbols-outlined text-sm">lock_reset</span>
+              <KeyRound className="w-3.5 h-3.5" />
               <span>Tester Notification Sécurité</span>
             </button>
           </div>
@@ -243,8 +244,8 @@ export const EmailNotificationCenterModal: React.FC<EmailNotificationCenterModal
           {/* Left: Email List */}
           <div className="w-full md:w-80 lg:w-96 border-r border-slate-200 dark:border-slate-800 overflow-y-auto custom-scrollbar p-3 space-y-2 bg-slate-50/50 dark:bg-slate-900/40">
             {filteredEmails.length === 0 ? (
-              <div className="p-8 text-center text-slate-400">
-                <span className="material-symbols-outlined text-3xl mb-1 text-slate-300">drafts</span>
+              <div className="p-8 text-center text-slate-400 flex flex-col items-center">
+                <MailOpen className="w-8 h-8 mb-1 text-slate-300" />
                 <p className="text-xs">Aucun e-mail dans cette catégorie.</p>
               </div>
             ) : (
@@ -278,10 +279,8 @@ export const EmailNotificationCenterModal: React.FC<EmailNotificationCenterModal
 
                     <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-100 dark:border-slate-700/50">
                       <span className="truncate max-w-[150px]">À: {item.to}</span>
-                      <span className={`inline-flex items-center gap-0.5 font-bold ${item.deliveredViaSmtp ? 'text-emerald-600' : 'text-blue-500'}`}>
-                        <span className="material-symbols-outlined text-xs">
-                          {item.deliveredViaSmtp ? 'cloud_done' : 'history_toggle_off'}
-                        </span>
+                      <span className={`inline-flex items-center gap-1 font-bold ${item.deliveredViaSmtp ? 'text-emerald-600' : 'text-blue-500'}`}>
+                        {item.deliveredViaSmtp ? <CheckCircle2 className="w-3 h-3" /> : <History className="w-3 h-3" />}
                         <span>{item.deliveredViaSmtp ? 'Gmail SMTP' : 'Archivé'}</span>
                       </span>
                     </div>
@@ -331,8 +330,8 @@ export const EmailNotificationCenterModal: React.FC<EmailNotificationCenterModal
               </div>
             ) : (
               <div className="flex-1 flex items-center justify-center p-8 text-center text-slate-400">
-                <div>
-                  <span className="material-symbols-outlined text-4xl text-slate-300 mb-2">mail</span>
+                <div className="flex flex-col items-center">
+                  <Mail className="w-9 h-9 text-slate-300 mb-2" />
                   <p className="text-xs">Sélectionnez un e-mail dans la liste de gauche pour en afficher l'aperçu complet.</p>
                 </div>
               </div>

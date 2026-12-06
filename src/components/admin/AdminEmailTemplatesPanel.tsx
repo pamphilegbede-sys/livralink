@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { AtSign } from 'lucide-react';
 import { EmailTemplateRecord, PlatformEmailsConfig } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { buildSandboxedEmailPreviewDocument } from '../../utils/htmlSanitizer';
@@ -156,7 +157,7 @@ export const AdminEmailTemplatesPanel: React.FC<{
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
           <div>
             <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-              <span className="material-symbols-outlined text-emerald-600">alternate_email</span>
+              <AtSign className="w-4 h-4 text-emerald-600" />
               <span>Configuration des Adresses E-mail Officielles</span>
             </h2>
             <p className="text-slate-500">

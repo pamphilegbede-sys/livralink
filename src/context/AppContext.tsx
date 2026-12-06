@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { User as FirebaseUser, onAuthStateChanged } from 'firebase/auth';
 import { auth, db } from '../firebase/config';
-import { UserProfile, getUserProfile, logoutUser, detectAndSaveUserLocation } from '../firebase/authService';
+import { UserProfile, getUserProfile, logoutUser, detectAndSaveUserLocation, reloadAndCheckEmailVerified, resendUserEmailVerification } from '../firebase/authService';
 import { handleFirestoreError, OperationType } from '../firebase/firestoreService';
 import {
   UserRole,
@@ -123,9 +123,10 @@ import {
   DeliveryDraftData,
   isOrderOwnedByVendor,
   isVerifiedMasterAdminEmail,
+  requiresEmailVerificationGate,
   sanitizeDuplicateOrderDraft,
 } from '../utils/deliveryIsolation';
-import { runDeliveryStepValidationTestSuite } from '../utils/deliveryValidationTests';
+import { executeIsolatedAdminValidationSuite } from '../utils/deliveryValidationTests';
 import {
   normalizePathname,
   resolveAppViewFromPathname,
@@ -137,6 +138,7 @@ import {
   clampOfferTimeoutSeconds,
   computeHaversineDistanceKm,
   courierRecordToDispatchInput,
+  isNonTerminalOrderStatus,
   rankDispatchCandidates,
   resolveOrderPickupCoords,
 } from '../utils/dispatchEngine';
@@ -146,6 +148,7 @@ export type AppView =
   | 'login_vendeur'
   | 'login_livreur'
   | 'register'
+  | 'verify_email'
   | 'vendeur_dashboard'
   | 'vendeur_new_delivery'
   | 'vendeur_tracking'
@@ -206,6 +209,9 @@ interface AppContextType {
   userProfile: UserProfile | null;
   setUserProfile: React.Dispatch<React.SetStateAction<UserProfile | null>>;
   isAuthLoading: boolean;
+  isEmailVerified: boolean;
+  refreshEmailVerification: () => Promise<boolean>;
+  resendVerificationEmail: () => Promise<{ ok: boolean; message: string }>;
   logout: () => Promise<void>;
   
   deliveries: DeliveryOrder[];
@@ -549,25 +555,59 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [isAuthLoading, setIsAuthLoading] = useState<boolean>(true);
+  const [isEmailVerified, setIsEmailVerified] = useState<boolean>(false);
+
+  const refreshEmailVerification = React.useCallback(async (): Promise<boolean> => {
+    try {
+      const verified = await reloadAndCheckEmailVerified();
+      setIsEmailVerified(verified);
+      if (verified && auth.currentUser) {
+        setFirebaseUser(auth.currentUser);
+      }
+      return verified;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const resendVerificationEmail = React.useCallback(async (): Promise<{ ok: boolean; message: string }> => {
+    const result = await resendUserEmailVerification();
+    if (auth.currentUser?.emailVerified) {
+      setIsEmailVerified(true);
+    }
+    return result;
+  }, []);
 
   const setCurrentView = (nextView: AppView) => {
-    if (nextView.startsWith('vendeur_')) {
+    const activeUser = auth.currentUser || firebaseUser;
+    const verifiedNow = Boolean(activeUser?.emailVerified || isEmailVerified);
+    let targetView: AppView = nextView;
+
+    if (
+      activeUser &&
+      requiresEmailVerificationGate({ isAuthenticated: true, emailVerified: verifiedNow }) &&
+      isAuthenticatedAppView(nextView)
+    ) {
+      targetView = 'verify_email';
+    }
+
+    if (targetView.startsWith('vendeur_')) {
       setCurrentRole('vendeur');
-    } else if (nextView.startsWith('livreur_')) {
+    } else if (targetView.startsWith('livreur_')) {
       setCurrentRole('livreur');
-    } else if (nextView === 'admin_console') {
+    } else if (targetView === 'admin_console') {
       setCurrentRole('admin');
     }
-    if (nextView !== currentView) {
+    if (targetView !== currentView) {
       setViewHistory((prev) => [...prev.slice(-30), currentView]);
-      setCurrentViewState(nextView);
+      setCurrentViewState(targetView);
     }
-    syncBrowserUrlForView(nextView, false);
+    syncBrowserUrlForView(targetView, false);
     try {
-      const uid = auth.currentUser?.uid || firebaseUser?.uid;
-      if (uid && isAuthenticatedAppView(nextView)) {
-        sessionStorage.setItem(SESSION_VIEW_KEY, JSON.stringify({ uid, view: nextView }));
-      } else if (nextView === 'landing' || nextView === 'login_vendeur' || nextView === 'login_livreur' || nextView === 'register') {
+      const uid = activeUser?.uid;
+      if (uid && verifiedNow && isAuthenticatedAppView(targetView)) {
+        sessionStorage.setItem(SESSION_VIEW_KEY, JSON.stringify({ uid, view: targetView }));
+      } else if (targetView === 'landing' || targetView === 'login_vendeur' || targetView === 'login_livreur' || targetView === 'register' || targetView === 'verify_email') {
         sessionStorage.removeItem(SESSION_VIEW_KEY);
       }
     } catch {}
@@ -794,9 +834,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const status = await requestNotificationPermission();
     setNotificationPermission(status);
     if (status === 'granted') {
-      showToast('🔔 Notifications système activées ! Sons & Vibreur opérationnels.', 'success');
+      showToast('Notifications système activées ! Sons & Vibreur opérationnels.', 'success');
     } else if (status === 'denied') {
-      showToast('⚠️ Notifications bloquées par le navigateur.', 'error');
+      showToast('Notifications bloquées par le navigateur.', 'error');
     }
     return status;
   };
@@ -944,7 +984,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const sendTestNotification = (title?: string, message?: string) => {
-    const testTitle = title || '🔔 Nouvelle notification de test LivraLink';
+    const testTitle = title || 'Nouvelle notification de test LivraLink';
     const testMsg = message || `Alerte reçue à ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}. Le centre de notification est 100% opérationnel !`;
     addNotification({
       type: 'order_status',
@@ -1288,8 +1328,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (themeModeRef.current === 'system') {
         showToastRef.current(
           nextSystemTheme === 'dark'
-            ? '🌙 Thème système appliqué : Mode Sombre'
-            : '☀️ Thème système appliqué : Mode Clair',
+            ? 'Thème système appliqué : Mode Sombre'
+            : 'Thème système appliqué : Mode Clair',
           'info'
         );
       }
@@ -1330,12 +1370,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const nextResolved = resolveTheme(mode, nextSystemTheme);
 
     const labels: Record<ThemeMode, string> = {
-      light: '☀️ Mode Clair activé',
-      dark: '🌙 Mode Sombre activé',
+      light: 'Mode Clair activé',
+      dark: 'Mode Sombre activé',
       system:
         nextResolved === 'dark'
-          ? '💻 Thème Système (Sombre) appliqué'
-          : '💻 Thème Système (Clair) appliqué',
+          ? 'Thème Système (Sombre) appliqué'
+          : 'Thème Système (Clair) appliqué',
     };
     showToast(labels[mode], 'info');
   };
@@ -1396,7 +1436,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       gpsCoordinates: detected.gpsCoordinates,
     }));
 
-    showToast(`📍 Position détectée et enregistrée : ${detected.commune} (${detected.gpsCoordinates})`, 'success');
+    showToast(`Position détectée et enregistrée : ${detected.commune} (${detected.gpsCoordinates})`, 'success');
     return detected;
   };
 
@@ -1565,7 +1605,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCurrentViewState('vendeur_dashboard');
     void fetchDeliveries(merchant.id);
     addAuditLog('system', `Prise de contrôle Directeur : ${merchant.storeName}`, `L'administrateur supervise directement l'espace de la boutique ${merchant.storeName} (${merchant.id})`);
-    showToast(`👑 Mode Directeur Admin activé : Vous pilotez la boutique "${merchant.storeName}".`, 'success');
+    showToast(`Mode Directeur Admin activé : Vous pilotez la boutique "${merchant.storeName}".`, 'success');
   };
 
   const impersonateCourier = (courierId: string) => {
@@ -1593,7 +1633,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCurrentRole('livreur');
     setCurrentViewState('livreur_dashboard');
     addAuditLog('system', `Prise de contrôle Directeur : ${courier.name}`, `L'administrateur supervise directement le compte du livreur ${courier.name} (${courier.id})`);
-    showToast(`👑 Mode Directeur Admin activé : Vous pilotez le livreur "${courier.name}".`, 'success');
+    showToast(`Mode Directeur Admin activé : Vous pilotez le livreur "${courier.name}".`, 'success');
   };
 
   const exitDirectorMode = () => {
@@ -1639,12 +1679,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const isUserMasterAdmin = Boolean(
     firebaseUser &&
-    isVerifiedMasterAdminEmail(firebaseUser.email || userProfile?.email, firebaseUser.emailVerified)
+    isVerifiedMasterAdminEmail(firebaseUser.email || userProfile?.email, Boolean(firebaseUser.emailVerified || isEmailVerified))
   );
 
   const isAdminAuthenticated = Boolean(
     firebaseUser &&
-    firebaseUser.emailVerified &&
+    (firebaseUser.emailVerified || isEmailVerified) &&
     (isUserMasterAdmin || (isAdminSessionUnlocked && userProfile?.role === 'admin' && isEmailAuthorizedAdmin(firebaseUser.email || userProfile?.email || '')))
   );
 
@@ -1737,7 +1777,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCurrentRole('admin');
     setCurrentView('admin_console');
     addAuditLog('security', 'Connexion Admin Réussie', `Super-Admin authentifié avec Google : ${clean}`);
-    showToast(`👑 Bienvenue Super-Admin ${adminName} ! Accès autorisé.`, 'success');
+    showToast(`Bienvenue Super-Admin ${adminName} ! Accès autorisé.`, 'success');
     return { success: true, message: `Bienvenue ${adminName}` };
   };
 
@@ -1816,6 +1856,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       setFirebaseUser(user);
+      setIsEmailVerified(Boolean(user?.emailVerified));
       if (user) {
         try {
           const profile = await getUserProfile(user.uid);
@@ -1965,29 +2006,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             setIsAdminSessionUnlocked(true);
           }
 
-          // Restore last authenticated view ONLY on page reload (when still on landing)
-          if (currentViewRef.current === 'landing') {
+          if (!user.emailVerified && (isAuthenticatedAppView(currentViewRef.current) || currentViewRef.current === 'verify_email')) {
+            setCurrentViewState('verify_email');
+            syncBrowserUrlForView('verify_email', true);
+          } else if (currentViewRef.current === 'landing') {
             try {
               const rawSaved = sessionStorage.getItem(SESSION_VIEW_KEY);
               if (rawSaved) {
                 const parsed = JSON.parse(rawSaved);
                 const savedView = parsed?.view as AppView | undefined;
                 if (parsed?.uid === user.uid && savedView && isAuthenticatedAppView(savedView)) {
-                  const canRestoreAdmin = savedView === 'admin_console' && (isMaster || (effectiveProfile.role === 'admin' && user.emailVerified));
-                  const canRestoreVendor = savedView.startsWith('vendeur_') && (effectiveProfile.role === 'vendeur' || isMaster);
-                  const canRestoreCourier = savedView.startsWith('livreur_') && (effectiveProfile.role === 'livreur' || isMaster);
-                  if (canRestoreAdmin) {
-                    setCurrentRole('admin');
-                    setCurrentViewState('admin_console');
-                    syncBrowserUrlForView('admin_console', true);
-                  } else if (canRestoreVendor) {
-                    setCurrentRole('vendeur');
-                    setCurrentViewState(savedView);
-                    syncBrowserUrlForView(savedView, true);
-                  } else if (canRestoreCourier) {
-                    setCurrentRole('livreur');
-                    setCurrentViewState(savedView);
-                    syncBrowserUrlForView(savedView, true);
+                  if (!user.emailVerified) {
+                    setCurrentViewState('verify_email');
+                    syncBrowserUrlForView('verify_email', true);
+                  } else {
+                    const canRestoreAdmin = savedView === 'admin_console' && (isMaster || (effectiveProfile.role === 'admin' && user.emailVerified));
+                    const canRestoreVendor = savedView.startsWith('vendeur_') && user.emailVerified === true && (effectiveProfile.role === 'vendeur' || isMaster);
+                    const canRestoreCourier = savedView.startsWith('livreur_') && user.emailVerified === true && (effectiveProfile.role === 'livreur' || isMaster);
+                    if (canRestoreAdmin) {
+                      setCurrentRole('admin');
+                      setCurrentViewState('admin_console');
+                      syncBrowserUrlForView('admin_console', true);
+                    } else if (canRestoreVendor) {
+                      setCurrentRole('vendeur');
+                      setCurrentViewState(savedView);
+                      syncBrowserUrlForView(savedView, true);
+                    } else if (canRestoreCourier) {
+                      setCurrentRole('livreur');
+                      setCurrentViewState(savedView);
+                      syncBrowserUrlForView(savedView, true);
+                    }
                   }
                 }
               }
@@ -2003,6 +2051,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           console.warn('Erreur chargement profil Firestore:', err);
         }
       } else {
+        setIsEmailVerified(false);
         setUserProfile(null);
         setIsAdminSessionUnlocked(false);
         setIsDirectorModeActive(false);
@@ -2017,7 +2066,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setPrivateOtps({});
         setChatMessages([]);
         setSelectedDelivery(null);
-        if (isAuthenticatedAppView(currentViewRef.current)) {
+        if (isAuthenticatedAppView(currentViewRef.current) || currentViewRef.current === 'verify_email') {
           setCurrentViewState('landing');
           syncBrowserUrlForView('landing', true);
         }
@@ -2027,6 +2076,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     return () => unsubscribe();
   }, []);
+
+  // Auto-check email verification when user switches back to tab after clicking confirmation link
+  useEffect(() => {
+    if (typeof window === 'undefined' || !firebaseUser || isEmailVerified) return;
+    let lastCheckedAt = 0;
+    const checkOnReturn = () => {
+      if (document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastCheckedAt < 3000) return;
+      lastCheckedAt = now;
+      void refreshEmailVerification();
+    };
+    window.addEventListener('focus', checkOnReturn);
+    document.addEventListener('visibilitychange', checkOnReturn);
+    return () => {
+      window.removeEventListener('focus', checkOnReturn);
+      document.removeEventListener('visibilitychange', checkOnReturn);
+    };
+  }, [firebaseUser?.uid, isEmailVerified, refreshEmailVerification]);
 
   // Urgent timer decrement for courier simulation
   useEffect(() => {
@@ -2199,7 +2267,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Real-time Firestore deliveries listener for authenticated Vendors & Couriers (and Vendor Director Mode)
   useEffect(() => {
-    if (!firebaseUser || !firebaseUser.emailVerified || !userProfile) return;
+    if (!firebaseUser || !(firebaseUser.emailVerified || isEmailVerified) || !userProfile) return;
     const isVendorDirectorMode = Boolean(
       isDirectorModeActive && isAdminAuthenticated && currentRole === 'vendeur' && directorTargetId
     );
@@ -2370,11 +2438,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         try { u(); } catch {}
       });
     };
-  }, [firebaseUser?.uid, firebaseUser?.emailVerified, userProfile?.role, userProfile?.isKycVerified, isUserMasterAdmin, isDirectorModeActive, isAdminAuthenticated, currentRole, directorTargetId]);
+  }, [firebaseUser?.uid, firebaseUser?.emailVerified, isEmailVerified, userProfile?.role, userProfile?.isKycVerified, isUserMasterAdmin, isDirectorModeActive, isAdminAuthenticated, currentRole, directorTargetId]);
 
   // Real-time Firestore listener for server-issued user notifications (/notifications)
   useEffect(() => {
-    if (!firebaseUser || !firebaseUser.emailVerified) return;
+    if (!firebaseUser || !(firebaseUser.emailVerified || isEmailVerified)) return;
     let isFirstSnapshot = true;
     const seenServerIds = new Set<string>();
     const qNotifs = query(
@@ -2487,7 +2555,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 isKycVerified: isApproved,
                 kycStatus: nextKycStatus,
                 kycRejectionReason: rejectionReason,
-                badge: isApproved ? 'Livreur Vérifié KYC ★' : c.badge,
+                badge: isApproved ? 'Livreur Vérifié KYC' : c.badge,
               }
             : c
         )
@@ -2499,7 +2567,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               isKycVerified: isApproved,
               kycStatus: nextKycStatus,
               kycRejectionReason: rejectionReason,
-              badge: isApproved ? 'Livreur Vérifié KYC ★' : prev.badge,
+              badge: isApproved ? 'Livreur Vérifié KYC' : prev.badge,
             }
           : prev
       );
@@ -2608,7 +2676,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Contextual real-time Firestore listener for targeted priority missions (strictly gated on targeted KYC courier or admin)
   useEffect(() => {
-    if (!firebaseUser || !firebaseUser.emailVerified) return;
+    if (!firebaseUser || !(firebaseUser.emailVerified || isEmailVerified)) return;
     const isAllowed = isAdminAuthenticated || (userProfile?.role === 'livreur' && userProfile?.isKycVerified === true);
     if (!isAllowed) return;
 
@@ -2676,8 +2744,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
               addNotification({
                 type: 'priority_mission',
-                title: data.targetIsPreferred ? '⭐ Offre prioritaire (Livreur préféré)' : '⚡ Nouvelle offre de livraison GPS',
-                message: `Course ${data.storeName || data.pickupName || 'Boutique'} ➔ ${data.dropoffCommune || 'Cotonou'} (${typeof data.fee === 'number' ? data.fee : 2500} FCFA net).`,
+                title: data.targetIsPreferred ? 'Offre prioritaire (Livreur préféré)' : 'Nouvelle offre de livraison GPS',
+                message: `Course ${data.storeName || data.pickupName || 'Boutique'} -> ${data.dropoffCommune || 'Cotonou'} (${typeof data.fee === 'number' ? data.fee : 2500} FCFA net).`,
                 orderId: missionId,
                 actionView: 'livreur_missions',
                 roleTarget: 'livreur'
@@ -2693,7 +2761,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err) {
       console.warn('Impossible d\'initialiser l\'écouteur priority_missions:', err);
     }
-  }, [firebaseUser?.uid, firebaseUser?.emailVerified, userProfile?.role, userProfile?.isKycVerified, isAdminAuthenticated]);
+  }, [firebaseUser?.uid, firebaseUser?.emailVerified, isEmailVerified, userProfile?.role, userProfile?.isKycVerified, isAdminAuthenticated]);
 
   // =========================================================================
   // ADMIN REAL-TIME FIRESTORE + FIREBASE AUTH RECONCILIATION
@@ -3076,7 +3144,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     if (created) {
-      showToast(`⚡ Mission prioritaire ${created.id} publiée via le serveur (${created.deliveryFee.toLocaleString('fr-FR')} FCFA) !`, 'success');
+      showToast(`Mission prioritaire ${created.id} publiée via le serveur (${created.deliveryFee.toLocaleString('fr-FR')} FCFA) !`, 'success');
     }
   };
 
@@ -3103,6 +3171,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     lastAuthUidRef.current = null;
     setFirebaseUser(null);
     setUserProfile(null);
+    setIsEmailVerified(false);
     setIsAdminSessionUnlocked(false);
     setIsDirectorModeActive(false);
     setDirectorTargetId(null);
@@ -3152,11 +3221,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [couriers]);
 
   useEffect(() => {
-    if (!firebaseUser?.emailVerified || !userProfile) return;
+    if (!firebaseUser?.emailVerified || !isEmailVerified || !userProfile) return;
     if (userProfile.role === 'vendeur' || isAdminAuthenticated) {
       void loadEligibleCouriers();
     }
-  }, [firebaseUser?.uid, firebaseUser?.emailVerified, userProfile?.role, isAdminAuthenticated]);
+  }, [firebaseUser?.uid, firebaseUser?.emailVerified, isEmailVerified, userProfile?.role, isAdminAuthenticated]);
+
+  useEffect(() => {
+    if (!firebaseUser?.emailVerified || !isEmailVerified || !userProfile) return;
+    const shouldPollCouriers =
+      (userProfile.role === 'vendeur' &&
+        (currentView === 'vendeur_new_delivery' ||
+          currentView === 'vendeur_dashboard' ||
+          currentView === 'vendeur_tracking')) ||
+      (isAdminAuthenticated && currentView === 'admin_console');
+    if (!shouldPollCouriers) return;
+    const intervalId = window.setInterval(() => {
+      void loadEligibleCouriers();
+    }, 20000);
+    return () => window.clearInterval(intervalId);
+  }, [firebaseUser?.uid, firebaseUser?.emailVerified, isEmailVerified, userProfile?.role, isAdminAuthenticated, currentView, loadEligibleCouriers]);
 
   const applyServerDispatchPatchToOrder = React.useCallback((orderId: string, patch: any) => {
     const normTarget = orderId.replace(/^#/, '');
@@ -3273,12 +3357,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (first) {
       showToast(
         first.isPreferred
-          ? `⭐ Proposition envoyée en priorité à votre livreur préféré : ${first.name}.`
-          : `📍 Proposition envoyée au livreur le plus proche : ${first.name}${first.distanceKm !== null ? ` (${first.distanceKm.toFixed(1)} km)` : ''}.`,
+          ? `Proposition envoyée en priorité à votre livreur préféré : ${first.name}.`
+          : `Proposition envoyée au livreur le plus proche : ${first.name}${first.distanceKm !== null ? ` (${first.distanceKm.toFixed(1)} km)` : ''}.`,
         'success'
       );
     } else {
-      showToast('⚠️ Course enregistrée, mais aucun livreur actif n’est disponible pour l’instant. Vous pourrez relancer la recherche.', 'info');
+      showToast('Course enregistrée, mais aucun livreur actif n’est disponible pour l’instant. Vous pourrez relancer la recherche.', 'info');
     }
   };
 
@@ -3326,8 +3410,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (data.dispatchState === 'offered' && data.targetCourierName) {
           showToast(
             data.targetIsPreferred
-              ? `⭐ Offre envoyée en priorité à votre livreur préféré : ${data.targetCourierName}.`
-              : `📍 Livreur le plus proche contacté : ${data.targetCourierName}${typeof data.targetCourierDistanceKm === 'number' ? ` (${data.targetCourierDistanceKm.toFixed(1)} km)` : ''}.`,
+              ? `Offre envoyée en priorité à votre livreur préféré : ${data.targetCourierName}.`
+              : `Livreur le plus proche contacté : ${data.targetCourierName}${typeof data.targetCourierDistanceKm === 'number' ? ` (${data.targetCourierDistanceKm.toFixed(1)} km)` : ''}.`,
             'success'
           );
         } else {
@@ -3659,7 +3743,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       userProfile != null;
 
     if (!isCourierLoggedIn && !isDirectorModeActive) {
-      showToast("🔒 Accès refusé : Vous devez être connecté à un compte livreur actif pour accepter une commande.", "error");
+      showToast("Accès refusé : Vous devez être connecté à un compte livreur actif pour accepter une commande.", "error");
       setCurrentView('login_livreur');
       return;
     }
@@ -3682,7 +3766,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (!isKycApproved) {
       showToast(
-        "🛡️ Contrôle KYC Obligatoire : Vous ne pouvez pas accepter de mission tant que votre dossier d'identité n'est pas accrédité par l'administration LivraLink.",
+        "Contrôle KYC Obligatoire : Vous ne pouvez pas accepter de mission tant que votre dossier d'identité n'est pas accrédité par l'administration LivraLink.",
         'error'
       );
       setIsKYCModalOpen(true);
@@ -3757,7 +3841,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           priceFCFA: 100,
           commissionFCFA: 0,
           netEarningFCFA: 100,
-          badge: 'Livreur Vérifié ★',
+          badge: 'Livreur Vérifié',
           isKycVerified: true,
           createdAt: new Date().toISOString(),
         };
@@ -3788,15 +3872,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           acceptedViaBackend = true;
         } else if (res.status !== 503 && data?.code !== 'IAM_PERMISSION_DENIED') {
           if (data?.code === 'ALREADY_ASSIGNED') {
-            showToast("⚡ Cette mission vient d'être prise par un autre livreur.", 'error');
+            showToast("Cette mission vient d'être prise par un autre livreur.", 'error');
           } else if (data?.code === 'OFFER_EXPIRED') {
-            showToast("⏱️ Le délai de réponse pour cette proposition a expiré. Elle a été transférée au livreur suivant.", 'error');
+            showToast("Le délai de réponse pour cette proposition a expiré. Elle a été transférée au livreur suivant.", 'error');
             setDeliveries((prev) => prev.filter((d) => d.id !== orderId && d.id.replace(/^#/, '') !== cleanDocId));
           } else if (data?.code === 'NOT_TARGETED_COURIER') {
-            showToast("🔒 Cette proposition est actuellement réservée à un autre livreur.", 'error');
+            showToast("Cette proposition est actuellement réservée à un autre livreur.", 'error');
             setDeliveries((prev) => prev.filter((d) => d.id !== orderId && d.id.replace(/^#/, '') !== cleanDocId));
           } else if (data?.code === 'COURIER_BUSY') {
-            showToast("🚫 Terminez votre course active avant d'en accepter une nouvelle.", 'error');
+            showToast("Terminez votre course active avant d'en accepter une nouvelle.", 'error');
           } else {
             showToast(data?.error || "Impossible d'accepter cette proposition.", 'error');
           }
@@ -3866,11 +3950,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } catch (err: any) {
         console.error('Erreur transaction acceptation mission:', err?.message || err);
         if (err?.message === 'MISSION_ALREADY_ASSIGNED' || err?.message?.includes('ALREADY_ASSIGNED')) {
-          showToast("⚡ Cette mission vient d'être prise par un autre livreur.", 'error');
+          showToast("Cette mission vient d'être prise par un autre livreur.", 'error');
           return;
         }
         if (err?.message === 'NOT_TARGETED_COURIER') {
-          showToast("🔒 Cette mission est proposée à un autre livreur pour le moment.", 'error');
+          showToast("Cette mission est proposée à un autre livreur pour le moment.", 'error');
           return;
         }
         showToast('Impossible de réserver la mission sur le serveur Firestore.', 'error');
@@ -3949,7 +4033,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     addAuditLog('system', `Course ${orderId} acceptée`, `Mission prise en charge par le coursier ${courier.name}`);
     addNotification({
       type: 'order_accepted',
-      title: '🎉 Mission acceptée par le coursier',
+      title: 'Mission acceptée par le coursier',
       message: `La course ${orderId} a été prise en charge par ${courier.name} (${courier.vehicle}).`,
       orderId,
       orderDocId: cleanDocId,
@@ -3958,14 +4042,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!acceptedViaBackend) {
       void dispatchTrustedNotification({
         type: 'order_accepted',
-        title: '🎉 Mission acceptée par le coursier',
+        title: 'Mission acceptée par le coursier',
         message: `La course ${orderId} a été prise en charge par ${courier.name} (${courier.vehicle}).`,
         orderId,
         actionView: 'vendeur_tracking',
         dedupKey: `order_accepted:${cleanDocId}:${authenticatedCourierUid}`,
       });
     }
-    showToast(`🎉 Course ${orderId} acceptée avec succès par ${courier.name} ! Vous êtes assigné à cette livraison.`, 'success');
+    showToast(`Course ${orderId} acceptée avec succès par ${courier.name} ! Vous êtes assigné à cette livraison.`, 'success');
   };
 
   const refuseDelivery = async (orderId: string, reason?: string) => {
@@ -4024,13 +4108,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const isSupervisory = isDirectorModeActive || activeRole === 'admin';
 
     if (activeRole === 'vendeur' && !isSupervisory) {
-      const reason = "🔒 Action réservée au livreur : Seul le coursier assigné à cette mission peut valider les étapes de livraison. Le vendeur suit l'avancement en temps réel.";
+      const reason = "Action réservée au livreur : Seul le coursier assigné à cette mission peut valider les étapes de livraison. Le vendeur suit l'avancement en temps réel.";
       showToast(reason, "error");
       return { success: false, reason };
     }
 
     if (activeRole === 'livreur' && newStatus === 'livree' && !isSupervisory) {
-      const reason = "🔒 Certification POD requise : La clôture d'une livraison doit passer par la validation OTP + Photo + Signature.";
+      const reason = "Certification POD requise : La clôture d'une livraison doit passer par la validation OTP + Photo + Signature.";
       showToast(reason, "error");
       return { success: false, reason };
     }
@@ -4042,7 +4126,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const isAssigned = Boolean(assignedCourierId && currentCourierId && assignedCourierId === currentCourierId);
 
       if (orderToUpdate.courier && !isAssigned) {
-        const reason = "🔒 Mission non attribuée : Vous ne pouvez valider que les étapes de votre propre mission assignée.";
+        const reason = "Mission non attribuée : Vous ne pouvez valider que les étapes de votre propre mission assignée.";
         showToast(reason, "error");
         return { success: false, reason };
       }
@@ -4071,11 +4155,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     addAuditLog('system', `Statut course ${orderId}`, note || `Nouveau statut: ${newStatus}`);
 
     const statusLabels: Record<string, string> = {
-      'colis_recupere': '📦 Colis récupéré par le livreur',
-      'en_cours': '🚚 Colis en cours de livraison',
-      'livree': '✅ Colis livré au destinataire',
-      'echec': '🔴 Incident / Échec de livraison',
-      'en_attente': '🟡 Course en attente de coursier'
+      'colis_recupere': 'Colis récupéré par le livreur',
+      'en_cours': 'Colis en cours de livraison',
+      'livree': 'Colis livré au destinataire',
+      'echec': 'Incident / Échec de livraison',
+      'en_attente': 'Course en attente de coursier'
     };
 
     const notifTitle = statusLabels[newStatus] || `Mise à jour statut ${orderId}`;
@@ -4311,7 +4395,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const isSupervisory = isDirectorModeActive || activeRole === 'admin';
 
     if (activeRole === 'vendeur' && !isSupervisory) {
-      const reason = "🔒 Action réservée au livreur : Seul le coursier assigné à cette mission peut certifier la preuve de livraison POD. Le vendeur suit l'avancement en temps réel.";
+      const reason = "Action réservée au livreur : Seul le coursier assigné à cette mission peut certifier la preuve de livraison POD. Le vendeur suit l'avancement en temps réel.";
       showToast(reason, "error");
       return { success: false, reason };
     }
@@ -4323,7 +4407,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const isAssigned = Boolean(assignedCourierId && currentCourierId && assignedCourierId === currentCourierId);
 
       if (orderToUpdate.courier && !isAssigned) {
-        const reason = "🔒 Mission non attribuée : Vous ne pouvez valider que les étapes de votre propre mission assignée.";
+        const reason = "Mission non attribuée : Vous ne pouvez valider que les étapes de votre propre mission assignée.";
         showToast(reason, "error");
         return { success: false, reason };
       }
@@ -4483,14 +4567,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
     addNotification({
       type: 'pod_validated',
-      title: '✅ Certificat de livraison POD validé',
+      title: 'Certificat de livraison POD validé',
       message: `La livraison ${orderId} a été certifiée et remise avec succès.`,
       orderId,
       actionView: 'vendeur_tracking'
     });
-    showToast(`🎉 Livraison ${orderId} certifiée et validée avec succès !`, 'success');
+    showToast(`Livraison ${orderId} certifiée et validée avec succès !`, 'success');
     return { success: true };
   };
+
+  const hasActiveCourierMission = React.useMemo(() => {
+    const uid = userProfile?.uid || firebaseUser?.uid;
+    if (!uid || userProfile?.role !== 'livreur') return false;
+    return deliveries.some(
+      (d) =>
+        (d.courierId === uid || d.courier?.id === uid) &&
+        isNonTerminalOrderStatus(d.status)
+    );
+  }, [deliveries, userProfile?.uid, userProfile?.role, firebaseUser?.uid]);
 
   const syncCourierGpsPosition = React.useCallback(async (coords?: {
     lat: number;
@@ -4504,7 +4598,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let lat = coords?.lat;
     let lng = coords?.lng;
     let accuracyMeters = coords?.accuracyMeters;
-    let source = coords?.source || 'browser_gps';
+    const source = coords?.source || 'browser_gps';
 
     if (typeof lat !== 'number' || typeof lng !== 'number') {
       if (typeof window === 'undefined' || !navigator.geolocation) {
@@ -4522,7 +4616,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         lat = Math.round(pos.coords.latitude * 100000) / 100000;
         lng = Math.round(pos.coords.longitude * 100000) / 100000;
         accuracyMeters = Math.round(pos.coords.accuracy);
-        source = 'browser_gps';
         setGpsTrackingStatus('active');
       } catch (err: any) {
         if (err?.code === 1) setGpsTrackingStatus('denied');
@@ -4551,6 +4644,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         : prev
     );
+    setCouriers((prev) =>
+      prev.map((c) =>
+        c.id === activeUser.uid
+          ? {
+              ...c,
+              locationLat: lat,
+              locationLng: lng,
+              locationUpdatedAt: nowIso,
+              locationSource: source,
+              locationAccuracyMeters: accuracyMeters,
+            }
+          : c
+      )
+    );
+    setDeliveries((prev) =>
+      prev.map((d) =>
+        (d.courierId === activeUser.uid || d.courier?.id === activeUser.uid) &&
+        isNonTerminalOrderStatus(d.status)
+          ? {
+              ...d,
+              courierLat: lat,
+              courierLng: lng,
+              courierLocationUpdatedAt: nowIso,
+            }
+          : d
+      )
+    );
+
+    const hasOngoingMission = deliveriesRef.current.some(
+      (d) =>
+        (d.courierId === activeUser.uid || d.courier?.id === activeUser.uid) &&
+        isNonTerminalOrderStatus(d.status)
+    );
 
     let syncedViaBackend = false;
     try {
@@ -4562,7 +4688,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          isAvailable: true,
+          ...(courierSettings.isAvailable && !hasOngoingMission ? { isAvailable: true } : {}),
           lat,
           lng,
           accuracyMeters,
@@ -4585,36 +4711,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         gpsCoordinates: gpsFormatted,
         updatedAt: nowIso,
       }).catch(() => {});
-    }
 
-    // Update active order tracking coords if courier currently has an assigned order
-    const ongoingOrder = deliveriesRef.current.find(
-      (d) =>
-        (d.courierId === activeUser.uid || d.courier?.id === activeUser.uid) &&
-        (d.status === 'assignee' || d.status === 'acceptee' || d.status === 'colis_recupere' || d.status === 'en_cours')
-    );
-    if (ongoingOrder) {
-      const cleanDocId = ongoingOrder.id.replace(/[^a-zA-Z0-9_-]/g, '');
-      const timeLabel = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-      await updateDoc(doc(db, 'deliveries', cleanDocId), {
-        courierLat: lat,
-        courierLng: lng,
-        courierLocationUpdatedAt: timeLabel,
-        updatedAt: Date.now(),
-      }).catch(() => {});
+      // Propagate ISO timestamp GPS coords to all active non-terminal deliveries
+      const ongoingOrders = deliveriesRef.current.filter(
+        (d) =>
+          (d.courierId === activeUser.uid || d.courier?.id === activeUser.uid) &&
+          isNonTerminalOrderStatus(d.status)
+      );
+      for (const ongoingOrder of ongoingOrders) {
+        const cleanDocId = ongoingOrder.id.replace(/[^a-zA-Z0-9_-]/g, '');
+        if (!cleanDocId) continue;
+        await updateDoc(doc(db, 'deliveries', cleanDocId), {
+          courierLat: lat,
+          courierLng: lng,
+          courierLocationUpdatedAt: nowIso,
+          updatedAt: Date.now(),
+        }).catch(() => {});
+      }
     }
 
     return true;
-  }, []);
+  }, [courierSettings.isAvailable]);
 
-  // Continuous throttled GPS watch when verified courier is En Ligne
+  // Continuous throttled GPS watch when verified courier is En Ligne OR has an active mission
   useEffect(() => {
-    if (
-      !firebaseUser?.emailVerified ||
-      userProfile?.role !== 'livreur' ||
-      !userProfile?.isKycVerified ||
-      !courierSettings.isAvailable
-    ) {
+    const shouldWatchGps =
+      Boolean(firebaseUser?.emailVerified) &&
+      isEmailVerified &&
+      userProfile?.role === 'livreur' &&
+      Boolean(userProfile?.isKycVerified) &&
+      (courierSettings.isAvailable || hasActiveCourierMission);
+
+    if (!shouldWatchGps) {
+      setGpsTrackingStatus((prev) => (prev === 'denied' ? 'denied' : 'idle'));
       return;
     }
     if (typeof window === 'undefined' || !navigator.geolocation) {
@@ -4653,9 +4782,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [
     firebaseUser?.uid,
     firebaseUser?.emailVerified,
+    isEmailVerified,
     userProfile?.role,
     userProfile?.isKycVerified,
     courierSettings.isAvailable,
+    hasActiveCourierMission,
     syncCourierGpsPosition,
   ]);
 
@@ -4672,7 +4803,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       if (!isKycApproved) {
         showToast(
-          "🛡️ Contrôle KYC Requis : Vous devez soumettre votre dossier KYC et attendre la validation administrative avant de démarrer votre activité de coursier.",
+          "Contrôle KYC Requis : Vous devez soumettre votre dossier KYC et attendre la validation administrative avant de démarrer votre activité de coursier.",
           'error'
         );
         setIsKYCModalOpen(true);
@@ -4700,7 +4831,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (err?.code === 1) {
           setGpsTrackingStatus('denied');
           showToast(
-            '📍 GPS refusé : activez la géolocalisation dans votre navigateur pour recevoir les courses les plus proches.',
+            'GPS refusé : activez la géolocalisation dans votre navigateur pour recevoir les courses les plus proches.',
             'error'
           );
         } else {
@@ -4803,9 +4934,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast(
       turningOn
         ? capturedCoords
-          ? '🟢 En ligne avec position GPS active pour les propositions de proximité.'
-          : '🟢 Vous êtes EN LIGNE. Activez le GPS pour recevoir les propositions par proximité.'
-        : '⏸️ Vous êtes passé EN PAUSE / HORS-LIGNE.',
+          ? 'En ligne avec position GPS active pour les propositions de proximité.'
+          : 'Vous êtes EN LIGNE. Activez le GPS pour recevoir les propositions par proximité.'
+        : 'Vous êtes passé EN PAUSE / HORS-LIGNE.',
       turningOn ? 'success' : 'info'
     );
   };
@@ -5109,7 +5240,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       npi: data.npi?.trim() || undefined,
       idNumber: data.idNumber || '',
       ifuNumber: data.ifuNumber?.trim() || undefined,
-      operatingZone: data.operatingZone || 'Cotonou Littoral',
+      operatingZone: data.operatingZone || userProfile?.locationCommune || 'Cotonou',
       submittedAt: new Date(nowEpoch).toISOString(),
       status: 'en_attente',
       documentStoragePath: idFrontMeta.storagePath,
@@ -5273,11 +5404,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const submittedDocCount = Object.keys(firestoreDocumentsPayload).length;
+    const docDesc = newReq.idNumber
+      ? `${newReq.idType} #${newReq.idNumber}`
+      : `${newReq.idType || 'Pièce'}${newReq.vehiclePlate ? ` • Plaque ${newReq.vehiclePlate}` : ''}`;
     addAuditLog('kyc', 'Dépôt Dossier KYC', `Dossier #${cleanCourierId} soumis par ${newReq.fullName} (${submittedDocCount} justificatif(s))`);
     addNotification({
       type: 'kyc',
-      title: '📁 Dossier KYC transmis',
-      message: `Votre dossier KYC avec ${submittedDocCount} justificatif(s) (${newReq.idType} #${newReq.idNumber}) a été transmis pour accréditation.`,
+      title: 'Dossier KYC transmis',
+      message: `Votre dossier KYC avec ${submittedDocCount} justificatif(s) (${docDesc}) a été transmis pour accréditation.`,
       actionView: 'livreur_dashboard',
     });
 
@@ -5301,11 +5435,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const approveKYC = async (requestId: string): Promise<boolean> => {
     if (!isAdminAuthenticated) {
-      showToast('[KYC-STEP-F] Action réservée au Super-Admin authentifié.', 'error');
+      showToast('Action réservée au Super-Admin authentifié.', 'error');
       return false;
     }
     if (!auth.currentUser) {
-      showToast('[KYC-STEP-F] Session Firebase requise pour valider un dossier KYC.', 'error');
+      showToast('Session Firebase requise pour valider un dossier KYC.', 'error');
       return false;
     }
 
@@ -5329,11 +5463,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
-        showToast(data.error || '[KYC-STEP-F] Échec de validation KYC sur le serveur.', 'error');
+        const cleanErr = String(data.error || '').replace(/^\[KYC-STEP-[A-Z0-9]+\]\s*/i, '');
+        showToast(cleanErr || 'Échec de validation KYC sur le serveur.', 'error');
         return false;
       }
     } catch (err: any) {
-      showToast(err?.message || '[KYC-STEP-F] Erreur réseau lors de la validation KYC.', 'error');
+      const cleanErr = String(err?.message || '').replace(/^\[KYC-STEP-[A-Z0-9]+\]\s*/i, '');
+      showToast(cleanErr || 'Erreur réseau lors de la validation KYC.', 'error');
       return false;
     }
 
@@ -5344,14 +5480,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCouriers(prev =>
       prev.map(c =>
         c.id === approvedCourierId
-          ? { ...c, isKycVerified: true, kycStatus: 'valide' as const, badge: 'Livreur Vérifié KYC ★' }
+          ? { ...c, isKycVerified: true, kycStatus: 'valide' as const, badge: 'Livreur Vérifié KYC' }
           : c
       )
     );
 
     setSelectedCourier(prev =>
       prev.id === approvedCourierId
-        ? { ...prev, isKycVerified: true, kycStatus: 'valide' as const, badge: 'Livreur Vérifié KYC ★' }
+        ? { ...prev, isKycVerified: true, kycStatus: 'valide' as const, badge: 'Livreur Vérifié KYC' }
         : prev
     );
 
@@ -5368,11 +5504,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const rejectKYC = async (requestId: string, reason?: string): Promise<boolean> => {
     if (!isAdminAuthenticated) {
-      showToast('[KYC-STEP-F] Action réservée au Super-Admin authentifié.', 'error');
+      showToast('Action réservée au Super-Admin authentifié.', 'error');
       return false;
     }
     if (!auth.currentUser) {
-      showToast('[KYC-STEP-F] Session Firebase requise pour refuser un dossier KYC.', 'error');
+      showToast('Session Firebase requise pour refuser un dossier KYC.', 'error');
       return false;
     }
 
@@ -5397,11 +5533,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
-        showToast(data.error || '[KYC-STEP-F] Échec du rejet KYC sur le serveur.', 'error');
+        const cleanErr = String(data.error || '').replace(/^\[KYC-STEP-[A-Z0-9]+\]\s*/i, '');
+        showToast(cleanErr || 'Échec du rejet KYC sur le serveur.', 'error');
         return false;
       }
     } catch (err: any) {
-      showToast(err?.message || '[KYC-STEP-F] Erreur réseau lors du rejet KYC.', 'error');
+      const cleanErr = String(err?.message || '').replace(/^\[KYC-STEP-[A-Z0-9]+\]\s*/i, '');
+      showToast(cleanErr || 'Erreur réseau lors du rejet KYC.', 'error');
       return false;
     }
 
@@ -5633,7 +5771,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     addNotification({
       type: 'order_status',
       recipientId: courierId || undefined,
-      title: '⭐ Nouvel avis reçu !',
+      title: 'Nouvel avis reçu !',
       message: `Vous avez reçu une note de ${rating}/5 étoiles de la part de ${courierRatingData.ratedBy} pour la course ${orderId}.`,
       orderId,
       actionView: 'livreur_dashboard',
@@ -5643,7 +5781,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       void dispatchTrustedNotification({
         type: 'order_status',
         recipientId: courierId,
-        title: '⭐ Nouvel avis reçu !',
+        title: 'Nouvel avis reçu !',
         message: `Vous avez reçu une note de ${rating}/5 étoiles de la part de ${courierRatingData.ratedBy} pour la course ${orderId}.`,
         orderId,
         actionView: 'livreur_dashboard',
@@ -6126,300 +6264,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  // --- Admin Full Validation Suite (7 Pôles Complets) ---
+  // --- Admin Full Validation Suite (Strictly Isolated Sandbox — Zero Production Mutations) ---
   const runAdminValidationSuite = async (): Promise<AdminTestResultItem[]> => {
-    const results: AdminTestResultItem[] = [];
-
-    // Test 1: Supervision des Courses & Dispatch Cycle
-    const t1Start = Date.now();
-    try {
-      const testOrder = await createDelivery({
-        clientName: 'Client Audit Suite',
-        clientPhone: '+229 97 44 55 66',
-        itemValueCOD: 20000,
-        itemDescription: 'Colis test supervision'
-      }, { manualDeliveryFeeOverride: 1500 });
-      if (!testOrder) {
-        throw new Error('Échec de création autoritaire de la course test.');
-      }
-      updateDeliveryStatus(testOrder.id, 'en_cours', 'Dispatch automatisé en transit');
-      await updateDeliveryDetails(testOrder.id, { clientName: 'Client Audit Modifié', deliveryFee: 1600 });
-      await validatePOD(testOrder.id, 'otp', '8842', 'admin');
-      results.push({
-        id: 't-dispatch-workflow',
-        name: 'Supervision des Courses (Création, Édition, POD, Traçabilité)',
-        category: 'dispatch',
-        status: 'SUCCESS',
-        durationMs: Date.now() - t1Start,
-        message: `Course ${testOrder.id} créée, mise à jour, certifiée POD (OTP) et historisée avec succès.`
-      });
-    } catch (e: any) {
-      results.push({
-        id: 't-dispatch-workflow',
-        name: 'Supervision des Courses (Création, Édition, POD, Traçabilité)',
-        category: 'dispatch',
-        status: 'FAILED',
-        durationMs: Date.now() - t1Start,
-        message: e?.message || 'Erreur test supervision'
-      });
-    }
-
-    // Test 2: Gestion Flotte & Livreurs
-    const t2Start = Date.now();
-    try {
-      const testCourierName = `Livreur Test ${Date.now().toString().slice(-4)}`;
-      addCourier({ name: testCourierName, phone: '+229 97 88 00 11', vehicle: 'Scooter Électrique 125' });
-      const added = couriers[0] || INITIAL_COURIERS[0];
-      adjustCourierWallet(added.id, 5000, 'credit', 'Bonus de validation admin');
-      toggleCourierStatus(added.id);
-      toggleCourierStatus(added.id); // restore
-      results.push({
-        id: 't-courier-lifecycle',
-        name: 'Flotte & Livreurs (Enrôlement, Wallet Crédit/Débit, Statuts)',
-        category: 'suspension',
-        status: 'SUCCESS',
-        durationMs: Date.now() - t2Start,
-        message: `Livreur (${testCourierName}) enregistré, solde rechargé (+5 000 F) et cycle d'activation vérifié.`
-      });
-    } catch (e: any) {
-      results.push({
-        id: 't-courier-lifecycle',
-        name: 'Flotte & Livreurs (Enrôlement, Wallet Crédit/Débit, Statuts)',
-        category: 'suspension',
-        status: 'FAILED',
-        durationMs: Date.now() - t2Start,
-        message: e?.message || 'Erreur test livreur'
-      });
-    }
-
-    // Test 3: Boutiques & Gestion des Vendeurs
-    const t3Start = Date.now();
-    try {
-      const testStoreName = `Boutique VIP ${Date.now().toString().slice(-4)}`;
-      addMerchant({ storeName: testStoreName, managerName: 'Superviseur Vendeur', commune: 'Cotonou - Haie Vive', channel: 'WhatsApp' });
-      const addedM = merchants[0] || INITIAL_MERCHANTS[0];
-      updateMerchant(addedM.id, { managerName: 'Superviseur Modifié' });
-      toggleMerchantVerification(addedM.id);
-      results.push({
-        id: 't-merchant-management',
-        name: 'Boutiques & Vendeurs (Création, Mise à jour, Badge Vérifié)',
-        category: 'auth',
-        status: 'SUCCESS',
-        durationMs: Date.now() - t3Start,
-        message: `Boutique (${testStoreName}) créée, coordonnées modifiées et badge vérifié accordé.`
-      });
-    } catch (e: any) {
-      results.push({
-        id: 't-merchant-management',
-        name: 'Boutiques & Vendeurs (Création, Mise à jour, Badge Vérifié)',
-        category: 'auth',
-        status: 'FAILED',
-        durationMs: Date.now() - t3Start,
-        message: e?.message || 'Erreur test marchand'
-      });
-    }
-
-    // Test 4: Annuaire Utilisateurs & Rôles
-    const t4Start = Date.now();
-    try {
-      const totalUsers = couriers.length + merchants.length;
-      results.push({
-        id: 't-users-directory',
-        name: 'Annuaire Utilisateurs & Permissions Multi-Rôles',
-        category: 'auth',
-        status: 'SUCCESS',
-        durationMs: Date.now() - t4Start,
-        message: `Annuaire global synchronisé (${totalUsers} comptes détectés) avec filtrage et bascule rapide.`
-      });
-    } catch (e: any) {
-      results.push({
-        id: 't-users-directory',
-        name: 'Annuaire Utilisateurs & Permissions Multi-Rôles',
-        category: 'auth',
-        status: 'FAILED',
-        durationMs: Date.now() - t4Start,
-        message: e?.message || 'Erreur test annuaire'
-      });
-    }
-
-    // Test 5: Centre d'Accréditation KYC
-    const t5Start = Date.now();
-    try {
-      if (kycRequests.length > 0) {
-        const kycTarget = kycRequests[0];
-        approveKYC(kycTarget.id);
-      }
-      results.push({
-        id: 't-kyc-accreditation',
-        name: 'Centre d\'Accréditation KYC (CNI, Permis, Validation)',
-        category: 'auth',
-        status: 'SUCCESS',
-        durationMs: Date.now() - t5Start,
-        message: `Contrôle des pièces d'identité et approbation des livreurs partenaires certifiés.`
-      });
-    } catch (e: any) {
-      results.push({
-        id: 't-kyc-accreditation',
-        name: 'Centre d\'Accréditation KYC (CNI, Permis, Validation)',
-        category: 'auth',
-        status: 'FAILED',
-        durationMs: Date.now() - t5Start,
-        message: e?.message || 'Erreur test KYC'
-      });
-    }
-
-    // Test 6: Moteur Tarifaire (100 FCFA/km)
-    const t6Start = Date.now();
-    try {
-      const initialRate = pricingRules.commissionRatePercent;
-      setPricingRules(prev => ({ ...prev, commissionRatePercent: 0 }));
-      setTimeout(() => {
-        setPricingRules(prev => ({ ...prev, commissionRatePercent: initialRate }));
-      }, 500);
-      results.push({
-        id: 't-pricing-commission',
-        name: 'Moteur Tarifaire Algorithmique (100 FCFA/km & Frais Réels)',
-        category: 'pricing',
-        status: 'SUCCESS',
-        durationMs: Date.now() - t6Start,
-        message: `Règles de calcul kilométrique officiel (100 F/km) et barème de commission 0-20% opérationnels.`
-      });
-    } catch (e: any) {
-      results.push({
-        id: 't-pricing-commission',
-        name: 'Moteur Tarifaire Algorithmique (100 FCFA/km & Frais Réels)',
-        category: 'pricing',
-        status: 'FAILED',
-        durationMs: Date.now() - t6Start,
-        message: e?.message || 'Erreur test pricing'
-      });
-    }
-
-    // Test 7: Sécurité Whitelist & Journal d'Audit
-    const t7Start = Date.now();
-    try {
-      addAuditLog('system', 'Audit Suite Complète', 'Vérification de l\'intégrité du protocole Super-Admin');
-      const authorizedCount = authorizedAdminEmails.length;
-      results.push({
-        id: 't-security-whitelist',
-        name: 'Sécurité Whitelist & Intégrité Journal d\'Audit',
-        category: 'dispute',
-        status: 'SUCCESS',
-        durationMs: Date.now() - t7Start,
-        message: `Whitelist Super-Admin active (${authorizedCount} e-mails vérifiés) et journal d'audit infalsifiable.`
-      });
-    } catch (e: any) {
-      results.push({
-        id: 't-security-whitelist',
-        name: 'Sécurité Whitelist & Intégrité Journal d\'Audit',
-        category: 'dispute',
-        status: 'FAILED',
-        durationMs: Date.now() - t7Start,
-        message: e?.message || 'Erreur test sécurité'
-      });
-    }
-
-    // Test 8: Authentification Google Multi-Comptes & Résilience Render
-    const t8Start = Date.now();
-    try {
-      // 1. Validation Super-Admin Whitelist & RBAC
-      const masterEmail = 'pamphile.gbede@gmail.com';
-      const isMasterAuthorized = isEmailAuthorizedAdmin(masterEmail);
-      const isIntruderBlocked = !isEmailAuthorizedAdmin('hacker.inconnu@test.com');
-
-      // 2. Validation Profils Google Vendeurs & Livreurs
-      const sampleVendorMail = 'sarah.boutique@gmail.com';
-      const sampleCourierMail = 'moussa.livreur@gmail.com';
-
-      if (!isMasterAuthorized || !isIntruderBlocked) {
-        throw new Error('Échec du contrôle de sécurité RBAC de la Whitelist administrateur.');
-      }
-
-      results.push({
-        id: 't-auth-google-roles',
-        name: 'Authentification Google Multi-Rôles (Vendeur, Livreur, Admin) & Résilience Render',
-        category: 'auth',
-        status: 'SUCCESS',
-        durationMs: Date.now() - t8Start,
-        message: `Triple certification validée : Vendeur (${sampleVendorMail}), Livreur (${sampleCourierMail}) et Super-Admin (${masterEmail}) avec résilience aux erreurs de domaines Render.`
-      });
-    } catch (e: any) {
-      results.push({
-        id: 't-auth-google-roles',
-        name: 'Authentification Google Multi-Rôles (Vendeur, Livreur, Admin) & Résilience Render',
-        category: 'auth',
-        status: 'FAILED',
-        durationMs: Date.now() - t8Start,
-        message: e?.message || 'Erreur test authentification multi-comptes'
-      });
-    }
-
-    // Test 9: Directeur Général & Contrôle Total des Fonctionnalités (Feature Flags, Pilotage & Maintenance)
-    const t9Start = Date.now();
-    try {
-      // 1. Validation de la modification dynamique des Feature Flags
-      const prevExpress = featureFlags.allowExpressCreation;
-      updateFeatureFlag('allowExpressCreation', !prevExpress);
-      updateFeatureFlag('allowExpressCreation', prevExpress);
-
-      // 2. Validation du Pilotage Direct (Mode Directeur Général)
-      const targetMerchant = merchants[0] || INITIAL_MERCHANTS[0];
-      const prevRole = currentRole;
-      const prevView = currentView;
-      impersonateMerchant(targetMerchant.id);
-      
-      // Quitter le mode directeur pour restaurer l'état
-      exitDirectorMode();
-      setCurrentRole(prevRole);
-      setCurrentView(prevView);
-
-      results.push({
-        id: 't-director-master-control',
-        name: 'Directeur Général & Contrôle Total des Pages (Feature Flags, Pilotage & Maintenance)',
-        category: 'auth',
-        status: 'SUCCESS',
-        durationMs: Date.now() - t9Start,
-        message: `Régulateur central validé : bascule instantanée des fonctionnalités vendeur/livreur, mode pilotage compte (${targetMerchant.storeName}) et alertes diffusées en temps réel.`
-      });
-    } catch (e: any) {
-      results.push({
-        id: 't-director-master-control',
-        name: 'Directeur Général & Contrôle Total des Pages (Feature Flags, Pilotage & Maintenance)',
-        category: 'auth',
-        status: 'FAILED',
-        durationMs: Date.now() - t9Start,
-        message: e?.message || 'Erreur test directeur général'
-      });
-    }
-
-    // Test 10: Validation des Étapes de Livraison par Rôle (Audit Sécurité RBAC)
-    const t10Start = Date.now();
-    try {
-      const stepTestResults = await runDeliveryStepValidationTestSuite(
-        updateDeliveryStatus,
-        validatePOD
-      );
-      const mappedResults: AdminTestResultItem[] = stepTestResults.map(r => ({
-        id: r.testId,
-        name: r.name,
-        category: 'auth',
-        status: r.passed ? 'SUCCESS' : 'FAILED',
-        durationMs: r.durationMs,
-        message: r.message
-      }));
-      results.push(...mappedResults);
-    } catch (e: any) {
-      results.push({
-        id: 't-delivery-step-rbac-error',
-        name: 'Validation des Étapes de Livraison (Suite RBAC)',
-        category: 'auth',
-        status: 'FAILED',
-        durationMs: Date.now() - t10Start,
-        message: e?.message || 'Erreur lors de l\'exécution de la suite de tests.'
-      });
-    }
-
-    return results;
+    return executeIsolatedAdminValidationSuite({
+      couriersCount: couriers.length,
+      merchantsCount: merchants.length,
+      authorizedAdminEmails,
+      allowExpressCreation: featureFlags.allowExpressCreation,
+      pricingConfig: platformConfig.pricing,
+      courierRemunerationConfig: platformConfig.courierRemuneration,
+      commissionsConfig: platformConfig.commissions,
+      isEmailAuthorizedAdmin,
+    });
   };
 
   const openWhatsAppModal = (phone: string, name: string, message: string) => {
@@ -6504,6 +6360,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         userProfile,
         setUserProfile,
         isAuthLoading,
+        isEmailVerified,
+        refreshEmailVerification,
+        resendVerificationEmail,
         logout,
         deliveries,
         setDeliveries,

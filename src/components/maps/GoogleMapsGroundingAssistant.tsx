@@ -1,5 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertCircle,
+  BadgeCheck,
+  ChevronDown,
+  ChevronUp,
+  Compass,
+  Crosshair,
+  ExternalLink,
+  Hourglass,
+  LocateFixed,
+  MapPin,
+  MessageSquare,
+  Search,
+} from 'lucide-react';
+import {
   MapsGroundingContext,
   MapsGroundingPlaceSource,
   MapsGroundingResult,
@@ -226,7 +240,7 @@ export const GoogleMapsGroundingAssistant: React.FC<GoogleMapsGroundingAssistant
           className="flex items-center gap-2 text-left flex-1 min-w-0 cursor-pointer"
         >
           <span className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-2xs">
-            <span className="material-symbols-outlined text-base">travel_explore</span>
+            <Compass className="w-4 h-4" />
           </span>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
@@ -251,9 +265,7 @@ export const GoogleMapsGroundingAssistant: React.FC<GoogleMapsGroundingAssistant
           className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-indigo-700 dark:text-indigo-300 bg-white dark:bg-slate-800 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-50 dark:hover:bg-slate-700 transition-colors shrink-0 cursor-pointer flex items-center gap-1"
         >
           <span>{isCollapsed ? 'Ouvrir' : 'Réduire'}</span>
-          <span className="material-symbols-outlined text-sm">
-            {isCollapsed ? 'expand_more' : 'expand_less'}
-          </span>
+          {isCollapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
         </button>
       </div>
 
@@ -279,9 +291,7 @@ export const GoogleMapsGroundingAssistant: React.FC<GoogleMapsGroundingAssistant
           {/* Barre de recherche + GPS */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
             <div className="relative flex-1">
-              <span className="material-symbols-outlined text-base text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">
-                search
-              </span>
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={queryInput}
@@ -310,9 +320,7 @@ export const GoogleMapsGroundingAssistant: React.FC<GoogleMapsGroundingAssistant
                     : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
                 }`}
               >
-                <span className="material-symbols-outlined text-sm">
-                  {locatingGps ? 'hourglass_top' : 'my_location'}
-                </span>
+                {locatingGps ? <Hourglass className="w-3.5 h-3.5" /> : <LocateFixed className="w-3.5 h-3.5" />}
                 <span>{useDeviceGps && gpsCoords ? 'GPS Actif' : 'Mon GPS'}</span>
               </button>
 
@@ -329,7 +337,7 @@ export const GoogleMapsGroundingAssistant: React.FC<GoogleMapsGroundingAssistant
                   </>
                 ) : (
                   <>
-                    <span className="material-symbols-outlined text-sm">pin_drop</span>
+                    <MapPin className="w-3.5 h-3.5" />
                     <span>Vérifier sur Maps</span>
                   </>
                 )}
@@ -340,7 +348,7 @@ export const GoogleMapsGroundingAssistant: React.FC<GoogleMapsGroundingAssistant
           {/* Info coordonnées de contexte */}
           {effectiveCoords && (
             <div className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 flex-wrap">
-              <span className="material-symbols-outlined text-xs text-indigo-500">location_searching</span>
+              <Crosshair className="w-3.5 h-3.5 text-indigo-500" />
               <span>
                 Zone de recherche ancrée sur {useDeviceGps && gpsCoords ? 'votre GPS' : 'la carte'} (
                 {effectiveCoords.lat.toFixed(4)}, {effectiveCoords.lng.toFixed(4)})
@@ -352,7 +360,7 @@ export const GoogleMapsGroundingAssistant: React.FC<GoogleMapsGroundingAssistant
           {/* Erreur */}
           {errorMsg && (
             <div className="p-2.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-[11px] font-semibold text-red-700 dark:text-red-300 flex items-start gap-2">
-              <span className="material-symbols-outlined text-sm shrink-0 mt-0.5">error</span>
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{errorMsg}</span>
             </div>
           )}
@@ -369,7 +377,7 @@ export const GoogleMapsGroundingAssistant: React.FC<GoogleMapsGroundingAssistant
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-extrabold text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1">
-                      <span className="material-symbols-outlined text-sm text-emerald-600">verified</span>
+                      <BadgeCheck className="w-4 h-4 text-emerald-600" />
                       <span>Sources Google Maps ({validPlaces.length})</span>
                     </span>
                   </div>
@@ -386,7 +394,7 @@ export const GoogleMapsGroundingAssistant: React.FC<GoogleMapsGroundingAssistant
                           className="flex items-center gap-2 min-w-0 flex-1 group"
                         >
                           <span className="w-7 h-7 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-                            <span className="material-symbols-outlined text-sm">place</span>
+                            <MapPin className="w-3.5 h-3.5" />
                           </span>
                           <div className="min-w-0 flex-1">
                             <p className="text-xs font-bold text-blue-700 dark:text-blue-400 group-hover:underline truncate">
@@ -398,9 +406,7 @@ export const GoogleMapsGroundingAssistant: React.FC<GoogleMapsGroundingAssistant
                               </p>
                             )}
                           </div>
-                          <span className="material-symbols-outlined text-xs text-slate-400 group-hover:text-blue-600 shrink-0">
-                            open_in_new
-                          </span>
+                          <ExternalLink className="w-3.5 h-3.5 text-slate-400 group-hover:text-blue-600 shrink-0" />
                         </a>
 
                         {onSelectPlace && (
@@ -422,7 +428,7 @@ export const GoogleMapsGroundingAssistant: React.FC<GoogleMapsGroundingAssistant
               {validSnippets.length > 0 && (
                 <div className="space-y-1.5">
                   <span className="text-[11px] font-extrabold text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1">
-                    <span className="material-symbols-outlined text-sm text-amber-500">reviews</span>
+                    <MessageSquare className="w-4 h-4 text-amber-500" />
                     <span>Repères &amp; Avis Google Maps ({validSnippets.length})</span>
                   </span>
                   <div className="space-y-1.5">
@@ -436,7 +442,7 @@ export const GoogleMapsGroundingAssistant: React.FC<GoogleMapsGroundingAssistant
                       >
                         <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-amber-900 dark:text-amber-300">
                           <span className="truncate">{snippet.title || 'Extrait Google Maps'}</span>
-                          <span className="material-symbols-outlined text-xs shrink-0">open_in_new</span>
+                          <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                         </div>
                         {snippet.text && (
                           <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 line-clamp-2">

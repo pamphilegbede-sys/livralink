@@ -1,4 +1,5 @@
 import React from 'react';
+import { AlertTriangle, CheckCircle2, Info } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
 export const Toast: React.FC = () => {
@@ -12,10 +13,16 @@ export const Toast: React.FC = () => {
     error: 'bg-[#ba1a1a] text-white border-[#ffdad6]/40',
   };
 
-  const icons = {
-    success: 'check_circle',
-    info: 'info',
-    error: 'warning',
+  const renderIcon = () => {
+    switch (toastMessage.type) {
+      case 'success':
+        return <CheckCircle2 className="w-4 h-4 shrink-0" />;
+      case 'error':
+        return <AlertTriangle className="w-4 h-4 shrink-0" />;
+      case 'info':
+      default:
+        return <Info className="w-4 h-4 shrink-0" />;
+    }
   };
 
   return (
@@ -25,9 +32,7 @@ export const Toast: React.FC = () => {
           bgColors[toastMessage.type]
         }`}
       >
-        <span className="material-symbols-outlined text-lg" data-icon={icons[toastMessage.type]}>
-          {icons[toastMessage.type]}
-        </span>
+        {renderIcon()}
         <span>{toastMessage.text}</span>
       </div>
     </div>

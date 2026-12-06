@@ -5,6 +5,28 @@ import { VirtualList } from '../common/VirtualList';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { DeliveryOrder } from '../../types';
 import { downloadCsvFile } from '../../utils/csvExport';
+import {
+  BadgeCheck,
+  Banknote,
+  BarChart3,
+  Camera,
+  Check,
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  Download,
+  History,
+  KeyRound,
+  MapPin,
+  Package,
+  PenLine,
+  Search,
+  SearchX,
+  Star,
+  Store,
+  Wallet,
+  X,
+} from 'lucide-react';
 
 const DeliveryHistoryCard = React.memo<{
   order: DeliveryOrder;
@@ -21,11 +43,13 @@ const DeliveryHistoryCard = React.memo<{
           <span className="font-extrabold text-sm text-blue-700 dark:text-blue-400 font-mono">
             {order.id}
           </span>
-          <span className="px-2.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300 text-[11px] font-bold">
-            🕒 {podValidatedAt}
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300 text-[11px] font-bold">
+            <Clock className="w-3 h-3" />
+            <span>{podValidatedAt}</span>
           </span>
-          <span className="px-2.5 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-[11px] font-bold border border-emerald-200 dark:border-emerald-800">
-            ✓ Preuve POD Validée
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-[11px] font-bold border border-emerald-200 dark:border-emerald-800">
+            <Check className="w-3 h-3" />
+            <span>Preuve POD Validée</span>
           </span>
         </div>
 
@@ -41,27 +65,29 @@ const DeliveryHistoryCard = React.memo<{
       {/* Route & Trajet Details */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 text-xs">
         <div className="flex items-start gap-2">
-          <span className="material-symbols-outlined text-amber-500 text-base shrink-0 mt-0.5">storefront</span>
+          <Store className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
           <div>
             <p className="text-[10px] font-bold text-slate-400 uppercase">Collecte (Boutique Vendeur)</p>
             <p className="font-bold text-slate-900 dark:text-white">
               {order.pickupLocation.name || 'Boutique Vendeur'}
             </p>
-            <p className="text-slate-500 dark:text-slate-400 truncate">
-              📍 {order.pickupLocation.commune}
+            <p className="text-slate-500 dark:text-slate-400 truncate flex items-center gap-1">
+              <MapPin className="w-3 h-3 shrink-0" />
+              <span className="truncate">{order.pickupLocation.commune}</span>
             </p>
           </div>
         </div>
 
         <div className="flex items-start gap-2">
-          <span className="material-symbols-outlined text-blue-500 text-base shrink-0 mt-0.5">location_on</span>
+          <MapPin className="w-4 h-4 text-blue-500 shrink-0 mt-0.5" />
           <div>
             <p className="text-[10px] font-bold text-slate-400 uppercase">Livraison (Client Final)</p>
             <p className="font-bold text-slate-900 dark:text-white">
               {order.clientName}
             </p>
-            <p className="text-slate-500 dark:text-slate-400 truncate">
-              📍 {order.dropoffLocation.commune} ({order.dropoffLocation.address})
+            <p className="text-slate-500 dark:text-slate-400 truncate flex items-center gap-1">
+              <MapPin className="w-3 h-3 shrink-0" />
+              <span className="truncate">{order.dropoffLocation.commune} ({order.dropoffLocation.address})</span>
             </p>
           </div>
         </div>
@@ -70,22 +96,26 @@ const DeliveryHistoryCard = React.memo<{
       {/* Object Description & COD / Rating Status */}
       <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-semibold border border-slate-200 dark:border-slate-700">
-            📦 {order.itemDescription} ({order.itemWeightKg || 1} kg)
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-semibold border border-slate-200 dark:border-slate-700">
+            <Package className="w-3.5 h-3.5 text-slate-500" />
+            <span>{order.itemDescription} ({order.itemWeightKg || 1} kg)</span>
           </span>
           {order.itemValueCOD > 0 ? (
-            <span className="px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-bold border border-amber-200 dark:border-amber-800">
-              💵 COD Perçu : {order.itemValueCOD.toLocaleString('fr-FR')} FCFA
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-bold border border-amber-200 dark:border-amber-800">
+              <Banknote className="w-3.5 h-3.5" />
+              <span>COD Perçu : {order.itemValueCOD.toLocaleString('fr-FR')} FCFA</span>
             </span>
           ) : (
-            <span className="px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-bold border border-blue-200 dark:border-blue-800">
-              💳 Payé en ligne
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-bold border border-blue-200 dark:border-blue-800">
+              <CreditCard className="w-3.5 h-3.5" />
+              <span>Payé en ligne</span>
             </span>
           )}
 
           {order.courierRating && (
-            <span className="px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-950 text-amber-900 dark:text-amber-200 font-extrabold flex items-center gap-1 border border-amber-300 dark:border-amber-700">
-              ⭐ {order.courierRating.rating}.0 / 5
+            <span className="px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-950 text-amber-900 dark:text-amber-200 font-extrabold inline-flex items-center gap-1 border border-amber-300 dark:border-amber-700">
+              <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-600" />
+              <span>{order.courierRating.rating}.0 / 5</span>
               {order.courierRating.comment && <span className="text-[10px] font-normal italic">("{order.courierRating.comment}")</span>}
             </span>
           )}
@@ -97,7 +127,7 @@ const DeliveryHistoryCard = React.memo<{
             onClick={() => onInspectPod(order)}
             className="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-bold transition-all flex items-center gap-1 cursor-pointer"
           >
-            <span className="material-symbols-outlined text-sm text-blue-600 dark:text-blue-400">verified</span>
+            <BadgeCheck className="w-4 h-4 text-blue-600 dark:text-blue-400" />
             <span>Inspecter Preuve POD</span>
           </button>
         </div>
@@ -271,7 +301,7 @@ export const LivreurDeliveryHistory: React.FC<{
       rows
     );
 
-    showToast('📈 Export CSV de l\'historique téléchargé avec succès !', 'success');
+    showToast('Export CSV de l\'historique téléchargé avec succès.', 'success');
   };
 
   return (
@@ -280,7 +310,7 @@ export const LivreurDeliveryHistory: React.FC<{
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-2xl bg-indigo-50 dark:bg-indigo-950/80 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
-            <span className="material-symbols-outlined text-2xl">history_edu</span>
+            <History className="w-5 h-5" />
           </div>
           <div>
             <h2 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
@@ -301,7 +331,7 @@ export const LivreurDeliveryHistory: React.FC<{
           className="px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-95 shadow-2xs"
           title="Télécharger le rapport détaillé sous format CSV"
         >
-          <span className="material-symbols-outlined text-base text-emerald-600 dark:text-emerald-400">download</span>
+          <Download className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
           <span>Exporter (CSV)</span>
         </button>
       </div>
@@ -312,7 +342,7 @@ export const LivreurDeliveryHistory: React.FC<{
         <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 space-y-1">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold">
             <span>Missions Livrées</span>
-            <span className="material-symbols-outlined text-lg text-blue-600 dark:text-blue-400">task_alt</span>
+            <CheckCircle2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
           </div>
           <p className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
             {totalCount} <span className="text-xs font-normal text-slate-400">course{totalCount > 1 ? 's' : ''}</span>
@@ -327,7 +357,7 @@ export const LivreurDeliveryHistory: React.FC<{
         <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-emerald-950/40 dark:to-teal-950/20 border border-emerald-200/80 dark:border-emerald-900/50 space-y-1">
           <div className="flex items-center justify-between text-xs text-emerald-800 dark:text-emerald-300 font-bold">
             <span>Total Gains Net</span>
-            <span className="material-symbols-outlined text-lg text-emerald-600 dark:text-emerald-400">payments</span>
+            <CreditCard className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
           </div>
           <p className="text-xl sm:text-2xl font-black text-emerald-900 dark:text-emerald-300 tracking-tight">
             {totalEarnedNet.toLocaleString('fr-FR')} <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400">FCFA</span>
@@ -341,7 +371,7 @@ export const LivreurDeliveryHistory: React.FC<{
         <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 space-y-1">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold">
             <span>Moyenne / Course</span>
-            <span className="material-symbols-outlined text-lg text-indigo-600 dark:text-indigo-400">equalizer</span>
+            <BarChart3 className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
           </div>
           <p className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
             {avgEarning.toLocaleString('fr-FR')} <span className="text-xs font-normal text-slate-400">FCFA</span>
@@ -355,7 +385,7 @@ export const LivreurDeliveryHistory: React.FC<{
         <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 space-y-1">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold">
             <span>COD Espèces Collecté</span>
-            <span className="material-symbols-outlined text-lg text-amber-600 dark:text-amber-400">account_balance_wallet</span>
+            <Wallet className="w-4 h-4 text-amber-600 dark:text-amber-400" />
           </div>
           <p className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
             {totalCODCollected.toLocaleString('fr-FR')} <span className="text-xs font-normal text-slate-400">FCFA</span>
@@ -372,7 +402,7 @@ export const LivreurDeliveryHistory: React.FC<{
         <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
           {/* Keyword Search Input */}
           <div className="relative flex-1">
-            <span className="material-symbols-outlined absolute left-3 top-2.5 text-slate-400 text-lg">search</span>
+            <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
             <input
               type="text"
               value={searchQuery}
@@ -384,9 +414,10 @@ export const LivreurDeliveryHistory: React.FC<{
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs"
+                className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5"
+                aria-label="Effacer la recherche"
               >
-                ✕
+                <X className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
@@ -487,8 +518,8 @@ export const LivreurDeliveryHistory: React.FC<{
             >
               <option value="recent">Plus récentes d'abord</option>
               <option value="ancien">Plus anciennes d'abord</option>
-              <option value="montant_desc">Gains les plus élevés (⬇)</option>
-              <option value="montant_asc">Gains les plus bas (⬆)</option>
+              <option value="montant_desc">Gains les plus élevés</option>
+              <option value="montant_asc">Gains les plus bas</option>
             </select>
           </div>
         </div>
@@ -498,7 +529,7 @@ export const LivreurDeliveryHistory: React.FC<{
       {filteredDeliveries.length === 0 ? (
         <div className="p-8 text-center rounded-2xl border-2 border-dashed border-slate-200 dark:border-slate-800 space-y-3">
           <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 mx-auto flex items-center justify-center">
-            <span className="material-symbols-outlined text-2xl">search_off</span>
+            <SearchX className="w-6 h-6" />
           </div>
           <p className="text-sm font-bold text-slate-800 dark:text-slate-200">
             Aucune livraison terminée ne correspond aux filtres appliqués
@@ -541,7 +572,7 @@ export const LivreurDeliveryHistory: React.FC<{
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 flex items-center justify-center font-bold text-sm">
-                  ✓
+                  <Check className="w-4 h-4" />
                 </div>
                 <div>
                   <h3 className="font-extrabold text-slate-900 dark:text-white text-base">
@@ -555,19 +586,23 @@ export const LivreurDeliveryHistory: React.FC<{
               <button
                 type="button"
                 onClick={() => setInspectPodOrder(null)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xl font-bold"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                aria-label="Fermer"
               >
-                ✕
+                <X className="w-5 h-5" />
               </button>
             </div>
 
             <div className="space-y-3 text-xs">
               <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800 space-y-1">
                 <p className="text-[10px] font-bold text-slate-400 uppercase">Code Secret OTP Client</p>
-                <p className="font-extrabold text-emerald-600 text-sm tracking-widest font-mono">
-                  🔑 {inspectPodOrder.podData?.otpCode && inspectPodOrder.podData.otpCode !== '••••'
-                    ? `#${inspectPodOrder.podData.otpCode}`
-                    : (inspectPodOrder.podData?.otpVerified ? '•••• (Certifié OTP)' : 'Non renseigné')}
+                <p className="font-extrabold text-emerald-600 text-sm tracking-widest font-mono flex items-center gap-1.5">
+                  <KeyRound className="w-4 h-4 shrink-0" />
+                  <span>
+                    {inspectPodOrder.podData?.otpCode && inspectPodOrder.podData.otpCode !== '••••'
+                      ? `#${inspectPodOrder.podData.otpCode}`
+                      : (inspectPodOrder.podData?.otpVerified ? '•••• (Certifié OTP)' : 'Non renseigné')}
+                  </span>
                 </p>
               </div>
 
@@ -581,8 +616,9 @@ export const LivreurDeliveryHistory: React.FC<{
                     className="w-full h-40 object-cover rounded-xl border border-slate-200 dark:border-slate-700"
                   />
                 ) : (
-                  <div className="w-full h-32 rounded-xl bg-slate-200 dark:bg-slate-700 flex items-center justify-center text-slate-500 font-medium">
-                    📸 Photo horodatée certifiée en base de données
+                  <div className="w-full h-32 rounded-xl bg-slate-200 dark:bg-slate-700 flex items-center justify-center gap-2 text-slate-500 font-medium">
+                    <Camera className="w-4 h-4" />
+                    <span>Photo horodatée certifiée en base de données</span>
                   </div>
                 )}
               </div>
@@ -599,8 +635,9 @@ export const LivreurDeliveryHistory: React.FC<{
                     className="w-full h-20 object-contain bg-white rounded-xl border border-slate-200 p-2"
                   />
                 ) : (
-                  <div className="p-2 bg-white rounded-xl text-slate-700 font-serif italic text-center font-bold">
-                    ✍️ Signature manuscrite validée par {inspectPodOrder.clientName}
+                  <div className="p-2 bg-white rounded-xl text-slate-700 font-serif italic text-center font-bold flex items-center justify-center gap-1.5">
+                    <PenLine className="w-3.5 h-3.5" />
+                    <span>Signature manuscrite validée par {inspectPodOrder.clientName}</span>
                   </div>
                 )}
               </div>

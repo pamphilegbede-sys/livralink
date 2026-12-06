@@ -1457,7 +1457,7 @@ export async function runKycGeminiAnalysis(options: RunKycGeminiAnalysisOptions)
           'Contrôles attendus :',
           '- Identifier chaque document fourni, évaluer sa lisibilité et la confiance de lecture.',
           '- Extraire nom, prénoms, numéros de pièce/NPI, dates de naissance/délivrance/expiration et, si le permis est fourni, ses catégories et dates.',
-          '- Comparer aux données déclarées (nom, prénom, numéro pièce/NPI, plaque) et vérifier les dates par rapport à referenceDateIso.',
+          '- Comparer aux données déclarées renseignées (nom, prénom, type de pièce, plaque si présente sur un document) et vérifier les dates par rapport à referenceDateIso. Ne signale pas comme erreur les champs non saisis (valeurs vides dans declared_dossier_json).',
           '- Ne prendre aucune décision d’approbation ou de rejet.',
         ].join('\n'),
       },

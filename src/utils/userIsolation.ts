@@ -117,7 +117,7 @@ export const createFreshCourierEntity = (profile: Partial<UserProfile> & { uid: 
     priceFCFA: 2000,
     commissionFCFA: 0,
     netEarningFCFA: 2000,
-    badge: isKycAccredited ? 'Livreur Vérifié KYC ★' : 'Nouveau Livreur',
+    badge: isKycAccredited ? 'Livreur Vérifié KYC' : 'Nouveau Livreur',
     isKycVerified: isKycAccredited,
     createdAt: new Date().toISOString().split('T')[0],
   };

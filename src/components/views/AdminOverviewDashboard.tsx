@@ -2,6 +2,20 @@ import React, { useState, useMemo } from 'react';
 import { useApp, AdminTab } from '../../context/AppContext';
 import { buildMerchantReportSummaries, formatShortDateFr } from '../../utils/adminReconciliation';
 import { filterItemsByTimeframe } from '../../utils/csvExport';
+import {
+  AlertTriangle,
+  Bike,
+  CreditCard,
+  Crown,
+  FlaskConical,
+  Gavel,
+  IdCard,
+  RefreshCw,
+  SlidersHorizontal,
+  Store,
+  Truck,
+  Users,
+} from 'lucide-react';
 
 interface AdminOverviewDashboardProps {
   onNavigateTab?: (tab: AdminTab) => void;
@@ -140,7 +154,7 @@ export const AdminOverviewDashboard: React.FC<AdminOverviewDashboardProps> = ({ 
         id: `deliv-${d.id}-${idx}`,
         category: 'delivery',
         title: `Course ${d.id} · ${d.status === 'livree' ? 'Livrée (POD)' : d.status === 'en_cours' ? 'En livraison' : 'En attente'}`,
-        subtitle: `${d.pickupLocation.commune} ➔ ${d.dropoffLocation.commune} (${(d.itemValueCOD || 0).toLocaleString('fr-FR')} FCFA)`,
+        subtitle: `${d.pickupLocation.commune} → ${d.dropoffLocation.commune} (${(d.itemValueCOD || 0).toLocaleString('fr-FR')} FCFA)`,
         time: formattedDeliveryTime || '—',
         statusText: d.status.toUpperCase(),
         rawDate: Number.isNaN(parsedDeliveryTs) ? Date.now() - idx * 3600000 : parsedDeliveryTs,
@@ -232,7 +246,7 @@ export const AdminOverviewDashboard: React.FC<AdminOverviewDashboardProps> = ({ 
             className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 font-medium text-xs shadow-2xs flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
             title="Synchroniser les comptes inscrits et rapports depuis Firebase"
           >
-            <span className={`material-symbols-outlined text-base ${isSyncingAdminData ? 'animate-spin' : ''}`}>sync</span>
+            <RefreshCw className={`w-4 h-4 ${isSyncingAdminData ? 'animate-spin' : ''}`} />
             <span>{isSyncingAdminData ? 'Synchro...' : 'Synchroniser'}</span>
           </button>
         </div>
@@ -243,7 +257,7 @@ export const AdminOverviewDashboard: React.FC<AdminOverviewDashboardProps> = ({ 
         <section className="bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 rounded-2xl p-4 space-y-2 text-xs text-amber-950 dark:text-amber-200 shadow-xs">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 font-bold">
-              <span className="material-symbols-outlined text-amber-600 dark:text-amber-400 text-lg">warning</span>
+              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
               <span>Alerte de synchronisation Firebase / Backend ({adminSyncWarnings.length})</span>
             </div>
             <button
@@ -273,7 +287,7 @@ export const AdminOverviewDashboard: React.FC<AdminOverviewDashboardProps> = ({ 
           <div>
             <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-2">
               <span className="font-medium">FLUX OPÉRATIONNEL</span>
-              <span className="material-symbols-outlined text-blue-600 text-lg">local_shipping</span>
+              <Truck className="w-4 h-4 text-blue-600" />
             </div>
             <div className="text-3xl font-bold font-mono tabular-nums text-slate-900 dark:text-white">
               {activeDeliveries.length}
@@ -296,7 +310,7 @@ export const AdminOverviewDashboard: React.FC<AdminOverviewDashboardProps> = ({ 
           <div>
             <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-2">
               <span className="font-medium">ÉCONOMIE PLATEFORME</span>
-              <span className="material-symbols-outlined text-emerald-600 text-lg">payments</span>
+              <CreditCard className="w-4 h-4 text-emerald-600" />
             </div>
             <div className="text-3xl font-bold font-mono tabular-nums text-slate-900 dark:text-white">
               {totalVolumeCOD.toLocaleString('fr-FR')} <span className="text-sm font-normal text-slate-400">FCFA</span>
@@ -319,7 +333,7 @@ export const AdminOverviewDashboard: React.FC<AdminOverviewDashboardProps> = ({ 
           <div>
             <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-2">
               <span className="font-medium">ÉCOSYSTÈME</span>
-              <span className="material-symbols-outlined text-purple-600 text-lg">group</span>
+              <Users className="w-4 h-4 text-purple-600" />
             </div>
             <div className="text-3xl font-bold font-mono tabular-nums text-slate-900 dark:text-white">
               {totalUsersCount}
@@ -427,7 +441,7 @@ export const AdminOverviewDashboard: React.FC<AdminOverviewDashboardProps> = ({ 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
           <div>
             <h2 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
-              <span className="material-symbols-outlined text-emerald-600 text-lg">storefront</span>
+              <Store className="w-4 h-4 text-emerald-600" />
               <span>Rapports Vendeurs &amp; Nouvelles Inscriptions ({merchantReports.length})</span>
               {newMerchantsTodayCount > 0 && (
                 <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
@@ -528,7 +542,7 @@ export const AdminOverviewDashboard: React.FC<AdminOverviewDashboardProps> = ({ 
             onClick={() => navigateToTab('deliveries')}
             className="p-3 bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors"
           >
-            <span className="material-symbols-outlined text-blue-600 text-lg">local_shipping</span>
+            <Truck className="w-4 h-4 text-blue-600" />
             <span className="font-medium text-slate-800 dark:text-slate-200">Courses ({deliveries.length})</span>
           </button>
 
@@ -537,7 +551,7 @@ export const AdminOverviewDashboard: React.FC<AdminOverviewDashboardProps> = ({ 
             onClick={() => navigateToTab('couriers')}
             className="p-3 bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors"
           >
-            <span className="material-symbols-outlined text-blue-600 text-lg">two_wheeler</span>
+            <Bike className="w-4 h-4 text-blue-600" />
             <span className="font-medium text-slate-800 dark:text-slate-200">Livreurs ({couriers.length})</span>
           </button>
 
@@ -546,7 +560,7 @@ export const AdminOverviewDashboard: React.FC<AdminOverviewDashboardProps> = ({ 
             onClick={() => navigateToTab('merchants')}
             className="p-3 bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors"
           >
-            <span className="material-symbols-outlined text-emerald-600 text-lg">storefront</span>
+            <Store className="w-4 h-4 text-emerald-600" />
             <span className="font-medium text-slate-800 dark:text-slate-200">Vendeurs ({merchants.length})</span>
           </button>
 
@@ -555,7 +569,7 @@ export const AdminOverviewDashboard: React.FC<AdminOverviewDashboardProps> = ({ 
             onClick={() => navigateToTab('features')}
             className="p-3 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100/60 rounded-xl flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors"
           >
-            <span className="text-base">👑</span>
+            <Crown className="w-4 h-4 text-amber-600" />
             <span className="font-medium text-amber-900 dark:text-amber-200">Directeur</span>
           </button>
 
@@ -564,7 +578,7 @@ export const AdminOverviewDashboard: React.FC<AdminOverviewDashboardProps> = ({ 
             onClick={() => navigateToTab('kyc')}
             className="p-3 bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors"
           >
-            <span className="material-symbols-outlined text-purple-600 text-lg">badge</span>
+            <IdCard className="w-4 h-4 text-purple-600" />
             <span className="font-medium text-slate-800 dark:text-slate-200">KYC ({pendingKycCount})</span>
           </button>
 
@@ -573,7 +587,7 @@ export const AdminOverviewDashboard: React.FC<AdminOverviewDashboardProps> = ({ 
             onClick={() => navigateToTab('pricing')}
             className="p-3 bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors"
           >
-            <span className="material-symbols-outlined text-emerald-600 text-lg">tune</span>
+            <SlidersHorizontal className="w-4 h-4 text-emerald-600" />
             <span className="font-medium text-slate-800 dark:text-slate-200">Tarifs</span>
           </button>
 
@@ -582,7 +596,7 @@ export const AdminOverviewDashboard: React.FC<AdminOverviewDashboardProps> = ({ 
             onClick={() => navigateToTab('disputes')}
             className="p-3 bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors"
           >
-            <span className="material-symbols-outlined text-red-600 text-lg">gavel</span>
+            <Gavel className="w-4 h-4 text-red-600" />
             <span className="font-medium text-slate-800 dark:text-slate-200">Litiges ({disputeOrders.length})</span>
           </button>
 
@@ -591,7 +605,7 @@ export const AdminOverviewDashboard: React.FC<AdminOverviewDashboardProps> = ({ 
             onClick={() => navigateToTab('tests')}
             className="p-3 bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors"
           >
-            <span className="material-symbols-outlined text-indigo-600 text-lg">science</span>
+            <FlaskConical className="w-4 h-4 text-indigo-600" />
             <span className="font-medium text-slate-800 dark:text-slate-200">Tests</span>
           </button>
         </div>

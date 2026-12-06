@@ -48,6 +48,12 @@ import {
   verifyGeminiBackendAuth,
 } from './src/server/kycGeminiAnalysis';
 import {
+  buildHttpSecurityHeaders,
+  extractHttpsOrigin,
+  generateCspNonce,
+  injectCspNonceIntoHtml,
+} from './src/server/securityHeaders';
+import {
   MapsGroundingGeneratorFn,
   queryMapsGroundingWithGemini,
   setMapsGroundingGeneratorForTests,
@@ -120,6 +126,7 @@ if (fs.existsSync(envPath)) {
 console.log('[SERVER INIT] Gmail SMTP User configuré:', (process.env.GMAIL_SMTP_USER || process.env.SMTP_USER) ? 'OUI' : 'NON');
 
 export const app = express();
+app.disable('x-powered-by');
 // Configure Express trust proxy for Firebase App Hosting / Cloud Run / GFE reverse proxy hops
 app.set('trust proxy', resolveTrustProxySetting());
 // In AI Studio and Cloud Run environments, DEFAULT_APP_PORT is 3000, while PORT=8080 is reserved for Nginx.
@@ -231,16 +238,21 @@ app.use('/api', (req, res, next) => {
 });
 
 app.use((req, res, next) => {
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Content-Security-Policy', "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https:;");
-  // For API and healthcheck endpoints, enforce strict X-Frame-Options protection
-  // For UI / frontend pages, do not block iframe embedding in AI Studio preview
-  if (req.path.startsWith('/api/') || req.path === '/healthz') {
-    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-  }
-  res.setHeader('X-XSS-Protection', '0');
-  res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
-  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  const isProduction = String(process.env.NODE_ENV || '').trim().toLowerCase() === 'production';
+  const cspNonce = generateCspNonce();
+  res.locals.cspNonce = cspNonce;
+  const mobileMoneyOrigin = extractHttpsOrigin(process.env.MOBILE_MONEY_API_BASE_URL);
+  const headers = buildHttpSecurityHeaders({
+    reqPath: req.path,
+    isProduction,
+    cspNonce,
+    allowPreviewEmbedding:
+      !isProduction && String(process.env.DISABLE_PREVIEW_EMBEDDING || '').trim().toLowerCase() !== 'true',
+    extraConnectOrigins: mobileMoneyOrigin ? [mobileMoneyOrigin] : [],
+  });
+  Object.entries(headers).forEach(([key, value]) => {
+    res.setHeader(key, value);
+  });
   next();
 });
 
@@ -1112,13 +1124,13 @@ app.post('/api/auth/send-reset-code', async (req: Request, res: Response): Promi
                   ${rawCode}
                 </div>
                 <p style="font-size: 12px; color: #64748b; margin: 12px 0 0 0; font-weight: 600;">
-                  ⏱️ Ce code est temporaire et expire dans <span style="color: #dc2626;">10 minutes</span>.
+                  Ce code est temporaire et expire dans <span style="color: #dc2626;">10 minutes</span>.
                 </p>
               </div>
 
               <div style="background-color: #f1f5f9; border-radius: 12px; padding: 14px 16px; margin-bottom: 24px;">
                 <p style="font-size: 12px; color: #64748b; margin: 0; line-height: 1.5;">
-                  🔒 <strong>Conseil de sécurité :</strong> Ne partagez jamais ce code. L'équipe LivraLink ne vous demandera jamais votre code de vérification.
+                  <strong>Conseil de sécurité :</strong> Ne partagez jamais ce code. L'équipe LivraLink ne vous demandera jamais votre code de vérification.
                 </p>
               </div>
 
@@ -1342,7 +1354,7 @@ app.post('/api/auth/reset-password', async (req: Request, res: Response): Promis
         </div>
         <div style="padding: 32px 24px;">
           <div style="display: inline-block; background-color: #dcfce7; color: #15803d; font-weight: 700; font-size: 12px; padding: 6px 12px; border-radius: 9999px; margin-bottom: 16px;">
-            ✅ MOT DE PASSE MIS À JOUR
+            MOT DE PASSE MIS À JOUR
           </div>
           <h2 style="font-size: 18px; font-weight: 700; color: #0f172a; margin: 0 0 12px 0;">Modification confirmée</h2>
           <p style="font-size: 14px; color: #475569; line-height: 1.6; margin: 0 0 20px 0;">
@@ -1354,7 +1366,7 @@ app.post('/api/auth/reset-password', async (req: Request, res: Response): Promis
             </p>
           </div>
           <p style="font-size: 12px; color: #dc2626; line-height: 1.5; margin: 0; border-top: 1px solid #f1f5f9; padding-top: 16px;">
-            ⚠️ Si vous n'êtes pas à l'origine de cette modification, contactez immédiatement l'administrateur ou réinitialisez vos accès d'urgence.
+            Attention : Si vous n'êtes pas à l'origine de cette modification, contactez immédiatement l'administrateur ou réinitialisez vos accès d'urgence.
           </p>
         </div>
         <div style="background-color: #f8fafc; padding: 16px; text-align: center; border-top: 1px solid #e2e8f0;">
@@ -1369,7 +1381,7 @@ app.post('/api/auth/reset-password', async (req: Request, res: Response): Promis
       type: 'password_changed_confirmation',
       to: cleanEmail,
       recipientName: cleanEmail.split('@')[0],
-      subject: '🔐 LivraLink : Confirmation de modification de votre mot de passe',
+      subject: 'LivraLink : Confirmation de modification de votre mot de passe',
       previewText: 'Votre mot de passe a été mis à jour avec succès.',
       textContent: `Bonjour,\n\nLe mot de passe de votre compte LivraLink a été modifié avec succès.\n\nSi vous n'êtes pas l'auteur de ce changement, contactez le support.`,
       htmlContent: confirmHtml,
@@ -1469,7 +1481,7 @@ const handleWelcomeEmailRequest = async (req: AuthenticatedRequest, res: Respons
     const roleBadgeText = isVendeur ? '#1d4ed8' : '#15803d';
 
     const headerName = sanitizeEmailHeaderText(cleanName, 100);
-    const subject = `Bienvenue sur LivraLink, ${headerName} ! 🚀 Votre compte ${roleLabel} est prêt`;
+    const subject = `Bienvenue sur LivraLink, ${headerName} ! Votre compte ${roleLabel} est prêt`;
     const previewText = `Félicitations ! Votre compte LivraLink ${roleLabel} a été créé avec succès. Découvrez comment utiliser votre espace.`;
 
     const appBaseUrl = escapeHtml(getAppPublicBaseUrl(req));
@@ -1486,7 +1498,7 @@ const handleWelcomeEmailRequest = async (req: AuthenticatedRequest, res: Respons
 
         <div style="padding: 32px 24px;">
           <div style="display: inline-block; background-color: ${roleBadgeBg}; color: ${roleBadgeText}; font-weight: 800; font-size: 12px; padding: 6px 14px; border-radius: 9999px; margin-bottom: 16px; text-transform: uppercase; letter-spacing: 0.5px; border: 1px solid ${isVendeur ? '#bfdbfe' : '#bbf7d0'};">
-            🎉 COMPTE ${roleLabel.toUpperCase()} ACTIVÉ
+            COMPTE ${roleLabel.toUpperCase()} ACTIVÉ
           </div>
 
           <h2 style="font-size: 20px; font-weight: 800; color: #0f172a; margin: 0 0 14px 0;">
@@ -1507,26 +1519,26 @@ const handleWelcomeEmailRequest = async (req: AuthenticatedRequest, res: Respons
             </h3>
             <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
               <tr>
-                <td style="padding: 6px 0; color: #64748b; width: 40%;">👤 Responsable :</td>
+                <td style="padding: 6px 0; color: #64748b; width: 40%;">Responsable :</td>
                 <td style="padding: 6px 0; color: #0f172a; font-weight: 700;">${safeName}</td>
               </tr>
               <tr>
-                <td style="padding: 6px 0; color: #64748b;">📧 Adresse e-mail :</td>
+                <td style="padding: 6px 0; color: #64748b;">Adresse e-mail :</td>
                 <td style="padding: 6px 0; color: #0f172a; font-weight: 700;">${escapeHtml(cleanEmail)}</td>
               </tr>
               ${safePhone ? `
               <tr>
-                <td style="padding: 6px 0; color: #64748b;">📱 Contact WhatsApp :</td>
+                <td style="padding: 6px 0; color: #64748b;">Contact WhatsApp :</td>
                 <td style="padding: 6px 0; color: #0f172a; font-weight: 700;">${safePhone}</td>
               </tr>` : ''}
               ${isVendeur && safeStore ? `
               <tr>
-                <td style="padding: 6px 0; color: #64748b;">🏪 Boutique :</td>
+                <td style="padding: 6px 0; color: #64748b;">Boutique :</td>
                 <td style="padding: 6px 0; color: #0f172a; font-weight: 700;">${safeStore}</td>
               </tr>` : ''}
               ${!isVendeur && safeVehicle ? `
               <tr>
-                <td style="padding: 6px 0; color: #64748b;">🛵 Moyen de transport :</td>
+                <td style="padding: 6px 0; color: #64748b;">Moyen de transport :</td>
                 <td style="padding: 6px 0; color: #0f172a; font-weight: 700;">${safeVehicle}</td>
               </tr>` : ''}
             </table>
@@ -1534,7 +1546,7 @@ const handleWelcomeEmailRequest = async (req: AuthenticatedRequest, res: Respons
 
           <div style="background-color: #f1f5f9; border-left: 4px solid #2563eb; border-radius: 12px; padding: 20px; margin-bottom: 28px;">
             <h3 style="font-size: 14px; font-weight: 800; color: #0f172a; margin: 0 0 12px 0;">
-              💡 Comment utiliser votre espace ${isVendeur ? 'Vendeur' : 'Livreur'} :
+              Comment utiliser votre espace ${isVendeur ? 'Vendeur' : 'Livreur'} :
             </h3>
             
             ${
@@ -1639,7 +1651,7 @@ app.post('/api/email/password-changed', requireAuthenticatedUser as any, async (
     }
     const cleanName = (fullName || cleanEmail.split('@')[0]).trim().slice(0, 100);
     const safeName = escapeHtml(cleanName);
-    const subject = '🔐 LivraLink : Votre mot de passe a été modifié';
+    const subject = 'LivraLink : Votre mot de passe a été modifié';
     const previewText = 'Notification de sécurité : mise à jour récente de vos identifiants d\'accès.';
 
     const htmlContent = `
@@ -1655,7 +1667,7 @@ app.post('/api/email/password-changed', requireAuthenticatedUser as any, async (
           </p>
           <div style="background-color: #fef2f2; border-left: 4px solid #ef4444; padding: 14px; border-radius: 8px; margin: 20px 0;">
             <p style="font-size: 12px; color: #b91c1c; margin: 0; line-height: 1.5;">
-              ⚠️ Si vous n'êtes pas à l'origine de cette opération, votre compte a peut-être été compromis. Contactez immédiatement l'administrateur LivraLink pour sécuriser vos accès.
+              Attention : Si vous n'êtes pas à l'origine de cette opération, votre compte a peut-être été compromis. Contactez immédiatement l'administrateur LivraLink pour sécuriser vos accès.
             </p>
           </div>
         </div>
@@ -1710,8 +1722,8 @@ app.post('/api/email/kyc-approved', requireAdminAuthorization as any, async (req
 
     const headerName = sanitizeEmailHeaderText(cleanName, 100);
     const subject = isApproved
-      ? `🎉 Compte Activé ! Votre vérification KYC LivraLink est confirmée, ${headerName}`
-      : `⚠️ Dossier KYC LivraLink : Action requise pour la validation de votre compte`;
+      ? `Compte Activé ! Votre vérification KYC LivraLink est confirmée, ${headerName}`
+      : `Dossier KYC LivraLink : Action requise pour la validation de votre compte`;
 
     const previewText = isApproved
       ? `Félicitations ! Votre dossier d'accréditation est validé et votre compte ${roleLabel} est actif.`
@@ -1725,7 +1737,7 @@ app.post('/api/email/kyc-approved', requireAdminAuthorization as any, async (req
         </div>
         <div style="padding: 28px 24px;">
           <div style="display: inline-block; background-color: ${isApproved ? '#f0fdf4' : '#fef2f2'}; color: ${isApproved ? '#15803d' : '#b91c1c'}; font-weight: 800; font-size: 12px; padding: 6px 14px; border-radius: 9999px; margin-bottom: 16px;">
-            ${isApproved ? '✅ KYC CONFIRMÉ & COMPTE ACTIVÉ' : '⚠️ ACTION REQUISE SUR LE DOSSIER'}
+            ${isApproved ? 'KYC CONFIRMÉ & COMPTE ACTIVÉ' : 'ACTION REQUISE SUR LE DOSSIER'}
           </div>
           <h2 style="font-size: 20px; font-weight: 800; margin: 0 0 14px 0; color: #0f172a;">
             Bonjour ${safeName},
@@ -1737,7 +1749,7 @@ app.post('/api/email/kyc-approved', requireAdminAuthorization as any, async (req
                 Nous avons le plaisir de vous informer que vos pièces d'identité et votre dossier KYC ont été <strong>vérifiés et approuvés avec succès</strong>.
               </p>
               <p style="font-size: 14px; color: #334155; line-height: 1.6; margin: 0 0 20px 0;">
-                Votre compte <strong>${roleLabel}</strong> dispose désormais du statut accrédité et vérifié ★ sur LivraLink. Vous bénéficiez de toutes les fonctionnalités avancées de la plateforme.
+                Votre compte <strong>${roleLabel}</strong> dispose désormais du statut accrédité et vérifié sur LivraLink. Vous bénéficiez de toutes les fonctionnalités avancées de la plateforme.
               </p>
               `
               : `
@@ -1792,7 +1804,7 @@ app.post('/api/email/kyc-approved', requireAdminAuthorization as any, async (req
  * POST /api/email/kyc-submitted
  * Dispatches an email receipt when a user submits their KYC documents.
  */
-app.post('/api/email/kyc-submitted', requireAuthenticatedUser as any, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+app.post('/api/email/kyc-submitted', requireVerifiedUser as any, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { email, fullName, role, idType, idNumber } = req.body || {};
 
@@ -1812,8 +1824,11 @@ app.post('/api/email/kyc-submitted', requireAuthenticatedUser as any, async (req
     const safeName = escapeHtml(cleanName);
     const roleLabel = role === 'vendeur' ? 'Vendeur / Marchand' : 'Livreur Partenaire';
 
-    const subject = `📥 Réception de vos documents KYC - LivraLink Bénin`;
+    const subject = `Réception de vos documents KYC - LivraLink Bénin`;
     const previewText = `Nous avons bien reçu votre dossier de vérification d'identité. Traitement administratif en cours.`;
+    const docSummaryLabel = idNumber
+      ? `${escapeHtml(idType || 'Document')} #${escapeHtml(idNumber)}`
+      : `${escapeHtml(idType || 'Document justificatif')}`;
 
     const htmlContent = `
       <div style="font-family: 'Plus Jakarta Sans', sans-serif; max-width: 580px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 20px; overflow: hidden; color: #0f172a;">
@@ -1824,7 +1839,7 @@ app.post('/api/email/kyc-submitted', requireAuthenticatedUser as any, async (req
         <div style="padding: 28px 24px;">
           <h2 style="font-size: 18px; font-weight: 800; margin: 0 0 12px 0;">Bonjour ${safeName},</h2>
           <p style="font-size: 14px; color: #475569; line-height: 1.6; margin: 0 0 16px 0;">
-            Nous vous confirmons la bonne réception de vos pièces justificatives (${escapeHtml(idType || 'Document')} #${escapeHtml(idNumber || 'En cours')}) pour l'accréditation de votre compte <strong>${roleLabel}</strong>.
+            Nous vous confirmons la bonne réception de vos pièces justificatives (${docSummaryLabel}) pour l'accréditation de votre compte <strong>${roleLabel}</strong>.
           </p>
           <p style="font-size: 13px; color: #64748b; line-height: 1.6;">
             Nos équipes valident les informations transmises sous 24h ouvrées. Dès la confirmation effectuée, vous recevrez un email de notification et votre compte sera activé.
@@ -1844,7 +1859,7 @@ app.post('/api/email/kyc-submitted', requireAuthenticatedUser as any, async (req
       recipientRole: role || 'livreur',
       subject,
       previewText,
-      textContent: `Dossier KYC reçu.\n\nBonjour ${cleanName},\nVotre dossier KYC (${idType} #${idNumber}) a bien été transmis.`,
+      textContent: `Dossier KYC reçu.\n\nBonjour ${cleanName},\nVotre dossier KYC (${idType || 'Document'}${idNumber ? ` #${idNumber}` : ''}) a bien été transmis.`,
       htmlContent,
       allowQueue: true,
     });
@@ -1900,14 +1915,14 @@ app.post('/api/email/priority-mission', requireVerifiedUser as any, async (req: 
 
     const plainOrderId = sanitizeEmailHeaderText(orderId || '#LL-4200', 32);
     const plainPickup = sanitizeEmailHeaderText(pickupName || 'Boutique', 100);
-    const subject = `⚡ Mission Prioritaire Disponible : ${plainOrderId} (${safeFee} FCFA)`;
+    const subject = `Mission Prioritaire Disponible : ${plainOrderId} (${safeFee} FCFA)`;
     const previewText = `Nouvelle livraison express disponible à ${plainPickup}. Tarif : ${safeFee} FCFA.`;
 
     const htmlContent = `
       <div style="font-family: 'Plus Jakarta Sans', sans-serif; max-width: 560px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 20px; overflow: hidden; color: #0f172a;">
         <div style="background-color: #0f172a; padding: 24px; text-align: center;">
           <h1 style="color: #ffffff; margin: 0; font-size: 22px; font-weight: 800;">Livra<span style="color: #3b82f6;">Link</span></h1>
-          <p style="color: #f59e0b; font-size: 11px; margin: 4px 0 0 0; text-transform: uppercase; font-weight: 700;">⚡ Mission Prioritaire</p>
+          <p style="color: #f59e0b; font-size: 11px; margin: 4px 0 0 0; text-transform: uppercase; font-weight: 700;">Mission Prioritaire</p>
         </div>
         <div style="padding: 24px;">
           <h2 style="font-size: 18px; font-weight: 700; margin: 0 0 12px 0;">Bonjour ${safeCourierName},</h2>
@@ -1915,11 +1930,11 @@ app.post('/api/email/priority-mission', requireVerifiedUser as any, async (req: 
             Une nouvelle mission prioritaire vient d'être publiée par un commerçant dans votre zone.
           </p>
           <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; margin-bottom: 20px;">
-            <p style="margin: 4px 0; font-size: 13px;"><strong>📦 Commande :</strong> ${safeOrderId}</p>
-            <p style="margin: 4px 0; font-size: 13px;"><strong>🏪 Collecte :</strong> ${safePickup}</p>
-            <p style="margin: 4px 0; font-size: 13px;"><strong>📍 Destination :</strong> ${safeDropoff}</p>
-            <p style="margin: 4px 0; font-size: 13px; color: #16a34a;"><strong>💰 Gain Coursier :</strong> ${safeFee.toLocaleString('fr-FR')} FCFA</p>
-            ${safeCod ? `<p style="margin: 4px 0; font-size: 13px; color: #2563eb;"><strong>💵 Montant COD :</strong> ${safeCod.toLocaleString('fr-FR')} FCFA</p>` : ''}
+            <p style="margin: 4px 0; font-size: 13px;"><strong>Commande :</strong> ${safeOrderId}</p>
+            <p style="margin: 4px 0; font-size: 13px;"><strong>Collecte :</strong> ${safePickup}</p>
+            <p style="margin: 4px 0; font-size: 13px;"><strong>Destination :</strong> ${safeDropoff}</p>
+            <p style="margin: 4px 0; font-size: 13px; color: #16a34a;"><strong>Gain Coursier :</strong> ${safeFee.toLocaleString('fr-FR')} FCFA</p>
+            ${safeCod ? `<p style="margin: 4px 0; font-size: 13px; color: #2563eb;"><strong>Montant COD :</strong> ${safeCod.toLocaleString('fr-FR')} FCFA</p>` : ''}
           </div>
           <div style="text-align: center; margin: 20px 0;">
             <a href="${escapeHtml(getAppPublicBaseUrl(req))}" style="display: inline-block; background-color: #f59e0b; color: #000; text-decoration: none; font-weight: 700; font-size: 13px; padding: 12px 24px; border-radius: 10px;">
@@ -2042,7 +2057,7 @@ app.post('/api/email/notification', requireVerifiedUser as any, async (req: Auth
       return;
     }
 
-    let subject = '📢 LivraLink : Notification d\'activité';
+    let subject = 'LivraLink : Notification d\'activité';
     let previewText = 'Mise à jour importante concernant votre compte LivraLink.';
     let emailCategory: 'welcome' | 'password_reset_request' | 'password_changed_confirmation' | 'priority_mission' | 'custom' = 'custom';
     let eventBadgeText = 'ÉVÉNEMENT PLATFORME';
@@ -2061,9 +2076,9 @@ app.post('/api/email/notification', requireVerifiedUser as any, async (req: Auth
         const fee = Math.max(0, parseInt(String(d.feeFCFA), 10) || 1500);
         const cod = Math.max(0, parseInt(String(d.codFCFA), 10) || 0);
 
-        subject = `📦 LivraLink : Nouvelle course créée (${plainOrderId})`;
+        subject = `LivraLink : Nouvelle course créée (${plainOrderId})`;
         previewText = `Votre livraison ${plainOrderId} de ${plainPickup} vers ${plainDropoff} est enregistrée.`;
-        eventBadgeText = '📦 COURSE CRÉÉE';
+        eventBadgeText = 'COURSE CRÉÉE';
         eventBadgeBg = '#eff6ff';
         eventBadgeColor = '#1d4ed8';
 
@@ -2073,11 +2088,11 @@ app.post('/api/email/notification', requireVerifiedUser as any, async (req: Auth
             Bonjour <strong>${safeName}</strong>, votre commande <strong>${orderId}</strong> a été enregistrée sur le réseau LivraLink et est en attente d'attribution d'un livreur partenaire.
           </p>
           <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; font-size: 13px; color: #334155; margin-bottom: 20px;">
-            <p style="margin: 4px 0;"><strong>📦 N° Commande :</strong> ${orderId}</p>
-            <p style="margin: 4px 0;"><strong>🏪 Collecte :</strong> ${pickup}</p>
-            <p style="margin: 4px 0;"><strong>📍 Destination :</strong> ${dropoff}</p>
-            <p style="margin: 4px 0; color: #2563eb;"><strong>💰 Frais de livraison :</strong> ${fee.toLocaleString('fr-FR')} FCFA</p>
-            ${cod > 0 ? `<p style="margin: 4px 0; color: #16a34a;"><strong>💵 Montant COD à encaisser :</strong> ${cod.toLocaleString('fr-FR')} FCFA</p>` : ''}
+            <p style="margin: 4px 0;"><strong>N° Commande :</strong> ${orderId}</p>
+            <p style="margin: 4px 0;"><strong>Collecte :</strong> ${pickup}</p>
+            <p style="margin: 4px 0;"><strong>Destination :</strong> ${dropoff}</p>
+            <p style="margin: 4px 0; color: #2563eb;"><strong>Frais de livraison :</strong> ${fee.toLocaleString('fr-FR')} FCFA</p>
+            ${cod > 0 ? `<p style="margin: 4px 0; color: #16a34a;"><strong>Montant COD à encaisser :</strong> ${cod.toLocaleString('fr-FR')} FCFA</p>` : ''}
           </div>
         `;
         break;
@@ -2090,9 +2105,9 @@ app.post('/api/email/notification', requireVerifiedUser as any, async (req: Auth
         const courierName = escapeHtml(plainCourierName);
         const courierPhone = escapeHtml(String(d.courierPhone || 'Non renseigné'));
 
-        subject = `🛵 LivraLink : Course ${plainOrderId} acceptée par ${plainCourierName}`;
+        subject = `LivraLink : Course ${plainOrderId} acceptée par ${plainCourierName}`;
         previewText = `Le coursier ${plainCourierName} a pris en charge votre livraison.`;
-        eventBadgeText = '🛵 LIVREUR EN ROUTE';
+        eventBadgeText = 'LIVREUR EN ROUTE';
         eventBadgeBg = '#f0fdf4';
         eventBadgeColor = '#15803d';
 
@@ -2102,9 +2117,9 @@ app.post('/api/email/notification', requireVerifiedUser as any, async (req: Auth
             Bonne nouvelle ! Le coursier <strong>${courierName}</strong> vient d'accepter la commande <strong>${orderId}</strong> et se dirige vers le point de collecte.
           </p>
           <div style="background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 12px; padding: 16px; font-size: 13px; color: #166534; margin-bottom: 20px;">
-            <p style="margin: 4px 0;"><strong>👤 Coursier :</strong> ${courierName}</p>
-            <p style="margin: 4px 0;"><strong>📱 Téléphone coursier :</strong> ${courierPhone}</p>
-            <p style="margin: 4px 0;"><strong>📦 Commande concernée :</strong> ${orderId}</p>
+            <p style="margin: 4px 0;"><strong>Coursier :</strong> ${courierName}</p>
+            <p style="margin: 4px 0;"><strong>Téléphone coursier :</strong> ${courierPhone}</p>
+            <p style="margin: 4px 0;"><strong>Commande concernée :</strong> ${orderId}</p>
           </div>
         `;
         break;
@@ -2116,9 +2131,9 @@ app.post('/api/email/notification', requireVerifiedUser as any, async (req: Auth
         const orderId = escapeHtml(plainOrderId);
         const pickup = escapeHtml(plainPickup);
 
-        subject = `🏷️ LivraLink : Colis récupéré pour la course ${plainOrderId}`;
+        subject = `LivraLink : Colis récupéré pour la course ${plainOrderId}`;
         previewText = `Le colis a été récupéré à ${plainPickup} et est en cours d'acheminement.`;
-        eventBadgeText = '🏷️ COLIS EN ROUTE';
+        eventBadgeText = 'COLIS EN ROUTE';
         eventBadgeBg = '#fef3c7';
         eventBadgeColor = '#b45309';
 
@@ -2136,9 +2151,9 @@ app.post('/api/email/notification', requireVerifiedUser as any, async (req: Auth
         const orderId = escapeHtml(plainOrderId);
         const otpVerified = d.otpVerified ? 'Oui (Code secret certifié)' : 'Oui';
 
-        subject = `✅ LivraLink : Livraison ${plainOrderId} effectuée avec succès !`;
+        subject = `LivraLink : Livraison ${plainOrderId} effectuée avec succès !`;
         previewText = `La livraison ${plainOrderId} a été remise au destinataire et certifiée.`;
-        eventBadgeText = '✅ LIVRAISON EFFECTUÉE';
+        eventBadgeText = 'LIVRAISON EFFECTUÉE';
         eventBadgeBg = '#dcfce7';
         eventBadgeColor = '#15803d';
 
@@ -2148,9 +2163,9 @@ app.post('/api/email/notification', requireVerifiedUser as any, async (req: Auth
             Félicitations ! La commande <strong>${orderId}</strong> a été livrée avec succès à la destination prévue.
           </p>
           <div style="background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 12px; padding: 16px; font-size: 13px; color: #166534; margin-bottom: 20px;">
-            <p style="margin: 4px 0;"><strong>📦 N° Commande :</strong> ${orderId}</p>
-            <p style="margin: 4px 0;"><strong>🔐 Certification OTP :</strong> ${otpVerified}</p>
-            <p style="margin: 4px 0;"><strong>🕒 Date &amp; Heure :</strong> ${new Date().toLocaleString('fr-FR')}</p>
+            <p style="margin: 4px 0;"><strong>N° Commande :</strong> ${orderId}</p>
+            <p style="margin: 4px 0;"><strong>Certification OTP :</strong> ${otpVerified}</p>
+            <p style="margin: 4px 0;"><strong>Date &amp; Heure :</strong> ${new Date().toLocaleString('fr-FR')}</p>
           </div>
         `;
         break;
@@ -2162,9 +2177,9 @@ app.post('/api/email/notification', requireVerifiedUser as any, async (req: Auth
         const orderId = escapeHtml(plainOrderId);
         const reason = escapeHtml(plainReason);
 
-        subject = `⚠️ LivraLink : Annulation de la course ${plainOrderId}`;
+        subject = `LivraLink : Annulation de la course ${plainOrderId}`;
         previewText = `La course ${plainOrderId} a été annulée. Motif : ${plainReason}`;
-        eventBadgeText = '⚠️ COURSE ANNULÉE';
+        eventBadgeText = 'COURSE ANNULÉE';
         eventBadgeBg = '#fef2f2';
         eventBadgeColor = '#b91c1c';
 
@@ -2185,9 +2200,9 @@ app.post('/api/email/notification', requireVerifiedUser as any, async (req: Auth
         const amount = Math.max(0, parseInt(String(d.amountFCFA), 10) || 0);
         const newBalance = Math.max(0, parseInt(String(d.newBalanceFCFA), 10) || 0);
 
-        subject = `💳 LivraLink : Opération portefeuille (${typeLabel} de ${amount.toLocaleString('fr-FR')} FCFA)`;
+        subject = `LivraLink : Opération portefeuille (${typeLabel} de ${amount.toLocaleString('fr-FR')} FCFA)`;
         previewText = `Mouvement sur votre solde : ${typeLabel} de ${amount.toLocaleString('fr-FR')} FCFA. Nouveau solde : ${newBalance.toLocaleString('fr-FR')} FCFA.`;
-        eventBadgeText = '💳 SOLDE PORTEFEUILLE';
+        eventBadgeText = 'SOLDE PORTEFEUILLE';
         eventBadgeBg = '#f3e8ff';
         eventBadgeColor = '#6b21a8';
 
@@ -2197,9 +2212,9 @@ app.post('/api/email/notification', requireVerifiedUser as any, async (req: Auth
             Bonjour <strong>${safeName}</strong>, une opération financière a été appliquée sur votre portefeuille virtuel LivraLink.
           </p>
           <div style="background-color: #faf5ff; border: 1px solid #e9d5ff; border-radius: 12px; padding: 16px; font-size: 13px; color: #581c87; margin-bottom: 20px;">
-            <p style="margin: 4px 0;"><strong>💰 Type d'opération :</strong> ${typeLabel}</p>
-            <p style="margin: 4px 0;"><strong>💵 Montant :</strong> ${amount.toLocaleString('fr-FR')} FCFA</p>
-            <p style="margin: 4px 0;"><strong>🏦 Nouveau Solde Disponible :</strong> ${newBalance.toLocaleString('fr-FR')} FCFA</p>
+            <p style="margin: 4px 0;"><strong>Type d'opération :</strong> ${typeLabel}</p>
+            <p style="margin: 4px 0;"><strong>Montant :</strong> ${amount.toLocaleString('fr-FR')} FCFA</p>
+            <p style="margin: 4px 0;"><strong>Nouveau Solde Disponible :</strong> ${newBalance.toLocaleString('fr-FR')} FCFA</p>
           </div>
         `;
         break;
@@ -2211,9 +2226,9 @@ app.post('/api/email/notification', requireVerifiedUser as any, async (req: Auth
         const title = escapeHtml(plainTitle);
         const desc = escapeHtml(plainDesc);
 
-        subject = `🛡️ LivraLink : ${plainTitle}`;
+        subject = `LivraLink : ${plainTitle}`;
         previewText = plainDesc;
-        eventBadgeText = '🛡️ ALERTE DE SÉCURITÉ';
+        eventBadgeText = 'ALERTE DE SÉCURITÉ';
         eventBadgeBg = '#fff7ed';
         eventBadgeColor = '#c2410c';
 
@@ -2519,7 +2534,7 @@ app.post('/api/admin/broadcast', requireAdminPermission('notifications.manage') 
           senderId: adminUid,
           recipientId: target.uid,
           type: 'system',
-          title: `📢 ${cleanTitle}`,
+          title: `${cleanTitle}`,
           message: cleanMessage,
           category: 'annonce',
           isRead: false,
@@ -2543,7 +2558,7 @@ app.post('/api/admin/broadcast', requireAdminPermission('notifications.manage') 
       // Dispatch individual emails via shared SMTP / persistent retry queue if requested and email is present
       if ((validChannel === 'email' || validChannel === 'both') && target.email) {
         try {
-          const emailSubject = `📢 LivraLink : ${cleanTitle}`;
+          const emailSubject = `LivraLink : ${cleanTitle}`;
           const emailHtml = `
             <div style="font-family: 'Plus Jakarta Sans', sans-serif; max-width: 580px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden; color: #0f172a;">
               <div style="background: #0f172a; padding: 24px; text-align: center;">
@@ -2694,7 +2709,7 @@ app.post('/api/admin/email/test-smtp', requireAdminPermission('emails.manage') a
         await transporter.sendMail({
           from: normalizeSmtpFromAddress(smtpConfig.from, 'LivraLink Test SMTP <Pamphile.gbede@gmail.com>'),
           to: recipient,
-          subject: '🧪 LivraLink : Test de connexion Gmail SMTP réussi !',
+          subject: 'LivraLink : Test de connexion Gmail SMTP réussi !',
           text: `Bonjour,\n\nCe message confirme que la connexion SMTP avec ${smtpConfig.host} (port ${smtpConfig.port}) fonctionne parfaitement.\n\nLatence : ${latencyMs}ms\nDate : ${new Date().toLocaleString('fr-FR')}`,
           html: `
             <div style="font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif; max-width: 560px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 20px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);">
@@ -2703,7 +2718,7 @@ app.post('/api/admin/email/test-smtp', requireAdminPermission('emails.manage') a
                 <p style="color: #34d399; font-size: 11px; margin: 6px 0 0 0; font-weight: 700; text-transform: uppercase; letter-spacing: 1px;">Diagnostic Gmail SMTP Validé</p>
               </div>
               <div style="padding: 28px 24px; color: #0f172a;">
-                <h2 style="font-size: 18px; font-weight: 800; margin: 0 0 12px 0; color: #0f172a;">Connexion Gmail SMTP Établie avec Succès 🚀</h2>
+                <h2 style="font-size: 18px; font-weight: 800; margin: 0 0 12px 0; color: #0f172a;">Connexion Gmail SMTP Établie avec Succès</h2>
                 <p style="font-size: 14px; color: #475569; line-height: 1.6; margin: 0 0 20px 0;">
                   Le backend Express de LivraLink a établi une liaison sécurisée avec le relais <strong>${escapeHtml(smtpConfig.host)}:${smtpConfig.port}</strong>.
                 </p>
@@ -2725,7 +2740,7 @@ app.post('/api/admin/email/test-smtp', requireAdminPermission('emails.manage') a
           type: 'custom',
           to: recipient,
           recipientName: 'Administrateur',
-          subject: '🧪 LivraLink : Test de connexion Gmail SMTP réussi !',
+          subject: 'LivraLink : Test de connexion Gmail SMTP réussi !',
           previewText: `Connexion vérifiée avec le relais Gmail SMTP en ${latencyMs}ms.`,
           htmlContent: `<div>Diagnostic SMTP accompli avec succès (${latencyMs}ms).</div>`,
           deliveredViaSmtp: true,
@@ -2839,7 +2854,14 @@ app.get('/api/security/audit', requireAdminAuthorization as any, async (_req: Re
     protections: {
       httpSecurityHeaders: {
         active: true,
-        headers: ['X-Content-Type-Options: nosniff', 'X-Frame-Options: SAMEORIGIN', 'Content-Security-Policy', 'Strict-Transport-Security', 'Referrer-Policy: strict-origin-when-cross-origin'],
+        headers: [
+          'X-Content-Type-Options: nosniff',
+          'X-Frame-Options: DENY',
+          'Content-Security-Policy',
+          'Strict-Transport-Security',
+          'Referrer-Policy: strict-origin-when-cross-origin',
+          'Permissions-Policy',
+        ],
       },
       payloadDefense: {
         jsonLimit: '10kb',
@@ -3047,6 +3069,15 @@ app.post('/api/deliveries/:orderId/complete-pod', requireVerifiedUser as any, as
       podData: result.podData,
       deliveredAt: result.deliveredAt,
       statusNote: result.statusNote,
+      walletCreditApplied: result.walletCreditApplied,
+      walletCreditAmountFCFA: result.walletCreditAmountFCFA,
+      ...(typeof result.walletBalanceAfterFCFA === 'number'
+        ? { walletBalanceAfterFCFA: result.walletBalanceAfterFCFA }
+        : {}),
+      ...(result.walletCreditTxId ? { walletCreditTxId: result.walletCreditTxId } : {}),
+      ...(typeof result.courierReleasedOnline === 'boolean'
+        ? { courierReleasedOnline: result.courierReleasedOnline }
+        : {}),
     });
   } catch (err: any) {
     console.error('[COMPLETE-POD ERROR]:', err?.message || err);
@@ -3106,7 +3137,7 @@ app.post('/api/deliveries/:orderId/otp', requireVerifiedUser as any, async (req:
         type: 'custom',
         to: rawClientEmail,
         recipientName: String(req.body?.clientName || deliveryData.clientName || 'Client'),
-        subject: `🔐 LivraLink : Votre code de confirmation de livraison (${deliveryData.id || cleanDocId})`,
+        subject: `LivraLink : Votre code de confirmation de livraison (${deliveryData.id || cleanDocId})`,
         previewText: `Code secret de remise à 4 chiffres : ${otpCode} pour votre commande ${deliveryData.id || cleanDocId}.`,
         textContent: `Bonjour,\n\nVotre colis (${deliveryData.id || cleanDocId}) expédié par ${deliveryData.merchantStoreName || 'LivraLink'} dispose d'un code secret de confirmation à remettre exclusivement au livreur lors de la réception :\n\nCODE OTP : ${otpCode}\n\nNe communiquez ce code qu'à la remise effective du colis.`,
         htmlContent: `
@@ -3187,7 +3218,7 @@ app.post('/api/deliveries/:orderId/notify-client-otp', requireVerifiedUser as an
       type: 'custom',
       to: cleanClientEmail,
       recipientName: clientName,
-      subject: `🔐 Code de confirmation LivraLink (${displayOrderId})`,
+      subject: `Code de confirmation LivraLink (${displayOrderId})`,
       previewText: `Code OTP à 4 chiffres : ${storedOtp} — Montant à régler à la livraison : ${payable.toLocaleString('fr-FR')} FCFA.`,
       textContent: `Bonjour ${clientName},\n\nVotre commande ${displayOrderId} (${storeName}) est prise en charge via LivraLink.\nMontant total à la remise : ${payable.toLocaleString('fr-FR')} FCFA.\nVotre code secret de confirmation (OTP) : ${storedOtp}\n\nNe communiquez ce code au livreur qu'au moment de la remise effective du colis.`,
       htmlContent: `
@@ -4055,7 +4086,7 @@ app.get('/api/admin/sync-overview', requireAdminAuthorization as any, async (_re
       classifyAdminError('kyc', kycResult.reason);
     }
 
-    // 5. Discover all Firebase Auth accounts (no fictitious fallback users)
+    // 5. Discover all Firebase Auth accounts in read-only memory (NEVER write to Firestore on GET)
     if (authResult.status === 'fulfilled' && authResult.value) {
       for (const authUser of authResult.value.users) {
         const email = (authUser.email || '').toLowerCase().trim();
@@ -4066,7 +4097,7 @@ app.get('/api/admin/sync-overview', requireAdminAuthorization as any, async (_re
         if (!usersById.has(authUser.uid)) {
           const inferredRole = email.includes('livreur') ? 'livreur' : 'vendeur';
           const displayName = (authUser.displayName || email.split('@')[0] || 'Vendeur LivraLink').trim();
-          const backfilledUser: Record<string, any> = {
+          const authPreviewUser: Record<string, any> = {
             uid: authUser.uid,
             id: authUser.uid,
             email,
@@ -4077,18 +4108,15 @@ app.get('/api/admin/sync-overview', requireAdminAuthorization as any, async (_re
             kycStatus: 'non_soumis',
             createdAt: authUser.metadata?.creationTime || new Date().toISOString(),
             syncedFromAuth: true,
+            profileMissingInFirestore: true,
           };
           if (inferredRole === 'vendeur') {
-            backfilledUser.storeName = `Boutique ${displayName}`;
+            authPreviewUser.storeName = `Boutique ${displayName}`;
           } else {
-            backfilledUser.vehicleType = 'Moto 125cc';
+            authPreviewUser.vehicleType = 'Moto 125cc';
           }
 
-          usersById.set(authUser.uid, backfilledUser);
-
-          if (activeDb) {
-            activeDb.collection('users').doc(authUser.uid).set(backfilledUser, { merge: true }).catch(() => {});
-          }
+          usersById.set(authUser.uid, authPreviewUser);
         } else {
           const existing = usersById.get(authUser.uid);
           if (!existing.createdAt && authUser.metadata?.creationTime) {
@@ -4255,7 +4283,7 @@ app.post('/api/admin/kyc/decision', requireAdminPermission('kyc.review') as any,
       senderId: req.user!.uid,
       recipientId: resolvedUid,
       type: 'kyc',
-      title: isApproved ? '✅ Compte vérifié et accrédité' : '⚠️ Dossier KYC refusé — Action requise',
+      title: isApproved ? 'Compte vérifié et accrédité' : 'Dossier KYC refusé — Action requise',
       message: isApproved
         ? `Félicitations ${fullName} ! Votre dossier d'identité KYC est validé. Toutes les fonctionnalités LivraLink sont débloquées.`
         : `Votre dossier KYC n'a pas pu être validé : ${cleanReason}`,
@@ -4290,8 +4318,8 @@ app.post('/api/admin/kyc/decision', requireAdminPermission('kyc.review') as any,
         recipientName: fullName,
         recipientRole: userRole,
         subject: isApproved
-          ? `🎉 Compte Activé ! Votre vérification KYC LivraLink est confirmée`
-          : `⚠️ Dossier KYC LivraLink : Action requise pour la validation de votre compte`,
+          ? `Compte Activé ! Votre vérification KYC LivraLink est confirmée`
+          : `Dossier KYC LivraLink : Action requise pour la validation de votre compte`,
         previewText: isApproved
           ? 'Votre dossier KYC est validé. Votre compte LivraLink est pleinement actif.'
           : `Dossier KYC refusé : ${cleanReason}`,
@@ -4300,7 +4328,7 @@ app.post('/api/admin/kyc/decision', requireAdminPermission('kyc.review') as any,
           : `Bonjour ${fullName},\n\nVotre dossier KYC a été refusé pour la raison suivante : ${cleanReason}\nVeuillez soumettre à nouveau vos pièces depuis votre espace.`,
         htmlContent: `
           <div style="font-family: 'Plus Jakarta Sans', sans-serif; padding: 24px; color: #0f172a;">
-            <h2 style="color: ${isApproved ? '#16a34a' : '#dc2626'};">${isApproved ? '🎉 Compte vérifié KYC !' : '⚠️ Mise à jour de votre dossier KYC'}</h2>
+            <h2 style="color: ${isApproved ? '#16a34a' : '#dc2626'};">${isApproved ? 'Compte vérifié KYC !' : 'Mise à jour de votre dossier KYC'}</h2>
             <p>Bonjour <strong>${escapeHtml(fullName)}</strong>,</p>
             ${
               isApproved
@@ -4790,9 +4818,10 @@ app.post('/api/courier/kyc/notify-submitted', requireVerifiedUser as any, async 
     ).length || 2;
 
     const title = isResubmission
-      ? '🔄 Dossier KYC re-soumis pour contrôle'
-      : '🛡️ Nouveau dossier KYC à vérifier';
-    const message = `${fullName} (${vehicleType} • ${idType}) a transmis son dossier KYC (${uploadedDocsCount} justificatif(s)) pour vérification à ${timeLabel}.`;
+      ? 'Dossier KYC soumis à nouveau pour contrôle'
+      : 'Nouveau dossier KYC à vérifier';
+    const plateInfo = kycData.vehiclePlate ? ` • ${String(kycData.vehiclePlate).trim()}` : '';
+    const message = `${fullName} (${idType}${plateInfo}) a transmis son dossier KYC (${uploadedDocsCount} justificatif(s)) pour vérification à ${timeLabel}.`;
 
     let notifiedAdminCount = 0;
     const batch = activeDb.batch();
@@ -4839,13 +4868,13 @@ app.post('/api/courier/kyc/notify-submitted', requireVerifiedUser as any, async 
           recipientRole: 'admin',
           dedupKey: `kyc_admin_alert_${callerUid}_${submittedKey}_${adminEmail}`,
           subject: isResubmission
-            ? `🔄 Dossier KYC re-soumis : ${fullName}`
-            : `🛡️ Nouveau dossier KYC soumis : ${fullName}`,
+            ? `Dossier KYC soumis à nouveau : ${fullName}`
+            : `Nouveau dossier KYC soumis : ${fullName}`,
           previewText: `${fullName} a transmis un dossier KYC (${uploadedDocsCount} justificatif(s)) pour contrôle.`,
-          textContent: `Bonjour,\n\nLe livreur ${fullName} (${vehicleType}) a ${isResubmission ? 're-soumis' : 'soumis'} son dossier KYC (${uploadedDocsCount} document(s) justificatif(s)).\nConnectez-vous à la Console Admin > Vérifications KYC pour l'examiner.`,
+          textContent: `Bonjour,\n\nLe livreur ${fullName} (${vehicleType}) a ${isResubmission ? 'soumis à nouveau' : 'soumis'} son dossier KYC (${uploadedDocsCount} document(s) justificatif(s)).\nConnectez-vous à la Console Admin > Vérifications KYC pour l'examiner.`,
           htmlContent: `
             <div style="font-family: 'Plus Jakarta Sans', sans-serif; padding: 24px; color: #0f172a;">
-              <h2 style="color: #1d4ed8;">${isResubmission ? '🔄 Dossier KYC re-soumis' : '🛡️ Nouveau dossier KYC à contrôler'}</h2>
+              <h2 style="color: #1d4ed8;">${isResubmission ? 'Dossier KYC soumis à nouveau' : 'Nouveau dossier KYC à contrôler'}</h2>
               <p>Le partenaire livreur <strong>${escapeHtml(fullName)}</strong> (${escapeHtml(vehicleType)}) a transmis son dossier KYC (${uploadedDocsCount} justificatif(s)).</p>
               <p>Rendez-vous dans la <strong>Console Admin &rsaquo; Vérifications KYC</strong> pour consulter les pièces et statuer.</p>
             </div>
@@ -5856,7 +5885,7 @@ app.post('/api/admin/wallet/adjust', requireAdminPermission('finance.manage') as
         senderId: req.user!.uid,
         recipientId: cleanUid,
         type: 'system',
-        title: type === 'credit' ? `💰 Crédit de ${numericAmount.toLocaleString('fr-FR')} FCFA` : `💳 Débit de ${numericAmount.toLocaleString('fr-FR')} FCFA`,
+        title: type === 'credit' ? `Crédit de ${numericAmount.toLocaleString('fr-FR')} FCFA` : `Débit de ${numericAmount.toLocaleString('fr-FR')} FCFA`,
         message: `${cleanNote} — Nouveau solde : ${newBalance.toLocaleString('fr-FR')} FCFA.`,
         isRead: false,
         read: false,
@@ -6021,7 +6050,7 @@ app.post('/api/admin/deliveries/:orderId/assign', requireVerifiedUser as any, as
       senderId: callerUid,
       recipientId: cleanCourierId,
       type: 'order_assigned',
-      title: `📦 Nouvelle mission assignée (${deliveryData.id || cleanDocId})`,
+      title: `Nouvelle mission assignée (${deliveryData.id || cleanDocId})`,
       message: `Course ${deliveryData.id || cleanDocId} : ${deliveryData.pickupLocation?.commune || 'Retrait'} → ${deliveryData.dropoffLocation?.commune || 'Destination'} (${fee.toLocaleString('fr-FR')} FCFA).`,
       orderId: String(deliveryData.id || cleanDocId),
       orderDocId: cleanDocId,
@@ -6957,7 +6986,7 @@ app.post('/api/deliveries', requireVerifiedUser as any, async (req: Authenticate
       senderId: 'system_backend',
       recipientId: targetMerchantId,
       type: 'order_created',
-      title: `📦 Nouvelle livraison ${orderId} créée`,
+      title: `Nouvelle livraison ${orderId} créée`,
       message: `Destination : ${validatedRoute.dropoffLocation.commune} (${clientName}). Tarif certifié : ${finalFee.toLocaleString('fr-FR')} FCFA.`,
       orderId,
       orderDocId: cleanDocId,
@@ -8569,12 +8598,28 @@ app.get('/api/admin/finance/summary', requireAdminPermission('finance.read') as 
 
     if (typeof (txSnap as any).forEach === 'function') {
       (txSnap as any).forEach((t: any) => {
-        const tx = { id: t.id, ...(t.data() || {}) };
+        const raw = t.data() || {};
+        const inferredDirection =
+          raw.direction === 'credit' || raw.direction === 'debit'
+            ? raw.direction
+            : raw.type === 'payout_debit' || raw.type === 'payout' || raw.type === 'withdrawal' || raw.type === 'admin_debit'
+            ? 'debit'
+            : 'credit';
+        const tx = {
+          id: t.id,
+          ...raw,
+          direction: inferredDirection,
+          createdAtIso:
+            raw.createdAtIso ||
+            (typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt)
+              ? new Date(raw.createdAt).toISOString()
+              : ''),
+        };
         transactions.push(tx);
         const amt = Number(tx.amountFCFA || 0);
-        if (tx.type === 'payout' || tx.type === 'withdrawal') {
-          if (tx.status === 'succeeded' || tx.status === 'completed') payoutsSucceeded += amt;
-          else if (tx.status === 'failed' || tx.status === 'compensated') payoutsFailed += amt;
+        if (tx.type === 'payout' || tx.type === 'withdrawal' || tx.type === 'payout_debit') {
+          if (tx.status === 'succeeded' || tx.status === 'completed' || tx.status === 'committed') payoutsSucceeded += amt;
+          else if (tx.status === 'failed' || tx.status === 'compensated' || tx.status === 'reversed') payoutsFailed += amt;
           else payoutsPending += amt;
         }
       });
@@ -9063,6 +9108,13 @@ const SERVER_SEO_ROUTES: Record<string, Omit<ServerSeoRouteInfo, 'statusCode'>> 
     isPublic: false,
     canonicalPath: null,
   },
+  '/verification-email': {
+    robots: 'noindex, nofollow',
+    title: 'Vérification de l’adresse e-mail – LivraLink',
+    description: 'Confirmez votre adresse e-mail pour accéder à votre espace LivraLink.',
+    isPublic: false,
+    canonicalPath: null,
+  },
   '/espace-vendeur': {
     robots: 'noindex, nofollow',
     title: 'Espace Vendeur – LivraLink',
@@ -9319,7 +9371,10 @@ app.get('/robots.txt', (req: Request, res: Response) => {
     'Disallow: /connexion-vendeur',
     'Disallow: /connexion-livreur',
     'Disallow: /inscription',
+    'Disallow: /verification-email',
     'Disallow: /healthz',
+    'Disallow: /version.json',
+    'Disallow: /404',
     '',
     `Sitemap: ${baseUrl}/sitemap.xml`,
     '',
@@ -9452,20 +9507,21 @@ async function startServer() {
       })
     );
 
-    // 4. SPA SEO-aware Document Catch-all: injects canonical, robots, X-Robots-Tag, JSON-LD, and real 404 status
+    // 4. SPA SEO-aware Document Catch-all: injects canonical, robots, X-Robots-Tag, JSON-LD, CSP nonce, and real 404 status
     const prodTemplate = fs.readFileSync(path.resolve(distPath, 'index.html'), 'utf-8');
     app.get('*', (req: Request, res: Response, next) => {
       if (!isHtmlDocumentRequest(req)) {
         return next();
       }
       const { html, seo } = injectSeoIntoHtml(prodTemplate, req);
+      const nonceHtml = injectCspNonceIntoHtml(html, String(res.locals.cspNonce || generateCspNonce()));
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, proxy-revalidate, max-age=0');
       res.setHeader('Pragma', 'no-cache');
       res.setHeader('Expires', '0');
       res.setHeader('Surrogate-Control', 'no-store');
       res.setHeader('X-Robots-Tag', seo.robots);
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
-      return res.status(seo.statusCode).send(html);
+      return res.status(seo.statusCode).send(nonceHtml);
     });
   } else {
     console.log('[SERVER] Mode Développement actif - Démarrage du middleware Vite.');
@@ -9487,12 +9543,13 @@ async function startServer() {
         const rawTemplate = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf-8');
         const transformedHtml = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
         const { html, seo } = injectSeoIntoHtml(transformedHtml, req);
+        const nonceHtml = injectCspNonceIntoHtml(html, String(res.locals.cspNonce || generateCspNonce()));
         res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, proxy-revalidate, max-age=0');
         res.setHeader('Pragma', 'no-cache');
         res.setHeader('Expires', '0');
         res.setHeader('X-Robots-Tag', seo.robots);
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
-        return res.status(seo.statusCode).send(html);
+        return res.status(seo.statusCode).send(nonceHtml);
       } catch (err) {
         vite.ssrFixStacktrace(err as Error);
         return next(err);

@@ -5,6 +5,15 @@ import { Sidebar } from '../common/Sidebar';
 import { MobileBottomNav } from '../common/MobileBottomNav';
 import { BackButton } from '../common/BackButton';
 import { auth } from '../../firebase/config';
+import {
+  ArrowDown,
+  ArrowUp,
+  Bike,
+  CreditCard,
+  Handshake,
+  PiggyBank,
+  TrendingUp,
+} from 'lucide-react';
 
 export const LivreurWallet: React.FC = () => {
   const {
@@ -150,7 +159,7 @@ export const LivreurWallet: React.FC = () => {
         {/* Header */}
         <Header
           title="Portefeuille & Revenus"
-          subtitle="Gains instantanés garantis à 0% de commission (Modèle MVP)"
+          subtitle="Suivi de vos gains de courses et règlements"
         />
 
         {/* Scrollable Canvas */}
@@ -177,33 +186,33 @@ export const LivreurWallet: React.FC = () => {
                 </p>
               </div>
 
-              {/* Fast Payout Trigger - Updated for MVP Direct Settlement */}
+              {/* Fast Payout Trigger - Direct Settlement */}
               <div className="bg-white/10 backdrop-blur-md p-4 rounded-2xl border border-white/15 max-w-sm w-full space-y-3">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-white flex items-center gap-1.5">
-                    <span className="material-symbols-outlined text-base text-emerald-400">handshake</span>
+                    <Handshake className="w-4 h-4 text-emerald-400 shrink-0" />
                     <span>Règlement Direct (Main à main / MoMo)</span>
                   </span>
                   <span className="px-2 py-0.5 rounded bg-emerald-500/30 text-emerald-300 font-bold text-[10px]">
-                    Modèle MVP
+                    Direct
                   </span>
                 </div>
                 
                 <p className="text-xs text-slate-200 leading-relaxed">
-                  Pour ce MVP, tous les encaisserments et règlements s'effectuent directement entre vendeurs, livreurs et clients. Ce portefeuille sert d'outil de comptabilité et de rapport statistique.
+                  Les encaissements et règlements s&apos;effectuent directement entre vendeurs, livreurs et clients. Ce portefeuille centralise votre comptabilité et vos statistiques.
                 </p>
 
                 <div className="pt-1 flex items-center justify-between text-[11px] text-slate-300 border-t border-white/15">
                   <span className="flex items-center gap-1">
-                    <span className="material-symbols-outlined text-sm text-blue-300">insights</span>
+                    <TrendingUp className="w-3.5 h-3.5 text-blue-300" />
                     <span>Suivi analytique 100% actif</span>
                   </span>
                   <button
                     type="button"
-                    onClick={() => showToast("En mode MVP, les transactions d'argent sont réglées en direct entre les parties. Le portefeuille comptabilise vos statistiques et revenus.", "info")}
+                    onClick={() => showToast("Les règlements sont effectués en direct entre les parties. Ce portefeuille comptabilise vos statistiques et revenus.", "info")}
                     className="min-h-[44px] text-blue-300 hover:text-white font-bold underline cursor-pointer inline-flex items-center"
                   >
-                    Information MVP
+                    En savoir plus
                   </button>
                 </div>
               </div>
@@ -215,8 +224,8 @@ export const LivreurWallet: React.FC = () => {
             <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-xs space-y-1">
               <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
                 <span>REVENUS COURSES JOUR</span>
-                <span className="p-1.5 bg-blue-50 text-blue-600 rounded-lg material-symbols-outlined text-lg">
-                  two_wheeler
+                <span className="p-1.5 bg-blue-50 text-blue-600 rounded-lg inline-flex items-center justify-center">
+                  <Bike className="w-4 h-4" />
                 </span>
               </div>
               <div className="text-2xl font-black text-slate-900">
@@ -230,8 +239,8 @@ export const LivreurWallet: React.FC = () => {
             <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-xs space-y-1">
               <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
                 <span>ENCAISSEMENTS MARCHAND (COD)</span>
-                <span className="p-1.5 bg-amber-50 text-amber-600 rounded-lg material-symbols-outlined text-lg">
-                  payments
+                <span className="p-1.5 bg-amber-50 text-amber-600 rounded-lg inline-flex items-center justify-center">
+                  <CreditCard className="w-4 h-4" />
                 </span>
               </div>
               <div className="text-2xl font-black text-amber-700">
@@ -243,8 +252,8 @@ export const LivreurWallet: React.FC = () => {
             <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-xs space-y-1">
               <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
                 <span>COMMISSION PLATEFORME</span>
-                <span className="p-1.5 bg-emerald-50 text-emerald-600 rounded-lg material-symbols-outlined text-lg">
-                  savings
+                <span className="p-1.5 bg-emerald-50 text-emerald-600 rounded-lg inline-flex items-center justify-center">
+                  <PiggyBank className="w-4 h-4" />
                 </span>
               </div>
               <div className="text-2xl font-black text-emerald-700">0% <span className="text-xs font-bold text-emerald-600">(0 FCFA)</span></div>
@@ -280,9 +289,7 @@ export const LivreurWallet: React.FC = () => {
                     <div key={d.id} className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-100 hover:border-slate-200 transition-colors">
                       <div className="flex items-center gap-3 min-w-0 flex-1">
                         <span className={`w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0 ${isEarning ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-100 text-blue-700'}`}>
-                          <span className="material-symbols-outlined text-lg">
-                            {isEarning ? 'arrow_downward' : 'arrow_upward'}
-                          </span>
+                          {isEarning ? <ArrowDown className="w-4 h-4" /> : <ArrowUp className="w-4 h-4" />}
                         </span>
                         <div className="min-w-0 flex-1">
                           <div className="text-xs font-bold text-slate-900 truncate">Course #{d.id} - {d.pickupLocation?.commune || 'Cotonou'}</div>

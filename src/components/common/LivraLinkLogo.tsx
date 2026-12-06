@@ -1,4 +1,5 @@
 import React from 'react';
+import { Truck } from 'lucide-react';
 
 interface LivraLinkLogoProps {
   size?: 'sm' | 'md' | 'lg' | 'xl';
@@ -23,10 +24,10 @@ export const LivraLinkLogo: React.FC<LivraLinkLogoProps> = ({
   }[size];
 
   const iconSizes = {
-    sm: 'text-base',
-    md: 'text-xl sm:text-2xl',
-    lg: 'text-2xl sm:text-3xl',
-    xl: 'text-3xl sm:text-4xl',
+    sm: 'w-4 h-4',
+    md: 'w-5 h-5',
+    lg: 'w-6 h-6',
+    xl: 'w-7 h-7',
   }[size];
 
   const titleSizes = {
@@ -45,29 +46,23 @@ export const LivraLinkLogo: React.FC<LivraLinkLogoProps> = ({
 
   return (
     <div className={`inline-flex items-center gap-2 sm:gap-2.5 select-none ${className}`}>
-      {/* Official Landing Page Emblem: Slate-900 badge with electric-blue delivery icon */}
       <div
         className={`${badgeClasses} bg-slate-900 flex items-center justify-center text-white shadow-sm shrink-0 border border-slate-800`}
       >
-        <span className={`material-symbols-outlined ${iconSizes} text-blue-400`}>
-          local_shipping
-        </span>
+        <Truck className={`${iconSizes} text-blue-400`} />
       </div>
 
-      {/* Official Typography Wordmark from Landing Page */}
       {showText && (
         <div className="flex flex-col text-left">
           <span
             className={`font-extrabold tracking-tight ${titleSizes} ${
-              variant === 'dark' ? 'text-white' : 'text-slate-900'
+              variant === 'dark' ? 'text-white' : 'text-slate-900 dark:text-white'
             } leading-none`}
           >
             Livra<span className="text-blue-600">Link</span>
           </span>
           <span
-            className={`font-bold tracking-widest uppercase mt-0.5 ${subSizes} ${
-              variant === 'dark' ? 'text-slate-400' : 'text-slate-400'
-            }`}
+            className={`font-bold tracking-widest uppercase mt-0.5 ${subSizes} text-slate-400`}
           >
             {subtitle}
           </span>

@@ -14,6 +14,17 @@ import {
 import { isVerifiedMasterAdminEmail } from '../../utils/deliveryIsolation';
 import { sendWelcomeEmail } from '../../services/emailService';
 import { PrivacyPolicyModal } from '../modals/PrivacyPolicyModal';
+import {
+  AlertCircle,
+  ArrowRight,
+  Bike,
+  Check,
+  ExternalLink,
+  Lock,
+  LogIn,
+  Store,
+  User,
+} from 'lucide-react';
 
 export const RegisterPage: React.FC = () => {
   const { 
@@ -86,7 +97,7 @@ export const RegisterPage: React.FC = () => {
 
     try {
       const coords = storeCommune ? getLocationForCommune(storeCommune) : undefined;
-      const { user, profile } = await registerWithEmailPassword(
+      const { user, profile, verificationEmailSent } = await registerWithEmailPassword(
         email,
         password,
         selectedRole,
@@ -129,8 +140,18 @@ export const RegisterPage: React.FC = () => {
         });
         setMerchants((prev) => [merchantEntity, ...prev.filter((m) => m.id !== profile.uid)]);
 
-        setCurrentView('vendeur_dashboard');
-        showToast(`Compte Vendeur créé avec succès ! Bienvenue ${profile.fullName}.`, 'success');
+        if (!user.emailVerified) {
+          setCurrentView('verify_email');
+          showToast(
+            verificationEmailSent
+              ? 'Compte Vendeur créé. Vérifiez votre boîte e-mail pour activer votre accès.'
+              : 'Compte Vendeur créé. Confirmez votre adresse e-mail avant de continuer.',
+            'info'
+          );
+        } else {
+          setCurrentView('vendeur_dashboard');
+          showToast(`Compte Vendeur créé avec succès ! Bienvenue ${profile.fullName}.`, 'success');
+        }
       } else {
         setUserProfile(profile);
         const freshCourierSettings = createFreshCourierSettings({
@@ -154,8 +175,18 @@ export const RegisterPage: React.FC = () => {
         setCouriers((prev) => [courierEntity, ...prev.filter((c) => c.id !== profile.uid)]);
         setSelectedCourier(courierEntity);
 
-        setCurrentView('livreur_dashboard');
-        showToast(`Compte Livreur créé avec succès ! Bienvenue ${profile.fullName}.`, 'success');
+        if (!user.emailVerified) {
+          setCurrentView('verify_email');
+          showToast(
+            verificationEmailSent
+              ? 'Compte Livreur créé. Vérifiez votre boîte e-mail pour activer votre accès.'
+              : 'Compte Livreur créé. Confirmez votre adresse e-mail avant de continuer.',
+            'info'
+          );
+        } else {
+          setCurrentView('livreur_dashboard');
+          showToast(`Compte Livreur créé avec succès ! Bienvenue ${profile.fullName}.`, 'success');
+        }
       }
     } catch (err: any) {
       const friendlyMsg = getFirebaseAuthErrorMessage(err);
@@ -201,7 +232,10 @@ export const RegisterPage: React.FC = () => {
       const targetRole = isVerifiedSuperAdmin ? selectedRole : profile.role;
       setCurrentRole(targetRole);
       setUserProfile(profile);
-      if (targetRole === 'vendeur') {
+      if (!user.emailVerified) {
+        setCurrentView('verify_email');
+        showToast('Confirmez votre adresse e-mail pour activer votre espace.', 'info');
+      } else if (targetRole === 'vendeur') {
         const freshMerchant = createFreshMerchantSettings(profile);
         setMerchantSettings(freshMerchant);
         try {
@@ -211,6 +245,7 @@ export const RegisterPage: React.FC = () => {
         const merchantEntity = createFreshMerchantEntity(profile);
         setMerchants((prev) => [merchantEntity, ...prev.filter((m) => m.id !== profile.uid)]);
         setCurrentView('vendeur_dashboard');
+        showToast(`Inscription Google réussie ! Bienvenue ${profile.fullName || user.displayName || 'Utilisateur'}.`, 'success');
       } else if (targetRole === 'livreur') {
         const freshCourierSettings = createFreshCourierSettings({
           ...profile,
@@ -228,10 +263,11 @@ export const RegisterPage: React.FC = () => {
         setCouriers((prev) => [courierEntity, ...prev.filter((c) => c.id !== profile.uid)]);
         setSelectedCourier(courierEntity);
         setCurrentView('livreur_dashboard');
+        showToast(`Inscription Google réussie ! Bienvenue ${profile.fullName || user.displayName || 'Utilisateur'}.`, 'success');
       } else {
         setCurrentView('landing');
+        showToast(`Inscription Google réussie ! Bienvenue ${profile.fullName || user.displayName || 'Utilisateur'}.`, 'success');
       }
-      showToast(`Inscription Google réussie ! Bienvenue ${profile.fullName || user.displayName || 'Utilisateur'}.`, 'success');
 
       if (isNewUser && user.email) {
         sendWelcomeEmail({
@@ -286,7 +322,7 @@ export const RegisterPage: React.FC = () => {
               }}
               className="min-h-[40px] px-3 sm:px-3.5 py-1.5 rounded-xl border border-slate-300 font-semibold text-slate-700 hover:bg-slate-100 active:scale-95 transition-all text-xs whitespace-nowrap shrink-0 flex items-center gap-1.5"
             >
-              <span className="material-symbols-outlined text-sm">login</span>
+              <LogIn className="w-3.5 h-3.5" />
               <span>Connexion</span>
             </button>
           </div>
@@ -334,10 +370,12 @@ export const RegisterPage: React.FC = () => {
                     }`}
                   >
                     <div className="flex items-center justify-between w-full">
-                      <span className="text-xl">🛍️</span>
+                      <span className="w-9 h-9 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+                        <Store className="w-5 h-5" />
+                      </span>
                       {selectedRole === 'vendeur' ? (
                         <span className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center">
-                          <span className="material-symbols-outlined text-xs font-bold">check</span>
+                          <Check className="w-3 h-3" strokeWidth={3} />
                         </span>
                       ) : (
                         <span className="w-4 h-4 rounded-full border border-slate-300"></span>
@@ -361,10 +399,12 @@ export const RegisterPage: React.FC = () => {
                     }`}
                   >
                     <div className="flex items-center justify-between w-full">
-                      <span className="text-xl">🛵</span>
+                      <span className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                        <Bike className="w-5 h-5" />
+                      </span>
                       {selectedRole === 'livreur' ? (
                         <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center">
-                          <span className="material-symbols-outlined text-xs font-bold">check</span>
+                          <Check className="w-3 h-3" strokeWidth={3} />
                         </span>
                       ) : (
                         <span className="w-4 h-4 rounded-full border border-slate-300"></span>
@@ -382,7 +422,7 @@ export const RegisterPage: React.FC = () => {
 
               {isRegistrationBlockedForRole && (
                 <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-semibold flex items-start gap-2">
-                  <span className="material-symbols-outlined text-base text-amber-600 shrink-0">lock</span>
+                  <Lock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                   <span>
                     Les nouvelles inscriptions pour le rôle <strong>{selectedRole}</strong> sont temporairement suspendues par l&apos;administrateur ({platformConfig.emails.supportEmail}).
                   </span>
@@ -430,7 +470,7 @@ export const RegisterPage: React.FC = () => {
               <form onSubmit={handleRegister} className="space-y-3.5">
                 {errorMessage && (
                   <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium flex items-center gap-2 animate-in fade-in">
-                    <span className="material-symbols-outlined text-base text-red-500 shrink-0">error</span>
+                    <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
                     <span className="leading-snug">{errorMessage}</span>
                   </div>
                 )}
@@ -442,7 +482,7 @@ export const RegisterPage: React.FC = () => {
                   </label>
                   <div className="relative">
                     <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                      <span className="material-symbols-outlined text-base">person</span>
+                      <User className="w-4 h-4" />
                     </span>
                     <input
                       id="fullname"
@@ -461,7 +501,7 @@ export const RegisterPage: React.FC = () => {
                   <div className="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200/80 space-y-2.5">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold text-blue-900 flex items-center gap-1.5">
-                        <span className="material-symbols-outlined text-sm text-blue-600">storefront</span>
+                        <Store className="w-4 h-4 text-blue-600" />
                         <span>Emplacement de la Boutique</span>
                       </span>
                       <span className="text-[10px] font-bold text-blue-700 bg-blue-100 px-2 py-0.5 rounded-full">
@@ -494,7 +534,7 @@ export const RegisterPage: React.FC = () => {
                         >
                           <option value="">-- Choisir la commune --</option>
                           {BENIN_DEPARTMENTS.map((dept) => (
-                            <optgroup key={dept.code} label={`📍 ${dept.name}`}>
+                            <optgroup key={dept.code} label={dept.name}>
                               {dept.communes.map((commune) => (
                                 <option key={commune} value={commune}>
                                   {commune}
@@ -532,8 +572,8 @@ export const RegisterPage: React.FC = () => {
                     </span>
                   </div>
                   <div className="flex rounded-xl overflow-hidden border border-slate-300 bg-white min-h-[44px]">
-                    <div className="px-3 bg-slate-50 border-r border-slate-300 flex items-center gap-1 text-xs font-bold text-slate-700 select-none">
-                      <span>🇧🇯</span>
+                    <div className="px-3 bg-slate-50 border-r border-slate-300 flex items-center gap-1.5 text-xs font-bold text-slate-700 select-none">
+                      <span className="text-[10px] font-extrabold text-slate-500">BJ</span>
                       <span>+229</span>
                     </div>
                     <input
@@ -623,7 +663,7 @@ export const RegisterPage: React.FC = () => {
                         className="text-blue-600 font-bold hover:underline inline-flex items-center gap-0.5"
                       >
                         <span>Politique de Confidentialité</span>
-                        <span className="material-symbols-outlined text-xs">open_in_new</span>
+                        <ExternalLink className="w-3 h-3" />
                       </button>{' '}
                       et les{' '}
                       <button
@@ -659,7 +699,7 @@ export const RegisterPage: React.FC = () => {
                   ) : (
                     <>
                       <span>{selectedRole === 'vendeur' ? 'Créer mon compte Vendeur' : 'Devenir Livreur Partenaire'}</span>
-                      <span className="material-symbols-outlined text-base">arrow_forward</span>
+                      <ArrowRight className="w-4 h-4" />
                     </>
                   )}
                 </button>

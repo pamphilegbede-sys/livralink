@@ -83,7 +83,7 @@ export function getDefaultEmailTemplates(): Record<EmailTemplateId, EmailTemplat
       name: 'Compte suspendu / bloqué',
       category: 'auth',
       enabled: true,
-      subject: '⚠️ {{appName}} — Statut de votre compte mis à jour ({{accountStatus}})',
+      subject: '{{appName}} — Statut de votre compte mis à jour ({{accountStatus}})',
       title: 'Restriction d’accès à votre compte',
       bodyHtml:
         '<p>Bonjour <strong>{{fullName}}</strong>,</p><p>Votre compte est actuellement placé sous statut <strong>{{accountStatus}}</strong>.</p><p>Motif : {{reason}}</p><p>Contactez notre support à {{supportEmail}} ou au {{supportPhone}} pour régularisation.</p>',
@@ -95,7 +95,7 @@ export function getDefaultEmailTemplates(): Record<EmailTemplateId, EmailTemplat
       name: 'Compte réactivé',
       category: 'auth',
       enabled: true,
-      subject: '✅ {{appName}} — Votre compte est de nouveau actif',
+      subject: '{{appName}} — Votre compte est de nouveau actif',
       title: 'Réactivation confirmée',
       bodyHtml:
         '<p>Bonjour <strong>{{fullName}}</strong>,</p><p>Bonne nouvelle ! Votre compte <strong>{{appName}}</strong> a été réactivé par l’administration.</p><p>Note : {{reason}}</p>',
@@ -107,7 +107,7 @@ export function getDefaultEmailTemplates(): Record<EmailTemplateId, EmailTemplat
       name: 'KYC soumis',
       category: 'kyc',
       enabled: true,
-      subject: '📥 {{appName}} — Dossier KYC bien reçu',
+      subject: '{{appName}} — Dossier KYC bien reçu',
       title: 'Accusé de réception de votre dossier KYC',
       bodyHtml:
         '<p>Bonjour <strong>{{fullName}}</strong>,</p><p>Nous avons bien reçu vos 4 pièces justificatives KYC ({{submittedAt}}). Notre équipe examine votre dossier sous peu.</p>',
@@ -119,7 +119,7 @@ export function getDefaultEmailTemplates(): Record<EmailTemplateId, EmailTemplat
       name: 'KYC validé',
       category: 'kyc',
       enabled: true,
-      subject: '🎉 {{appName}} — Dossier KYC validé !',
+      subject: '{{appName}} — Dossier KYC validé !',
       title: 'Accréditation officielle activée',
       bodyHtml:
         '<p>Félicitations <strong>{{fullName}}</strong>,</p><p>Votre dossier KYC est <strong>validé</strong>. Vous pouvez désormais recevoir et exécuter des missions prioritaires sur {{appName}}.</p>',
@@ -131,7 +131,7 @@ export function getDefaultEmailTemplates(): Record<EmailTemplateId, EmailTemplat
       name: 'KYC refusé',
       category: 'kyc',
       enabled: true,
-      subject: '⚠️ {{appName}} — Action requise sur votre dossier KYC',
+      subject: '{{appName}} — Action requise sur votre dossier KYC',
       title: 'Dossier KYC à corriger',
       bodyHtml:
         '<p>Bonjour <strong>{{fullName}}</strong>,</p><p>Votre dossier KYC n’a pas pu être validé pour le motif suivant :</p><blockquote style="border-left:4px solid #dc2626;padding-left:12px;">{{reason}}</blockquote><p>Merci de soumettre des documents lisibles et valides depuis votre espace.</p>',
@@ -143,7 +143,7 @@ export function getDefaultEmailTemplates(): Record<EmailTemplateId, EmailTemplat
       name: 'Nouvelle commande créée',
       category: 'orders',
       enabled: true,
-      subject: '📦 {{appName}} — Nouvelle commande {{orderId}} enregistrée',
+      subject: '{{appName}} — Nouvelle commande {{orderId}} enregistrée',
       title: 'Commande {{orderId}} créée',
       bodyHtml:
         '<p>Bonjour <strong>{{recipientName}}</strong>,</p><p>La course <strong>{{orderId}}</strong> ({{pickupCommune}} → {{dropoffCommune}}) d’un montant livraison de <strong>{{deliveryFee}} FCFA</strong> est créée.</p>',
@@ -155,7 +155,7 @@ export function getDefaultEmailTemplates(): Record<EmailTemplateId, EmailTemplat
       name: 'Commande attribuée',
       category: 'orders',
       enabled: true,
-      subject: '🛵 {{appName}} — Course {{orderId}} attribuée à {{courierName}}',
+      subject: '{{appName}} — Course {{orderId}} attribuée à {{courierName}}',
       title: 'Coursier assigné',
       bodyHtml:
         '<p>Bonjour <strong>{{recipientName}}</strong>,</p><p>Le livreur <strong>{{courierName}}</strong> ({{courierPhone}}) a été attribué à la course <strong>{{orderId}}</strong>.</p>',
@@ -167,7 +167,7 @@ export function getDefaultEmailTemplates(): Record<EmailTemplateId, EmailTemplat
       name: 'Commande livrée (POD)',
       category: 'orders',
       enabled: true,
-      subject: '✅ {{appName}} — Livraison {{orderId}} certifiée (POD)',
+      subject: '{{appName}} — Livraison {{orderId}} certifiée (POD)',
       title: 'Colis remis avec preuve POD',
       bodyHtml:
         '<p>Bonjour <strong>{{recipientName}}</strong>,</p><p>La course <strong>{{orderId}}</strong> a été livrée et validée par Preuve de Livraison tri-facteur le {{deliveredAt}}.</p>',
@@ -179,7 +179,7 @@ export function getDefaultEmailTemplates(): Record<EmailTemplateId, EmailTemplat
       name: 'Commande annulée',
       category: 'orders',
       enabled: true,
-      subject: '❌ {{appName}} — Course {{orderId}} annulée',
+      subject: '{{appName}} — Course {{orderId}} annulée',
       title: 'Annulation de livraison',
       bodyHtml:
         '<p>Bonjour <strong>{{recipientName}}</strong>,</p><p>La course <strong>{{orderId}}</strong> a été annulée.</p><p>Motif : {{reason}}</p>',
@@ -191,7 +191,7 @@ export function getDefaultEmailTemplates(): Record<EmailTemplateId, EmailTemplat
       name: 'Paiement / remboursement confirmé',
       category: 'finance',
       enabled: true,
-      subject: '💰 {{appName}} — Opération financière confirmée ({{amountFCFA}} FCFA)',
+      subject: '{{appName}} — Opération financière confirmée ({{amountFCFA}} FCFA)',
       title: 'Confirmation financière',
       bodyHtml:
         '<p>Bonjour <strong>{{recipientName}}</strong>,</p><p>Une opération de <strong>{{amountFCFA}} FCFA</strong> ({{operationLabel}}) a été confirmée. Référence : <strong>{{reference}}</strong>.</p>',
@@ -203,7 +203,7 @@ export function getDefaultEmailTemplates(): Record<EmailTemplateId, EmailTemplat
       name: 'Alerte / notification administrative',
       category: 'admin',
       enabled: true,
-      subject: '🚨 [ADMIN {{appName}}] {{alertTitle}}',
+      subject: '[ADMIN {{appName}}] {{alertTitle}}',
       title: '{{alertTitle}}',
       bodyHtml:
         '<p>Notification système <strong>{{appName}}</strong> :</p><p>{{alertMessage}}</p><p>Acteur : {{actorEmail}} · Date : {{timestamp}}</p>',

@@ -493,3 +493,61 @@ export function courierRecordToDispatchInput(c: Courier): DispatchCourierInput {
     totalDeliveries: c.totalDeliveries,
   };
 }
+
+export function isNonTerminalOrderStatus(status?: string): boolean {
+  return (
+    status === 'assignee' ||
+    status === 'acceptee' ||
+    status === 'colis_recupere' ||
+    status === 'en_cours'
+  );
+}
+
+export type LiveOrderGpsTrackingState =
+  | 'live'
+  | 'stale'
+  | 'awaiting_signal'
+  | 'unassigned'
+  | 'terminal';
+
+export function getLiveOrderCourierTrackingStatus(
+  order: Partial<DeliveryOrder> | null | undefined,
+  nowMs: number = Date.now(),
+  maxAgeMs: number = DEFAULT_GPS_MAX_AGE_MS
+): LiveOrderGpsTrackingState {
+  if (!order) return 'unassigned';
+  if (order.status === 'livree' || order.status === 'echec') {
+    return 'terminal';
+  }
+  if (!isNonTerminalOrderStatus(order.status)) {
+    return 'unassigned';
+  }
+  if (!isValidGpsCoordinate(order.courierLat, order.courierLng)) {
+    return 'awaiting_signal';
+  }
+  const updatedAtMs = parseLocationUpdatedAtMs(order.courierLocationUpdatedAt);
+  if (updatedAtMs === null) {
+    return 'awaiting_signal';
+  }
+  const ageMs = Math.max(0, nowMs - updatedAtMs);
+  if (ageMs > maxAgeMs) {
+    return 'stale';
+  }
+  return 'live';
+}
+
+export function getLiveOrderCourierPosition(
+  order: Partial<DeliveryOrder> | null | undefined,
+  nowMs: number = Date.now(),
+  maxAgeMs: number = DEFAULT_GPS_MAX_AGE_MS
+): GpsCoordinatePoint | null {
+  if (!order) return null;
+  if (getLiveOrderCourierTrackingStatus(order, nowMs, maxAgeMs) !== 'live') {
+    return null;
+  }
+  return {
+    lat: Number(order.courierLat),
+    lng: Number(order.courierLng),
+  };
+}
+

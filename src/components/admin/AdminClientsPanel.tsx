@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
+import { Download, MapPin, X } from 'lucide-react';
 import { ClientDirectoryEntry } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { downloadCsvFile } from '../../utils/csvExport';
@@ -85,7 +86,7 @@ export const AdminClientsPanel: React.FC = () => {
       <div className="bg-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-            <span className="material-symbols-outlined text-indigo-600">person_pin_circle</span>
+            <MapPin className="w-4 h-4 text-indigo-600" />
             <span>Répertoire Clients Finaux ({filtered.length})</span>
           </h2>
           <p className="text-xs text-slate-500">
@@ -112,7 +113,7 @@ export const AdminClientsPanel: React.FC = () => {
             onClick={handleExportCsv}
             className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs cursor-pointer flex items-center gap-1"
           >
-            <span className="material-symbols-outlined text-sm">download</span>
+            <Download className="w-3.5 h-3.5" />
             <span>Export CSV</span>
           </button>
         </div>
@@ -196,7 +197,7 @@ export const AdminClientsPanel: React.FC = () => {
                 <p className="text-xs text-slate-500">{selectedClient.phone} · {selectedClient.communes.join(', ')}</p>
               </div>
               <button type="button" onClick={() => setSelectedClient(null)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
-                <span className="material-symbols-outlined">close</span>
+                <X className="w-4 h-4" />
               </button>
             </div>
             <div className="space-y-2">

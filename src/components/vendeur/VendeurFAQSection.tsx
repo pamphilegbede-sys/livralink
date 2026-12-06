@@ -1,5 +1,34 @@
 import React, { useState, useMemo } from 'react';
+import {
+  BadgeCheck,
+  BarChart3,
+  BookOpen,
+  Check,
+  ChevronDown,
+  Headphones,
+  HelpCircle,
+  MessageCircle,
+  PlusCircle,
+  Search,
+  Settings,
+  X,
+} from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+
+const renderFaqActionIcon = (icon: string) => {
+  switch (icon) {
+    case 'add_circle':
+      return <PlusCircle className="w-3.5 h-3.5" />;
+    case 'analytics':
+      return <BarChart3 className="w-3.5 h-3.5" />;
+    case 'verified':
+      return <BadgeCheck className="w-3.5 h-3.5" />;
+    case 'settings':
+      return <Settings className="w-3.5 h-3.5" />;
+    default:
+      return <PlusCircle className="w-3.5 h-3.5" />;
+  }
+};
 
 export interface FAQItem {
   id: string;
@@ -39,10 +68,10 @@ export const VENDEUR_FAQ_DATA: FAQItem[] = [
     category: 'paiement',
     categoryLabel: 'Paiements & Tarifs (P2P)',
     question: 'Comment s\'effectuent le règlement des marchandises et la livraison ?',
-    answer: 'Dans la version MVP de LivraLink, la gestion des paiements repose sur un modèle direct de gré à gré (P2P). Le client règle directement les frais de livraison et le prix de l\'article au livreur ou à vous via espèces (Cash COD) ou transfert Mobile Money (MTN MoMo, Moov Money, Celtiis).',
+    answer: 'Sur LivraLink, la gestion des paiements repose sur un modèle direct et transparent. Le client règle les frais de livraison et le prix de l\'article au livreur ou à vous en espèces (Cash COD) ou par Mobile Money (MTN MoMo, Moov Money, Celtiis).',
     keyPoints: [
-      '0% de commission prélevée par la plateforme pour ce MVP',
-      'Encaissement direct sans intermédiaire bancaire',
+      '0% de commission prélevée sur le lancement selon les réglages actifs',
+      'Encaissement direct sans intermédiaire complexe',
       'Transparence totale des montants affichés dans vos rapports'
     ],
     action: {
@@ -75,7 +104,7 @@ export const VENDEUR_FAQ_DATA: FAQItem[] = [
     question: 'Comment attribuer directement une course à un livreur spécifique ?',
     answer: 'Vous pouvez soit laisser l\'algorithme de proximité attribuer le livreur le plus rapide, soit utiliser le bouton "Trouver un Livreur" pour consulter l\'annuaire des livreurs accrédités disponibles et sélectionner personnellement le livreur de votre choix.',
     keyPoints: [
-      'Visualisation des notes (ex: ★ 4.9) et types de véhicules (moto, tricycle, voiture)',
+      'Visualisation des notes (ex: 4.9/5) et types de véhicules (moto, tricycle, voiture)',
       'Option de relance de recherche si aucun coursier n\'a accepté après 5 minutes',
       'Directeur de flotte avec statut en temps réel (En ligne / En mission)'
     ]
@@ -180,14 +209,14 @@ export const VendeurFAQSection: React.FC<{
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-5">
         <div className="flex items-start gap-3">
           <div className="w-10 h-10 rounded-2xl bg-blue-50 dark:bg-blue-950/80 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0 border border-blue-100 dark:border-blue-900">
-            <span className="material-symbols-outlined text-xl">help</span>
+            <HelpCircle className="w-5 h-5" />
           </div>
           <div>
             <h2 className="text-lg md:text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">
               Foire aux Questions &amp; Support Vendeur
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Toutes les réponses aux questions courantes sur l'expédition, le paiement P2P et la preuve POD.
+              Toutes les réponses aux questions courantes sur l'expédition, le paiement et la preuve POD.
             </p>
           </div>
         </div>
@@ -199,7 +228,7 @@ export const VendeurFAQSection: React.FC<{
               onClick={onOpenGuide}
               className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer"
             >
-              <span className="material-symbols-outlined text-base text-blue-600 dark:text-blue-400">auto_stories</span>
+              <BookOpen className="w-4 h-4 text-blue-600 dark:text-blue-400" />
               <span>Guide Interactif</span>
             </button>
           )}
@@ -209,7 +238,7 @@ export const VendeurFAQSection: React.FC<{
             onClick={handleSupportClick}
             className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-xs active:scale-95 cursor-pointer"
           >
-            <span className="material-symbols-outlined text-base">chat</span>
+            <MessageCircle className="w-4 h-4" />
             <span>Support WhatsApp 24/7</span>
           </button>
         </div>
@@ -219,9 +248,7 @@ export const VendeurFAQSection: React.FC<{
       <div className="space-y-3">
         {/* Search Input */}
         <div className="relative">
-          <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-lg">
-            search
-          </span>
+          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
             value={searchQuery}
@@ -235,7 +262,7 @@ export const VendeurFAQSection: React.FC<{
               onClick={() => setSearchQuery('')}
               className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs p-1"
             >
-              <span className="material-symbols-outlined text-base">close</span>
+              <X className="w-4 h-4" />
             </button>
           )}
         </div>
@@ -315,7 +342,7 @@ export const VendeurFAQSection: React.FC<{
       <div className="space-y-3">
         {filteredFAQ.length === 0 ? (
           <div className="py-10 text-center space-y-2 border border-dashed border-slate-200 dark:border-slate-800 rounded-2xl p-6">
-            <span className="material-symbols-outlined text-3xl text-slate-400">quiz</span>
+            <HelpCircle className="w-8 h-8 text-slate-400 mx-auto" />
             <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
               Aucune question ne correspond à "{searchQuery}".
             </p>
@@ -364,13 +391,11 @@ export const VendeurFAQSection: React.FC<{
                     </h3>
                   </div>
 
-                  <span
-                    className={`material-symbols-outlined text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-200 text-xl transition-transform duration-200 shrink-0 mt-0.5 ${
+                  <ChevronDown
+                    className={`w-5 h-5 text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-200 transition-transform duration-200 shrink-0 mt-0.5 ${
                       isExpanded ? 'rotate-180 text-blue-600 dark:text-blue-400' : ''
                     }`}
-                  >
-                    keyboard_arrow_down
-                  </span>
+                  />
                 </button>
 
                 {/* Expanded Answer Content */}
@@ -388,7 +413,7 @@ export const VendeurFAQSection: React.FC<{
                         <ul className="space-y-1">
                           {item.keyPoints.map((point, index) => (
                             <li key={index} className="flex items-start gap-2 text-[11px] text-slate-600 dark:text-slate-300">
-                              <span className="text-blue-600 dark:text-blue-400 font-bold">✓</span>
+                              <Check className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
                               <span>{point}</span>
                             </li>
                           ))}
@@ -410,7 +435,7 @@ export const VendeurFAQSection: React.FC<{
                           }}
                           className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition-all flex items-center gap-1.5 shadow-2xs active:scale-95 cursor-pointer"
                         >
-                          <span className="material-symbols-outlined text-sm">{item.action.icon}</span>
+                          {renderFaqActionIcon(item.action.icon)}
                           <span>{item.action.label}</span>
                         </button>
                       </div>
@@ -427,7 +452,7 @@ export const VendeurFAQSection: React.FC<{
       <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-            <span className="material-symbols-outlined text-lg">support_agent</span>
+            <Headphones className="w-4 h-4" />
           </div>
           <div>
             <span className="font-bold text-slate-900 dark:text-white block">
@@ -450,7 +475,7 @@ export const VendeurFAQSection: React.FC<{
           }}
           className="px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 font-bold text-xs shrink-0 transition-all cursor-pointer shadow-2xs flex items-center justify-center gap-1.5"
         >
-          <span className="material-symbols-outlined text-sm text-emerald-600">support_agent</span>
+          <Headphones className="w-3.5 h-3.5 text-emerald-600" />
           <span>Contacter le Support</span>
         </button>
       </div>

@@ -6,6 +6,16 @@ import { BackButton } from '../common/BackButton';
 import { LivraLinkLogo } from '../common/LivraLinkLogo';
 import { createFreshCourierSettings, createFreshCourierEntity } from '../../utils/userIsolation';
 import { isVerifiedMasterAdminEmail } from '../../utils/deliveryIsolation';
+import {
+  AlertCircle,
+  ArrowRight,
+  Bike,
+  Eye,
+  EyeOff,
+  Lock,
+  Store,
+  UserPlus,
+} from 'lucide-react';
 
 export const LoginLivreurPage: React.FC = () => {
   const { 
@@ -95,6 +105,11 @@ export const LoginLivreurPage: React.FC = () => {
       } catch {}
       setCourierSettings(loaded);
       syncCourierIdentity({ ...profile, isKycVerified: isAccredited });
+      if (!user.emailVerified) {
+        setCurrentView('verify_email');
+        showToast('Confirmez votre adresse e-mail pour accéder à votre Espace Livreur.', 'info');
+        return;
+      }
       setCurrentView('livreur_dashboard');
       showToast(
         isVerifiedSuperAdmin
@@ -156,6 +171,11 @@ export const LoginLivreurPage: React.FC = () => {
       } catch {}
       setCourierSettings(loaded);
       syncCourierIdentity({ ...profile, isKycVerified: isAccredited });
+      if (!user.emailVerified) {
+        setCurrentView('verify_email');
+        showToast('Confirmez votre adresse e-mail pour accéder à votre Espace Livreur.', 'info');
+        return;
+      }
       setCurrentView('livreur_dashboard');
       showToast(
         isVerifiedSuperAdmin
@@ -198,7 +218,7 @@ export const LoginLivreurPage: React.FC = () => {
               }}
               className="min-h-[40px] px-3 sm:px-3.5 py-1.5 rounded-xl border border-slate-300 font-semibold text-slate-700 hover:bg-slate-100 active:scale-95 transition-all text-xs whitespace-nowrap shrink-0 flex items-center gap-1.5"
             >
-              <span className="material-symbols-outlined text-sm sm:hidden">person_add</span>
+              <UserPlus className="w-3.5 h-3.5 sm:hidden" />
               <span>Créer un compte</span>
             </button>
           </div>
@@ -234,14 +254,14 @@ export const LoginLivreurPage: React.FC = () => {
                     }}
                     className="min-h-[42px] py-2 px-2.5 rounded-lg text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5 transition-colors active:scale-95"
                   >
-                    <span className="material-symbols-outlined text-base">storefront</span>
+                    <Store className="w-4 h-4" />
                     <span className="truncate">Vendeur</span>
                   </button>
                   <button
                     type="button"
                     className="min-h-[42px] py-2 px-2.5 rounded-lg bg-white text-emerald-700 shadow-2xs font-bold flex items-center justify-center gap-1.5 transition-all"
                   >
-                    <span className="material-symbols-outlined text-base">two_wheeler</span>
+                    <Bike className="w-4 h-4" />
                     <span className="truncate">Livreur</span>
                   </button>
                 </div>
@@ -300,7 +320,7 @@ export const LoginLivreurPage: React.FC = () => {
               <form onSubmit={handleLogin} className="space-y-3.5">
                 {errorMessage && (
                   <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium flex items-center gap-2 animate-in fade-in">
-                    <span className="material-symbols-outlined text-base text-red-500 shrink-0">error</span>
+                    <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
                     <span className="leading-snug">{errorMessage}</span>
                   </div>
                 )}
@@ -340,7 +360,7 @@ export const LoginLivreurPage: React.FC = () => {
                   </div>
                   <div className="relative">
                     <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                      <span className="material-symbols-outlined text-base">lock</span>
+                      <Lock className="w-4 h-4" />
                     </span>
                     <input
                       id="password-courier"
@@ -356,9 +376,7 @@ export const LoginLivreurPage: React.FC = () => {
                       onClick={() => setShowPassword(!showPassword)}
                       className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 min-w-[40px] justify-center"
                     >
-                      <span className="material-symbols-outlined text-base">
-                        {showPassword ? 'visibility_off' : 'visibility'}
-                      </span>
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
                 </div>
@@ -389,7 +407,7 @@ export const LoginLivreurPage: React.FC = () => {
                   ) : (
                     <>
                       <span>Se connecter</span>
-                      <span className="material-symbols-outlined text-base">arrow_forward</span>
+                      <ArrowRight className="w-4 h-4" />
                     </>
                   )}
                 </button>

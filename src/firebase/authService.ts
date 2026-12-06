@@ -286,7 +286,7 @@ export const registerWithEmailPassword = async (
     storeAddress?: string;
     storeCoordinates?: [number, number];
   }
-): Promise<{ user: FirebaseUser; profile: UserProfile }> => {
+): Promise<{ user: FirebaseUser; profile: UserProfile; verificationEmailSent: boolean }> => {
   const validation = validateAuthInputs(email, password, fullName, phone);
   if (!validation.isValid) {
     throw new Error(validation.error!);
@@ -313,10 +313,14 @@ export const registerWithEmailPassword = async (
     console.warn('Notice mise à jour displayName Firebase Auth:', profileUpdateErr);
   }
 
-  // Send verification link via Firebase Auth (best-effort)
-  sendEmailVerification(authUser).catch((verifyErr) => {
+  // Send verification link via Firebase Auth
+  let verificationEmailSent = false;
+  try {
+    await sendEmailVerification(authUser);
+    verificationEmailSent = true;
+  } catch (verifyErr) {
     console.warn('Notice envoi e-mail de vérification Firebase:', verifyErr);
-  });
+  }
 
   // 2. Prepare Profile Data (never stores password)
   const profileData: UserProfile = {
@@ -363,7 +367,7 @@ export const registerWithEmailPassword = async (
     }).catch((err) => console.warn('Erreur envoi email bienvenue inscription:', err));
   }
 
-  return { user: authUser, profile: profileData };
+  return { user: authUser, profile: profileData, verificationEmailSent };
 };
 
 // -------------------------------------------------------------------------
@@ -419,7 +423,7 @@ export const toggleUserMFA = async (
     return {
       success: true,
       mfaEnabled: enable,
-      message: enable ? '🔒 Double authentification (MFA) activée avec succès.' : 'Double authentification désactivée.',
+      message: enable ? 'Double authentification (MFA) activée avec succès.' : 'Double authentification désactivée.',
     };
   } catch (err) {
     console.warn('Erreur mise à jour MFA:', err);
@@ -877,4 +881,43 @@ export const runFiveAuthTests = async (): Promise<AuthTestReport[]> => {
   }
 
   return reports;
+};
+
+export const resendUserEmailVerification = async (): Promise<{ ok: boolean; message: string }> => {
+  const user = auth.currentUser;
+  if (!user) {
+    return { ok: false, message: 'Aucune session active.' };
+  }
+  if (user.emailVerified) {
+    return { ok: true, message: 'Votre adresse e-mail est déjà vérifiée.' };
+  }
+  try {
+    await sendEmailVerification(user);
+    return {
+      ok: true,
+      message: `Un e-mail de confirmation vient d’être envoyé à ${user.email || 'votre adresse'}.`,
+    };
+  } catch (err: any) {
+    if (err?.code === 'auth/too-many-requests') {
+      return {
+        ok: false,
+        message: 'Trop de demandes récentes. Patientez quelques instants avant de renvoyer le lien.',
+      };
+    }
+    return {
+      ok: false,
+      message: getFirebaseAuthErrorMessage(err),
+    };
+  }
+};
+
+export const reloadAndCheckEmailVerified = async (): Promise<boolean> => {
+  const user = auth.currentUser;
+  if (!user) return false;
+  await user.reload();
+  if (user.emailVerified) {
+    await user.getIdToken(true).catch(() => {});
+    return true;
+  }
+  return false;
 };

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Award, Package, Phone, ShieldCheck, Smile, Star, X, Zap } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { DeliveryOrder } from '../../types';
 
@@ -38,12 +39,12 @@ export const RateLivreurModal: React.FC<RateLivreurModalProps> = ({ isOpen, onCl
   const courier = order.courier;
 
   const availableTags = [
-    { id: 'rapidite', label: '⚡ Ponctualité & Rapidité' },
-    { id: 'soin', label: '📦 Soin du colis' },
-    { id: 'courtoisie', label: '😊 Courtoisie & Politesse' },
-    { id: 'communication', label: '📞 Communication claire' },
-    { id: 'consignes', label: '🛡️ Respect des consignes' },
-    { id: 'recommande', label: '⭐ Recommandé aux marchands' },
+    { id: 'rapidite', label: 'Ponctualité & Rapidité', Icon: Zap },
+    { id: 'soin', label: 'Soin du colis', Icon: Package },
+    { id: 'courtoisie', label: 'Courtoisie & Politesse', Icon: Smile },
+    { id: 'communication', label: 'Communication claire', Icon: Phone },
+    { id: 'consignes', label: 'Respect des consignes', Icon: ShieldCheck },
+    { id: 'recommande', label: 'Recommandé aux marchands', Icon: Star },
   ];
 
   const toggleTag = (label: string) => {
@@ -77,7 +78,7 @@ export const RateLivreurModal: React.FC<RateLivreurModalProps> = ({ isOpen, onCl
     const storeName = merchantSettings.storeName || 'Commerçant LivraLink';
 
     rateCourier(order.id, courier.id, rating, comment.trim(), selectedTags, storeName);
-    showToast(`⭐ Votre avis (${rating}/5) sur ${courier.name} a été enregistré avec succès !`, 'success');
+    showToast(`Votre avis (${rating}/5) sur ${courier.name} a été enregistré avec succès !`, 'success');
     setIsSubmitting(false);
     onClose();
   };
@@ -97,7 +98,7 @@ export const RateLivreurModal: React.FC<RateLivreurModalProps> = ({ isOpen, onCl
         <div className="p-4 sm:p-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-4 bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-transparent">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-amber-500 to-orange-500 text-white flex items-center justify-center shadow-md shadow-amber-500/20 shrink-0">
-              <span className="material-symbols-outlined text-2xl">reviews</span>
+              <Award className="w-6 h-6" />
             </div>
             <div>
               <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
@@ -115,7 +116,7 @@ export const RateLivreurModal: React.FC<RateLivreurModalProps> = ({ isOpen, onCl
             className="w-9 h-9 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
             title="Fermer"
           >
-            <span className="material-symbols-outlined text-lg">close</span>
+            <X className="w-4 h-4" />
           </button>
         </div>
 
@@ -157,15 +158,13 @@ export const RateLivreurModal: React.FC<RateLivreurModalProps> = ({ isOpen, onCl
                     className="p-1 text-3xl sm:text-4xl transition-transform hover:scale-125 active:scale-95 cursor-pointer focus:outline-none"
                     title={`Noter ${star} étoile${star > 1 ? 's' : ''}`}
                   >
-                    <span
-                      className={`material-symbols-outlined text-3xl sm:text-4xl transition-colors ${
+                    <Star
+                      className={`w-8 h-8 sm:w-9 sm:h-9 transition-colors ${
                         isFilled
-                          ? 'text-amber-400 drop-shadow-[0_2px_4px_rgba(251,191,36,0.4)]'
+                          ? 'text-amber-400 fill-amber-400 drop-shadow-[0_2px_4px_rgba(251,191,36,0.4)]'
                           : 'text-slate-300 dark:text-slate-700'
                       }`}
-                    >
-                      star
-                    </span>
+                    />
                   </button>
                 );
               })}
@@ -184,18 +183,20 @@ export const RateLivreurModal: React.FC<RateLivreurModalProps> = ({ isOpen, onCl
             <div className="flex flex-wrap gap-1.5">
               {availableTags.map((tag) => {
                 const isSelected = selectedTags.includes(tag.label);
+                const TagIcon = tag.Icon;
                 return (
                   <button
                     key={tag.id}
                     type="button"
                     onClick={() => toggleTag(tag.label)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all active:scale-95 cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all active:scale-95 cursor-pointer inline-flex items-center gap-1.5 ${
                       isSelected
                         ? 'bg-amber-100 text-amber-900 border-amber-300 dark:bg-amber-950/80 dark:text-amber-200 dark:border-amber-700 shadow-2xs'
                         : 'bg-slate-50 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 hover:bg-slate-100'
                     }`}
                   >
-                    {tag.label}
+                    <TagIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{tag.label}</span>
                   </button>
                 );
               })}
@@ -230,7 +231,7 @@ export const RateLivreurModal: React.FC<RateLivreurModalProps> = ({ isOpen, onCl
               disabled={isSubmitting}
               className="px-5 py-2.5 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white rounded-xl font-bold shadow-md shadow-orange-500/20 transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer"
             >
-              <span className="material-symbols-outlined text-sm">star</span>
+              <Star className="w-3.5 h-3.5 fill-white" />
               <span>Enregistrer la note</span>
             </button>
           </div>

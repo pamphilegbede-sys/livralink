@@ -63,7 +63,7 @@ export default defineConfig(() => {
       versionGeneratorPlugin(),
       VitePWA({
         registerType: 'prompt',
-        includeAssets: ['icon.svg', 'favicon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'og-image.jpg', 'sw-push.js'],
+        includeAssets: ['icon.svg', 'favicon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'og-image.jpg', 'sw-push.js', 'init-theme.js', 'env-compat.js', 'initial-loader.css'],
         manifest: {
           id: '/',
           name: 'LivraLink - Logistique Urbaine Connectée',

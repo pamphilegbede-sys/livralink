@@ -6,6 +6,25 @@ import {
 } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { calculateCourierRemuneration } from '../../utils/pricingCalculator';
+import { GoogleMapDelivery, OnlineCourierPin } from '../maps/GoogleMapDelivery';
+import {
+  courierRecordToDispatchInput,
+  DEFAULT_GPS_MAX_AGE_MS,
+  evaluateCourierGpsFreshness,
+} from '../../utils/dispatchEngine';
+import {
+  Bike,
+  Check,
+  CreditCard,
+  Crown,
+  IdCard,
+  Mail,
+  Phone,
+  Plus,
+  Star,
+  Trash2,
+  X,
+} from 'lucide-react';
 
 const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
   actif: { label: 'Actif', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
@@ -37,6 +56,7 @@ export const AdminCouriersPanel: React.FC<{
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [kycFilter, setKycFilter] = useState<'all' | 'verified' | 'unverified'>('all');
+  const [showFleetMap, setShowFleetMap] = useState(true);
 
   const [detailCourier, setDetailCourier] = useState<Courier | null>(null);
   const [detailTab, setDetailTab] = useState<'overview' | 'remuneration' | 'edit'>('overview');
@@ -105,6 +125,26 @@ export const AdminCouriersPanel: React.FC<{
       );
     });
   }, [couriers, search, statusFilter, kycFilter]);
+
+  const liveFleetPins = useMemo<OnlineCourierPin[]>(() => {
+    const now = Date.now();
+    return couriers
+      .filter((c) => c.status === 'en_ligne' || c.status === 'en_course')
+      .map((c) => {
+        const gpsEval = evaluateCourierGpsFreshness(courierRecordToDispatchInput(c), now, DEFAULT_GPS_MAX_AGE_MS);
+        return { c, gpsEval };
+      })
+      .filter(({ gpsEval }) => gpsEval.valid && gpsEval.coords)
+      .map(({ c, gpsEval }) => ({
+        id: c.id,
+        name: c.name,
+        position: gpsEval.coords!,
+        vehicle: c.vehicle,
+        zone: c.zone,
+        status: c.status === 'en_course' ? 'en_course' : 'en_ligne',
+        isSelected: detailCourier?.id === c.id,
+      }));
+  }, [couriers, detailCourier?.id]);
 
   const openCourierModal = async (courier: Courier, initialTab: 'overview' | 'remuneration' | 'edit' = 'overview') => {
     setDetailCourier(courier);
@@ -298,7 +338,7 @@ export const AdminCouriersPanel: React.FC<{
       <div className="bg-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-            <span className="material-symbols-outlined text-blue-600">two_wheeler</span>
+            <Bike className="w-5 h-5 text-blue-600 shrink-0" />
             <span>Flotte Livreurs &amp; Rémunérations ({filteredCouriers.length}/{couriers.length})</span>
           </h2>
           <p className="text-xs text-slate-500">
@@ -335,18 +375,58 @@ export const AdminCouriersPanel: React.FC<{
             <option value="verified">KYC Validé</option>
             <option value="unverified">Non vérifié</option>
           </select>
+          <button
+            type="button"
+            onClick={() => setShowFleetMap((prev) => !prev)}
+            className="px-3 py-1.5 text-xs font-bold border border-slate-300 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 cursor-pointer"
+          >
+            {showFleetMap ? 'Masquer carte flotte' : `Carte flotte (${liveFleetPins.length})`}
+          </button>
           {canManage && (
             <button
               type="button"
               onClick={onOpenAddCourier}
-              className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-xs flex items-center gap-1 cursor-pointer"
+              className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-xs flex items-center gap-1.5 cursor-pointer"
             >
-              <span className="material-symbols-outlined text-sm">person_add</span>
-              <span>+ Livreur</span>
+              <Plus className="w-3.5 h-3.5" />
+              <span>Nouveau livreur</span>
             </button>
           )}
         </div>
       </div>
+
+      {/* Live Fleet Google Map */}
+      {showFleetMap && (
+        <div className="bg-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-2xs space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-extrabold text-slate-900">
+                Carte GPS Flotte en Direct ({liveFleetPins.length} livreur(s) actif(s) localisé(s))
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Seuls les livreurs en ligne ou en course ayant transmis un signal GPS valide sont affichés. Cliquez sur un marqueur pour inspecter le profil.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 text-[11px] font-bold">
+              <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                En ligne
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                En course
+              </span>
+            </div>
+          </div>
+          <GoogleMapDelivery
+            onlineCouriers={liveFleetPins}
+            onSelectOnlineCourier={(courierId) => {
+              const target = couriers.find((c) => c.id === courierId);
+              if (target) void openCourierModal(target, 'overview');
+            }}
+            showTravelModeSelector={false}
+            heightClass="h-[280px]"
+          />
+        </div>
+      )}
 
       {/* Couriers Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -356,6 +436,7 @@ export const AdminCouriersPanel: React.FC<{
           const customTariffActive = courier.remunerationConfig && courier.remunerationConfig.useGeneralTariff === false;
           const courierDeliveries = deliveries.filter((d) => d.courier?.id === courier.id);
           const doneCount = courierDeliveries.filter((d) => d.status === 'livree').length;
+          const gpsEval = evaluateCourierGpsFreshness(courierRecordToDispatchInput(courier), Date.now(), DEFAULT_GPS_MAX_AGE_MS);
 
           return (
             <div
@@ -368,8 +449,9 @@ export const AdminCouriersPanel: React.FC<{
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <h3 className="font-extrabold text-sm text-slate-900 truncate">{courier.name}</h3>
                       {courier.isKycVerified ? (
-                        <span className="px-1.5 py-0.5 rounded-full text-[9px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          ✓ KYC
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          <Check className="w-2.5 h-2.5" />
+                          <span>KYC</span>
                         </span>
                       ) : (
                         <span className="px-1.5 py-0.5 rounded-full text-[9px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200">
@@ -382,8 +464,12 @@ export const AdminCouriersPanel: React.FC<{
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-slate-500 truncate">
-                      🛵 {courier.vehicle} {courier.vehiclePlate ? `(${courier.vehiclePlate})` : ''} · ⭐ {(courier.rating || 5).toFixed(1)}
+                    <p className="text-xs text-slate-500 truncate flex items-center gap-1.5 mt-0.5">
+                      <Bike className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <span className="truncate">{courier.vehicle} {courier.vehiclePlate ? `(${courier.vehiclePlate})` : ''}</span>
+                      <span>·</span>
+                      <Star className="w-3 h-3 text-amber-500 fill-amber-400 shrink-0" />
+                      <span>{(courier.rating || 5).toFixed(1)}</span>
                     </p>
                   </div>
                   <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border shrink-0 ${badge.cls}`}>
@@ -392,15 +478,24 @@ export const AdminCouriersPanel: React.FC<{
                 </div>
 
                 <div className="text-[11px] text-slate-600 bg-slate-50 rounded-xl p-2.5 border border-slate-100 space-y-1">
-                  <p className="truncate">📧 {courier.email || '—'}</p>
-                  <p>📞 {courier.phone || '—'}</p>
+                  <p className="truncate flex items-center gap-1.5">
+                    <Mail className="w-3 h-3 text-slate-400 shrink-0" />
+                    <span className="truncate">{courier.email || '—'}</span>
+                  </p>
+                  <p className="flex items-center gap-1.5">
+                    <Phone className="w-3 h-3 text-slate-400 shrink-0" />
+                    <span>{courier.phone || '—'}</span>
+                  </p>
                   <p className="truncate">
-                    📍 {courier.zone || 'Cotonou'}
+                    Zone : {courier.zone || 'Cotonou'}
                     {typeof courier.locationLat === 'number' && typeof courier.locationLng === 'number' && (
                       <span className="text-slate-400 font-mono ml-1">
                         ({courier.locationLat.toFixed(4)}, {courier.locationLng.toFixed(4)})
                       </span>
                     )}
+                  </p>
+                  <p className={`text-[10px] font-bold ${gpsEval.valid ? 'text-emerald-700' : 'text-amber-700'}`}>
+                    {gpsEval.valid ? 'Signal GPS actif (< 10 min)' : 'Signal GPS absent ou ancien'}
                   </p>
                 </div>
 
@@ -430,7 +525,7 @@ export const AdminCouriersPanel: React.FC<{
                   onClick={() => openCourierModal(courier, 'overview')}
                   className="px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                 >
-                  <span className="material-symbols-outlined text-xs">badge</span>
+                  <IdCard className="w-3.5 h-3.5" />
                   <span>Fiche</span>
                 </button>
                 {canRemun && (
@@ -439,7 +534,7 @@ export const AdminCouriersPanel: React.FC<{
                     onClick={() => openCourierModal(courier, 'remuneration')}
                     className="px-2.5 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                   >
-                    <span className="material-symbols-outlined text-xs">payments</span>
+                    <CreditCard className="w-3.5 h-3.5" />
                     <span>Rémunération</span>
                   </button>
                 )}
@@ -472,10 +567,10 @@ export const AdminCouriersPanel: React.FC<{
                     <button
                       type="button"
                       onClick={() => impersonateCourier(courier.id)}
-                      className="px-2 py-1.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-xl text-[11px] font-bold cursor-pointer"
+                      className="px-2 py-1.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-xl text-[11px] font-bold cursor-pointer inline-flex items-center justify-center"
                       title="Ouvrir l'espace livreur en Mode Directeur"
                     >
-                      👑
+                      <Crown className="w-3.5 h-3.5" />
                     </button>
                     <button
                       type="button"
@@ -484,9 +579,9 @@ export const AdminCouriersPanel: React.FC<{
                           deleteCourier(courier.id);
                         }
                       }}
-                      className="px-2 py-1.5 text-slate-400 hover:text-red-600 rounded-xl text-[11px] cursor-pointer ml-auto"
+                      className="px-2 py-1.5 text-slate-400 hover:text-red-600 rounded-xl text-[11px] cursor-pointer ml-auto inline-flex items-center justify-center"
                     >
-                      <span className="material-symbols-outlined text-sm">delete</span>
+                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </>
                 )}
@@ -525,8 +620,9 @@ export const AdminCouriersPanel: React.FC<{
                 type="button"
                 onClick={() => setDetailCourier(null)}
                 className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-500 cursor-pointer"
+                aria-label="Fermer"
               >
-                <span className="material-symbols-outlined">close</span>
+                <X className="w-5 h-5" />
               </button>
             </div>
 

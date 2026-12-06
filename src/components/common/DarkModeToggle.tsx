@@ -1,4 +1,5 @@
 import React from 'react';
+import { Check, Monitor, Moon, Palette, Sun } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
 export const DarkModeToggle: React.FC<{
@@ -24,9 +25,7 @@ export const DarkModeToggle: React.FC<{
       >
         <div className="flex items-center gap-2.5 min-w-0">
           <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${isDarkMode ? 'bg-indigo-500/20 text-indigo-400' : 'bg-amber-100 text-amber-600'}`}>
-            <span className="material-symbols-outlined text-lg">
-              {themeMode === 'system' ? 'desktop_windows' : isDarkMode ? 'dark_mode' : 'light_mode'}
-            </span>
+            {themeMode === 'system' ? <Monitor className="w-4 h-4" /> : isDarkMode ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
           </div>
           <div className="min-w-0">
             <p className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
@@ -62,7 +61,7 @@ export const DarkModeToggle: React.FC<{
             }`}
             title="Forcer le thème Clair"
           >
-            <span>☀️</span>
+            <Sun className="w-3.5 h-3.5" />
             <span>Clair</span>
           </button>
           <button
@@ -77,7 +76,7 @@ export const DarkModeToggle: React.FC<{
             }`}
             title="Forcer le thème Sombre"
           >
-            <span>🌙</span>
+            <Moon className="w-3.5 h-3.5" />
             <span>Sombre</span>
           </button>
           <button
@@ -92,7 +91,7 @@ export const DarkModeToggle: React.FC<{
             }`}
             title={`Suivre la préférence système (${resolvedSystemLabel})`}
           >
-            <span>💻</span>
+            <Monitor className="w-3.5 h-3.5" />
             <span>Système</span>
           </button>
         </div>
@@ -109,14 +108,12 @@ export const DarkModeToggle: React.FC<{
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
         <div className="flex items-center gap-3">
           <div className={`w-9 h-9 rounded-xl flex items-center justify-center transition-colors ${isDarkMode ? 'bg-indigo-500/20 text-indigo-400' : 'bg-amber-100 text-amber-600'}`}>
-            <span className="material-symbols-outlined text-lg">
-              {themeMode === 'system' ? 'desktop_windows' : isDarkMode ? 'dark_mode' : 'palette'}
-            </span>
+            {themeMode === 'system' ? <Monitor className="w-4 h-4" /> : isDarkMode ? <Moon className="w-4 h-4" /> : <Palette className="w-4 h-4" />}
           </div>
           <div>
             <h2 className="text-base font-bold text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
               <span>{title}</span>
-              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+              <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${
                 themeMode === 'system'
                   ? 'bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800'
                   : isDarkMode
@@ -124,10 +121,10 @@ export const DarkModeToggle: React.FC<{
                   : 'bg-amber-50 text-amber-700 border border-amber-200'
               }`}>
                 {themeMode === 'system'
-                  ? `💻 Système (Auto · ${resolvedSystemLabel})`
+                  ? `Système (Auto · ${resolvedSystemLabel})`
                   : isDarkMode
-                  ? '🌙 Surcharge manuelle : Sombre'
-                  : '☀️ Surcharge manuelle : Clair'}
+                  ? 'Manuel : Sombre'
+                  : 'Manuel : Clair'}
               </span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -141,8 +138,9 @@ export const DarkModeToggle: React.FC<{
           <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
             Mode effectif :
           </span>
-          <span className={`px-2.5 py-1 rounded-xl text-xs font-bold ${isDarkMode ? 'bg-slate-800 text-indigo-300 border border-slate-700' : 'bg-amber-50 text-amber-800 border border-amber-200'}`}>
-            {isDarkMode ? '🌙 Sombre (#090d16)' : '☀️ Clair (#faf8ff)'}
+          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-bold ${isDarkMode ? 'bg-slate-800 text-indigo-300 border border-slate-700' : 'bg-amber-50 text-amber-800 border border-amber-200'}`}>
+            {isDarkMode ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
+            <span>{isDarkMode ? 'Sombre' : 'Clair'}</span>
           </span>
           {isManualOverride && (
             <button
@@ -172,12 +170,12 @@ export const DarkModeToggle: React.FC<{
         >
           <div className="flex items-center justify-between w-full">
             <div className="flex items-center gap-2">
-              <span className="text-xl">☀️</span>
+              <Sun className="w-5 h-5 text-amber-500" />
               <span className="font-bold text-sm text-slate-900 dark:text-white">Thème Clair</span>
             </div>
             {themeMode === 'light' && (
               <span className="w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center shadow-xs">
-                <span className="material-symbols-outlined text-xs font-bold">check</span>
+                <Check className="w-3 h-3" />
               </span>
             )}
           </div>
@@ -205,12 +203,12 @@ export const DarkModeToggle: React.FC<{
         >
           <div className="flex items-center justify-between w-full">
             <div className="flex items-center gap-2">
-              <span className="text-xl">🌙</span>
+              <Moon className="w-5 h-5 text-indigo-400" />
               <span className="font-bold text-sm text-slate-900 dark:text-white">Thème Sombre</span>
             </div>
             {themeMode === 'dark' && (
               <span className="w-5 h-5 rounded-full bg-indigo-500 text-white flex items-center justify-center shadow-xs">
-                <span className="material-symbols-outlined text-xs font-bold">check</span>
+                <Check className="w-3 h-3" />
               </span>
             )}
           </div>
@@ -238,12 +236,12 @@ export const DarkModeToggle: React.FC<{
         >
           <div className="flex items-center justify-between w-full">
             <div className="flex items-center gap-2">
-              <span className="text-xl">💻</span>
+              <Monitor className="w-5 h-5 text-blue-600 dark:text-blue-400" />
               <span className="font-bold text-sm text-slate-900 dark:text-white">Système (Auto)</span>
             </div>
             {themeMode === 'system' && (
               <span className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center shadow-xs">
-                <span className="material-symbols-outlined text-xs font-bold">check</span>
+                <Check className="w-3 h-3" />
               </span>
             )}
           </div>

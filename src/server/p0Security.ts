@@ -634,6 +634,11 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         podData: Record<string, any>;
         deliveredAt: number;
         statusNote: string;
+        walletCreditApplied: boolean;
+        walletCreditAmountFCFA: number;
+        walletBalanceAfterFCFA?: number;
+        walletCreditTxId?: string;
+        courierReleasedOnline?: boolean;
       }
     | { ok: false; status: number; error: string }
   > {
@@ -678,6 +683,8 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
     const missionRef = db.collection(COLLECTIONS.PRIORITY_MISSIONS).doc(cleanDocId);
     const otpRef = deliveryRef.collection('private').doc('otp');
     const attemptRef = db.collection(COLLECTIONS.POD_OTP_ATTEMPTS).doc(attemptDocId);
+    const creditTxId = `wtx_pod_${cleanDocId}`;
+    const creditTxRef = db.collection(COLLECTIONS.WALLET_TRANSACTIONS).doc(creditTxId);
     const tokenRef = sigCheck?.tokenHash
       ? db.collection(COLLECTIONS.POD_OTP_TOKENS).doc(sigCheck.tokenHash)
       : null;
@@ -688,11 +695,12 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         tx.get(missionRef),
         tx.get(otpRef),
         tx.get(attemptRef),
+        tx.get(creditTxRef),
       ];
       if (tokenRef) {
         reads.push(tx.get(tokenRef));
       }
-      const [deliverySnap, missionSnap, otpSnap, attemptSnap, tokenSnap] = await Promise.all(reads);
+      const [deliverySnap, missionSnap, otpSnap, attemptSnap, creditTxSnap, tokenSnap] = await Promise.all(reads);
 
       if (!deliverySnap.exists) {
         return { ok: false as const, status: 404, error: 'Livraison introuvable dans Firestore.' };
@@ -729,6 +737,83 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
             status: 400,
             error: 'Les preuves photo et signature doivent être téléchargées dans Firebase Storage avant validation finale.',
           };
+        }
+      }
+
+      // Server-side verification of remunerationSnapshot (NEVER accept client amount, NEVER use itemValueCOD, NEVER blindly use deliveryFee)
+      let hasValidRemunerationSnapshot = false;
+      let verifiedEarningFCFA = 0;
+      if (deliveryData.remunerationSnapshot !== undefined && deliveryData.remunerationSnapshot !== null) {
+        if (
+          typeof deliveryData.remunerationSnapshot !== 'object' ||
+          Array.isArray(deliveryData.remunerationSnapshot)
+        ) {
+          return {
+            ok: false as const,
+            status: 409,
+            error: 'Instantané de rémunération serveur invalide. Recalculez la tarification avant certification.',
+          };
+        }
+        const rawNetEarning = (deliveryData.remunerationSnapshot as Record<string, any>).netCourierEarningFCFA;
+        const roundedNet = Math.round(Number(rawNetEarning));
+        if (
+          typeof rawNetEarning !== 'number' ||
+          !Number.isFinite(rawNetEarning) ||
+          rawNetEarning < 0 ||
+          rawNetEarning > 5_000_000 ||
+          Math.abs(rawNetEarning - roundedNet) > 0.001
+        ) {
+          return {
+            ok: false as const,
+            status: 409,
+            error: 'Montant netCourierEarningFCFA invalide dans remunerationSnapshot. Certification refusée.',
+          };
+        }
+        hasValidRemunerationSnapshot = true;
+        verifiedEarningFCFA = roundedNet;
+      }
+
+      // Read courier profile BEFORE any transaction writes (Firestore transaction invariant)
+      const courierUserRef = assignedCourierId
+        ? db.collection(COLLECTIONS.USERS).doc(assignedCourierId)
+        : null;
+      const courierSnap = courierUserRef ? await tx.get(courierUserRef) : null;
+
+      if (hasValidRemunerationSnapshot && assignedCourierId) {
+        if (!courierSnap || !courierSnap.exists) {
+          return {
+            ok: false as const,
+            status: 404,
+            error: 'Compte livreur assigné introuvable pour le crédit de rémunération.',
+          };
+        }
+        const courierRole = String(courierSnap.data()?.role || '');
+        if (courierRole && courierRole !== 'livreur') {
+          return {
+            ok: false as const,
+            status: 403,
+            error: 'Le compte assigné à la livraison n\'est pas un compte livreur valide.',
+          };
+        }
+      }
+
+      let hasOtherActiveDelivery = false;
+      if (assignedCourierId && courierSnap?.exists) {
+        try {
+          const delivCol = db.collection(COLLECTIONS.DELIVERIES);
+          if (typeof delivCol.where === 'function') {
+            const activeSnap = await delivCol
+              .where('courierId', '==', assignedCourierId)
+              .limit(20)
+              .get();
+            hasOtherActiveDelivery = activeSnap.docs.some((d) => {
+              if (d.id === cleanDocId) return false;
+              const st = String(d.data()?.status || '');
+              return ['assignee', 'acceptee', 'colis_recupere', 'en_cours'].includes(st);
+            });
+          }
+        } catch {
+          // Non-fatal if test mock lacks query support
         }
       }
 
@@ -824,30 +909,120 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         verifiedByServer: true,
       };
 
+      const orderDisplayId = String(deliveryData.id || `#${cleanDocId}`);
+      const nowIso = new Date(now).toISOString();
+      const alreadyCredited = creditTxSnap.exists || deliveryData.walletCreditApplied === true;
+
+      let walletCreditApplied = false;
+      let walletCreditAmountFCFA = 0;
+      let walletBalanceAfterFCFA: number | undefined;
+      let courierReleasedOnline: boolean | undefined;
+
+      if (assignedCourierId && courierUserRef && courierSnap?.exists) {
+        const courierData = courierSnap.data() || {};
+        const prevTotalDeliveries =
+          typeof courierData.totalDeliveries === 'number' && Number.isFinite(courierData.totalDeliveries)
+            ? Math.max(0, Math.round(courierData.totalDeliveries))
+            : 0;
+        const prevCompletedDeliveries =
+          typeof courierData.completedDeliveries === 'number' && Number.isFinite(courierData.completedDeliveries)
+            ? Math.max(0, Math.round(courierData.completedDeliveries))
+            : prevTotalDeliveries;
+
+        const isAccountBlocked =
+          courierData.status === 'suspendu' ||
+          courierData.accountStatus === 'suspendu' ||
+          courierData.accountStatus === 'bloque' ||
+          courierData.accountStatus === 'inactif';
+        const isKycOk = courierData.isKycVerified === true || courierData.kycStatus === 'valide';
+        const wasExplicitlyOffline = courierData.status === 'hors_ligne';
+        const canRestoreOnline = !isAccountBlocked && isKycOk && !wasExplicitlyOffline && !hasOtherActiveDelivery;
+        courierReleasedOnline = canRestoreOnline;
+
+        const courierPatch: Record<string, any> = {
+          updatedAt: nowIso,
+          totalDeliveries: prevTotalDeliveries + 1,
+          completedDeliveries: prevCompletedDeliveries + 1,
+        };
+
+        if (canRestoreOnline) {
+          courierPatch.status = 'en_ligne';
+          courierPatch.isAvailable = true;
+        } else if (hasOtherActiveDelivery && !isAccountBlocked && !wasExplicitlyOffline) {
+          courierPatch.status = 'en_course';
+          courierPatch.isAvailable = false;
+        } else {
+          courierPatch.isAvailable = false;
+        }
+
+        if (hasValidRemunerationSnapshot && !alreadyCredited) {
+          const currentBalance =
+            typeof courierData.walletBalanceFCFA === 'number' && Number.isFinite(courierData.walletBalanceFCFA)
+              ? Math.round(courierData.walletBalanceFCFA)
+              : 0;
+          const nextBalance = currentBalance + verifiedEarningFCFA;
+          courierPatch.walletBalanceFCFA = nextBalance;
+          walletCreditApplied = true;
+          walletCreditAmountFCFA = verifiedEarningFCFA;
+          walletBalanceAfterFCFA = nextBalance;
+
+          tx.set(creditTxRef, {
+            id: creditTxId,
+            uid: assignedCourierId,
+            type: 'delivery_earning',
+            direction: 'credit',
+            amountFCFA: verifiedEarningFCFA,
+            balanceBefore: currentBalance,
+            balanceAfter: nextBalance,
+            orderId: orderDisplayId,
+            orderDocId: cleanDocId,
+            idempotencyKey: `pod_credit_${cleanDocId}`,
+            status: 'committed',
+            note: `Rémunération livraison certifiée POD (${orderDisplayId})`,
+            createdAt: now,
+            createdAtIso: nowIso,
+            updatedAt: now,
+          });
+        }
+
+        tx.update(courierUserRef, courierPatch);
+      }
+
       tx.update(deliveryRef, {
         status: 'livree',
         statusNote,
         podData,
         deliveredAt: now,
         updatedAt: now,
+        ...(walletCreditApplied
+          ? {
+              walletCreditApplied: true,
+              walletCreditTxId: creditTxId,
+              walletCreditAmountFCFA,
+              walletCreditedAt: now,
+            }
+          : alreadyCredited
+          ? { walletCreditApplied: true, walletCreditTxId: creditTxId }
+          : !hasValidRemunerationSnapshot
+          ? { walletCreditApplied: false, walletCreditStatus: 'skipped_missing_snapshot' }
+          : {}),
       });
 
       if (missionSnap.exists) {
         tx.update(missionRef, {
           status: 'livree',
           completedAt: now,
-          updatedAt: new Date(now).toISOString(),
+          updatedAt: nowIso,
         });
       }
 
-      const orderDisplayId = String(deliveryData.id || `#${cleanDocId}`);
       if (deliveryData.merchantId) {
         const mNotifId = `notif_pod_m_${cleanDocId}_${now}`.replace(/[^a-zA-Z0-9_-]/g, '');
         tx.set(db.collection(COLLECTIONS.NOTIFICATIONS).doc(mNotifId), {
           id: mNotifId,
           senderId: 'system_backend',
           recipientId: deliveryData.merchantId,
-          title: '✅ Certificat de livraison POD validé',
+          title: 'Certificat de livraison POD validé',
           message: `La livraison ${orderDisplayId} a été remise à ${cleanSigner} et certifiée par le serveur.`,
           type: 'pod_validated',
           orderId: orderDisplayId,
@@ -866,8 +1041,10 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
           id: cNotifId,
           senderId: 'system_backend',
           recipientId: assignedCourierId,
-          title: '🎉 Livraison certifiée',
-          message: `La preuve POD de la course ${orderDisplayId} a été enregistrée avec succès.`,
+          title: 'Livraison certifiée',
+          message: walletCreditApplied
+            ? `La preuve POD de la course ${orderDisplayId} a été enregistrée (+${walletCreditAmountFCFA.toLocaleString('fr-FR')} FCFA crédités).`
+            : `La preuve POD de la course ${orderDisplayId} a été enregistrée avec succès.`,
           type: 'pod_validated',
           orderId: orderDisplayId,
           orderDocId: cleanDocId,
@@ -885,6 +1062,11 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         podData,
         deliveredAt: now,
         statusNote,
+        walletCreditApplied,
+        walletCreditAmountFCFA,
+        ...(typeof walletBalanceAfterFCFA === 'number' ? { walletBalanceAfterFCFA } : {}),
+        ...(walletCreditApplied ? { walletCreditTxId: creditTxId } : {}),
+        ...(typeof courierReleasedOnline === 'boolean' ? { courierReleasedOnline } : {}),
       };
     });
   }
@@ -1317,13 +1499,16 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
           idempotencyDocId: docKeyId,
           idempotencyKey: String(idempotencyKey).slice(0, 128),
           type: 'payout_debit',
+          direction: 'debit',
           amountFCFA: expectedAmount,
           balanceBefore: currentBalance,
           balanceAfter,
           status: 'processing',
           operator: cleanOperator,
           payoutPhone: cleanPhone,
+          note: `Retrait Mobile Money (${cleanOperator.toUpperCase()})${cleanPhone ? ` vers ${cleanPhone}` : ''}`,
           createdAt: now,
+          createdAtIso: new Date(now).toISOString(),
           updatedAt: now,
         });
       }
