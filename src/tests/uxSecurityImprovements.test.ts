@@ -1,12 +1,16 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 
 import {
   buildHttpSecurityHeaders,
   extractHttpsOrigin,
   generateCspNonce,
   injectCspNonceIntoHtml,
+  injectRuntimePublicConfigIntoHtml,
 } from '../server/securityHeaders';
+import { resolveGoogleMapsApiKey } from '../config/maps';
 import {
   MASTER_ADMIN_EMAIL,
   canAccessCourierSpace,
@@ -83,9 +87,13 @@ describe('Step 1 — HTTP Security Headers & CSP', () => {
     const csp = headers['Content-Security-Policy'];
     assert.ok(csp.includes("frame-ancestors 'none'"));
     assert.ok(csp.includes(`script-src 'self' 'nonce-${nonce}'`));
+    assert.ok(csp.includes("'wasm-unsafe-eval'"));
     assert.ok(csp.includes(`style-src 'self' 'nonce-${nonce}'`));
     assert.ok(csp.includes('https://custom.api.bj'));
-    assert.ok(!csp.includes('unsafe-eval'));
+    assert.ok(csp.includes('https://*.gstatic.com'));
+    assert.ok(csp.includes('https://*.google.com'));
+    assert.ok(csp.includes("child-src 'self' blob:"));
+    assert.ok(!/(^|\s)'unsafe-eval'(\s|;|$)/.test(csp));
     assert.ok(!/default-src[^;]*data:/i.test(csp));
     assert.ok(!/script-src[^;]*data:/i.test(csp));
     assert.ok(!/script-src[^;]*\bhttps:\b/i.test(csp));
@@ -133,6 +141,70 @@ describe('Step 1 — HTTP Security Headers & CSP', () => {
     assert.ok(out.includes('<script type="application/ld+json">{"@type":"WebSite"}</script>'));
     assert.ok(out.includes('<script nonce="n123bad" type="module" src="/src/main.tsx"></script>'));
     assert.ok(out.includes('<script nonce="already">console.log(1)</script>'));
+  });
+
+  test('injectRuntimePublicConfigIntoHtml injects escaped runtime Google Maps config and index.html exposes a CSP style nonce anchor', () => {
+    const rawHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf-8');
+    assert.ok(rawHtml.includes('id="livralink-csp-style-anchor"'));
+
+    const untouched = injectRuntimePublicConfigIntoHtml(rawHtml, {});
+    assert.equal(untouched, rawHtml);
+
+    const withRuntime = injectRuntimePublicConfigIntoHtml(rawHtml, {
+      googleMapsApiKey: 'AIzaSyTest</script>Key',
+      googleMapsMapId: 'MAP_ID_123',
+    });
+    assert.ok(withRuntime.includes('id="livralink-runtime-config"'));
+    assert.ok(withRuntime.includes('\\u003c/script\\u003e'));
+    assert.ok(!withRuntime.includes('AIzaSyTest</script>Key'));
+
+    const finalHtml = injectCspNonceIntoHtml(withRuntime, 'nonceMaps42');
+    assert.ok(finalHtml.includes('<script nonce="nonceMaps42" id="livralink-runtime-config">'));
+    assert.ok(finalHtml.includes('<style nonce="nonceMaps42" id="livralink-csp-style-anchor"></style>'));
+  });
+
+  test('resolveGoogleMapsApiKey prioritizes build-time import.meta.env, then runtime window config, then process.env', () => {
+    assert.equal(
+      resolveGoogleMapsApiKey({
+        importMetaEnv: { VITE_GOOGLE_MAPS_API_KEY: 'key-import-meta' },
+        runtimeConfig: { googleMapsApiKey: 'key-runtime' },
+        processEnv: { VITE_GOOGLE_MAPS_API_KEY: 'key-process' },
+      }),
+      'key-import-meta'
+    );
+    assert.equal(
+      resolveGoogleMapsApiKey({
+        importMetaEnv: {},
+        runtimeConfig: { googleMapsApiKey: 'key-runtime' },
+        processEnv: { VITE_GOOGLE_MAPS_API_KEY: 'key-process' },
+      }),
+      'key-runtime'
+    );
+    assert.equal(
+      resolveGoogleMapsApiKey({
+        importMetaEnv: {},
+        runtimeConfig: {},
+        processEnv: { GOOGLE_MAPS_BROWSER_API_KEY: 'key-browser-env' },
+      }),
+      'key-browser-env'
+    );
+    assert.equal(resolveGoogleMapsApiKey({ importMetaEnv: {}, runtimeConfig: {}, processEnv: {} }), '');
+  });
+
+  test('apphosting.yaml declares VITE_GOOGLE_MAPS_API_KEY (BUILD+RUNTIME) and vite.config.ts disables navigateFallback and duplicate injectRegister', () => {
+    const apphosting = fs.readFileSync(path.resolve(process.cwd(), 'apphosting.yaml'), 'utf-8');
+    assert.ok(apphosting.includes('variable: VITE_GOOGLE_MAPS_API_KEY'));
+    assert.ok(apphosting.includes('secret: VITE_GOOGLE_MAPS_API_KEY'));
+    assert.ok(apphosting.includes('variable: VITE_GOOGLE_MAPS_MAP_ID'));
+    assert.ok(apphosting.includes('- BUILD'));
+    assert.ok(apphosting.includes('- RUNTIME'));
+
+    const viteCfg = fs.readFileSync(path.resolve(process.cwd(), 'vite.config.ts'), 'utf-8');
+    assert.ok(viteCfg.includes('injectRegister: false'));
+    assert.ok(viteCfg.includes('navigateFallback: null'));
+
+    const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf-8');
+    assert.ok(!/injectRuntimePublicConfigIntoHtml\([\s\S]{0,250}process\.env\.GOOGLE_MAPS_API_KEY/.test(serverSrc));
   });
 });
 

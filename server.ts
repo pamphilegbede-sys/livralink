@@ -52,6 +52,7 @@ import {
   extractHttpsOrigin,
   generateCspNonce,
   injectCspNonceIntoHtml,
+  injectRuntimePublicConfigIntoHtml,
 } from './src/server/securityHeaders';
 import {
   MapsGroundingGeneratorFn,
@@ -9514,7 +9515,17 @@ async function startServer() {
         return next();
       }
       const { html, seo } = injectSeoIntoHtml(prodTemplate, req);
-      const nonceHtml = injectCspNonceIntoHtml(html, String(res.locals.cspNonce || generateCspNonce()));
+      const runtimeMapsHtml = injectRuntimePublicConfigIntoHtml(html, {
+        googleMapsApiKey:
+          process.env.VITE_GOOGLE_MAPS_API_KEY ||
+          process.env.GOOGLE_MAPS_BROWSER_API_KEY ||
+          '',
+        googleMapsMapId:
+          process.env.VITE_GOOGLE_MAPS_MAP_ID ||
+          process.env.GOOGLE_MAPS_MAP_ID ||
+          '',
+      });
+      const nonceHtml = injectCspNonceIntoHtml(runtimeMapsHtml, String(res.locals.cspNonce || generateCspNonce()));
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, proxy-revalidate, max-age=0');
       res.setHeader('Pragma', 'no-cache');
       res.setHeader('Expires', '0');
@@ -9543,7 +9554,17 @@ async function startServer() {
         const rawTemplate = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf-8');
         const transformedHtml = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
         const { html, seo } = injectSeoIntoHtml(transformedHtml, req);
-        const nonceHtml = injectCspNonceIntoHtml(html, String(res.locals.cspNonce || generateCspNonce()));
+        const runtimeMapsHtml = injectRuntimePublicConfigIntoHtml(html, {
+          googleMapsApiKey:
+            process.env.VITE_GOOGLE_MAPS_API_KEY ||
+            process.env.GOOGLE_MAPS_BROWSER_API_KEY ||
+            '',
+          googleMapsMapId:
+            process.env.VITE_GOOGLE_MAPS_MAP_ID ||
+            process.env.GOOGLE_MAPS_MAP_ID ||
+            '',
+        });
+        const nonceHtml = injectCspNonceIntoHtml(runtimeMapsHtml, String(res.locals.cspNonce || generateCspNonce()));
         res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, proxy-revalidate, max-age=0');
         res.setHeader('Pragma', 'no-cache');
         res.setHeader('Expires', '0');

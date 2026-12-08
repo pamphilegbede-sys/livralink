@@ -1,10 +1,63 @@
 // Source: Google Maps Platform Code Assist
 // Google Maps Platform integration for LivraLink Bénin (77 Communes réparties sur 12 Départements)
 
-export const GOOGLE_MAPS_API_KEY =
-  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GOOGLE_MAPS_API_KEY) ||
-  (typeof process !== 'undefined' && process.env?.VITE_GOOGLE_MAPS_API_KEY) ||
-  '';
+export interface LivraLinkRuntimePublicConfig {
+  googleMapsApiKey?: string;
+  googleMapsMapId?: string;
+}
+
+export function resolveGoogleMapsApiKey(options?: {
+  importMetaEnv?: Record<string, string | undefined>;
+  runtimeConfig?: LivraLinkRuntimePublicConfig;
+  processEnv?: Record<string, string | undefined>;
+}): string {
+  const fromImportMeta = options?.importMetaEnv
+    ? options.importMetaEnv.VITE_GOOGLE_MAPS_API_KEY
+    : typeof import.meta !== 'undefined'
+    ? (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_GOOGLE_MAPS_API_KEY
+    : undefined;
+
+  const fromRuntimeWindow = options?.runtimeConfig
+    ? options.runtimeConfig.googleMapsApiKey
+    : typeof window !== 'undefined'
+    ? (window as unknown as { __LIVRALINK_RUNTIME_CONFIG__?: LivraLinkRuntimePublicConfig })
+        .__LIVRALINK_RUNTIME_CONFIG__?.googleMapsApiKey
+    : undefined;
+
+  const envObj = options?.processEnv
+    ? options.processEnv
+    : typeof process !== 'undefined'
+    ? process.env
+    : undefined;
+  const fromProcessEnv =
+    envObj?.VITE_GOOGLE_MAPS_API_KEY ||
+    envObj?.GOOGLE_MAPS_BROWSER_API_KEY ||
+    envObj?.GOOGLE_MAPS_API_KEY;
+
+  return String(fromImportMeta || fromRuntimeWindow || fromProcessEnv || '').trim();
+}
+
+export const getGoogleMapsApiKey = resolveGoogleMapsApiKey;
+
+export function getGoogleMapsMapId(): string {
+  const fromImportMeta =
+    typeof import.meta !== 'undefined'
+      ? (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_GOOGLE_MAPS_MAP_ID
+      : undefined;
+  const fromRuntimeWindow =
+    typeof window !== 'undefined'
+      ? (window as unknown as { __LIVRALINK_RUNTIME_CONFIG__?: LivraLinkRuntimePublicConfig })
+          .__LIVRALINK_RUNTIME_CONFIG__?.googleMapsMapId
+      : undefined;
+  const fromProcessEnv =
+    typeof process !== 'undefined'
+      ? process.env?.VITE_GOOGLE_MAPS_MAP_ID || process.env?.GOOGLE_MAPS_MAP_ID
+      : undefined;
+
+  return String(fromImportMeta || fromRuntimeWindow || fromProcessEnv || 'DEMO_MAP_ID').trim() || 'DEMO_MAP_ID';
+}
+
+export const GOOGLE_MAPS_API_KEY = resolveGoogleMapsApiKey();
 
 export const RATE_PER_KM_FCFA = 100; // 100 FCFA par kilomètre
 

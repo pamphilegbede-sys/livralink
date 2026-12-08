@@ -3,13 +3,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   APIProvider,
+  APILoadingStatus,
   Map,
   AdvancedMarker,
+  RenderingType,
+  useApiLoadingStatus,
   useMap,
   useMapsLibrary,
 } from '@vis.gl/react-google-maps';
 import {
-  GOOGLE_MAPS_API_KEY,
+  getGoogleMapsApiKey,
+  getGoogleMapsMapId,
   calculateDistanceKm,
   DeliveryTravelMode,
   RouteEstimationResult,
@@ -17,6 +21,7 @@ import {
   formatTravelDuration,
 } from '../../config/maps';
 import {
+  AlertTriangle,
   Bike,
   Car,
   Clock,
@@ -29,6 +34,70 @@ import {
   Store,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+
+function supportsWebGL2(): boolean {
+  if (typeof document === 'undefined') return false;
+  try {
+    const canvas = document.createElement('canvas');
+    return Boolean(canvas.getContext('webgl2'));
+  } catch {
+    return false;
+  }
+}
+
+const MapResizeWatcher: React.FC = () => {
+  const map = useMap();
+
+  useEffect(() => {
+    if (!map || typeof google === 'undefined' || !google.maps) {
+      return;
+    }
+
+    const triggerResize = () => {
+      try {
+        google.maps.event.trigger(map, 'resize');
+      } catch {
+        // Ignorer si l'instance vient d'être démontée
+      }
+    };
+
+    const settleTimer = window.setTimeout(triggerResize, 260);
+    const mapDiv = typeof map.getDiv === 'function' ? map.getDiv() : null;
+    let observer: ResizeObserver | null = null;
+
+    if (mapDiv && typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(() => {
+        window.requestAnimationFrame(triggerResize);
+      });
+      observer.observe(mapDiv);
+    }
+
+    return () => {
+      window.clearTimeout(settleTimer);
+      observer?.disconnect();
+    };
+  }, [map]);
+
+  return null;
+};
+
+const MapLoadStatusObserver: React.FC<{
+  onStatusError: (reason: 'auth' | 'load' | null) => void;
+}> = ({ onStatusError }) => {
+  const status = useApiLoadingStatus();
+
+  useEffect(() => {
+    if (status === APILoadingStatus.AUTH_FAILURE) {
+      onStatusError('auth');
+    } else if (status === APILoadingStatus.FAILED) {
+      onStatusError('load');
+    } else if (status === APILoadingStatus.LOADED) {
+      onStatusError(null);
+    }
+  }, [status, onStatusError]);
+
+  return null;
+};
 
 export interface LatLng {
   lat: number;
@@ -363,9 +432,43 @@ export const GoogleMapDelivery: React.FC<GoogleMapDeliveryProps> = ({
 }) => {
   const { platformConfig, computeQuotePreview } = useApp();
   const [, setMapLoaded] = useState(false);
+  const [mapLoadError, setMapLoadError] = useState<'missing_key' | 'auth' | 'load' | null>(null);
   const [internalActiveTarget, setInternalActiveTarget] = useState<'origin' | 'destination'>(activeTarget);
   const [selectedTravelMode, setSelectedTravelMode] = useState<DeliveryTravelMode>(travelMode);
   const [routeState, setRouteState] = useState<InternalRouteState | null>(null);
+
+  const apiKey = useMemo(() => getGoogleMapsApiKey(), []);
+  const mapId = useMemo(() => getGoogleMapsMapId(), []);
+  const hasWebGL2 = useMemo(() => supportsWebGL2(), []);
+
+  useEffect(() => {
+    if (!apiKey) {
+      setMapLoadError('missing_key');
+      return;
+    }
+
+    const win = window as unknown as {
+      gm_authFailure?: () => void;
+      __livralinkGmAuthPatched?: boolean;
+    };
+
+    if (!win.__livralinkGmAuthPatched) {
+      const previousHandler = typeof win.gm_authFailure === 'function' ? win.gm_authFailure : null;
+      win.gm_authFailure = () => {
+        window.dispatchEvent(new CustomEvent('livralink:gm-auth-failure'));
+        if (previousHandler) {
+          previousHandler();
+        }
+      };
+      win.__livralinkGmAuthPatched = true;
+    }
+
+    const handleAuthFailure = () => setMapLoadError('auth');
+    window.addEventListener('livralink:gm-auth-failure', handleAuthFailure);
+    return () => {
+      window.removeEventListener('livralink:gm-auth-failure', handleAuthFailure);
+    };
+  }, [apiKey]);
 
   useEffect(() => {
     setSelectedTravelMode(travelMode);
@@ -463,271 +566,308 @@ export const GoogleMapDelivery: React.FC<GoogleMapDeliveryProps> = ({
     ? `https://www.google.com/maps/dir/?api=1&origin=${origin.lat},${origin.lng}&destination=${destination.lat},${destination.lng}&travelmode=${selectedTravelMode === 'TWO_WHEELER' ? 'two_wheeler' : 'driving'}`
     : `https://www.google.com/maps/@${center.lat},${center.lng},13z`;
 
-  return (
-    <div
-      className={`w-full ${heightClass} rounded-2xl overflow-hidden relative border border-slate-200 shadow-sm bg-slate-100 flex flex-col`}
-      style={{ minHeight: '300px' }}
-    >
-      <APIProvider
-        apiKey={GOOGLE_MAPS_API_KEY}
-        libraries={['routes']}
-        language="fr"
-        region="BJ"
-        onLoad={() => setMapLoaded(true)}
-      >
-        <div className="w-full h-full relative" style={{ minHeight: '300px', height: '100%' }}>
-          <Map
-            defaultCenter={center}
-            defaultZoom={origin || destination ? 13 : 12}
-            mapId="DEMO_MAP_ID"
-            internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
-            gestureHandling={interactive ? 'greedy' : 'cooperative'}
-            disableDefaultUI={false}
-            zoomControl={true}
-            mapTypeControl={true}
-            fullscreenControl={true}
-            streetViewControl={false}
-            onClick={handleMapClick}
-            className="w-full h-full"
-            style={{ width: '100%', height: '100%', minHeight: '300px' }}
+  const effectiveMapError = !apiKey ? 'missing_key' : mapLoadError;
+
+  const infoOverlay = (
+    <div className="absolute top-3 left-3 z-10 bg-white/95 dark:bg-slate-900/95 px-3 py-2 rounded-2xl shadow-md border border-slate-200 dark:border-slate-700 text-xs flex items-center gap-2 max-w-[92%] flex-wrap">
+      <div className="flex items-center gap-1 text-blue-600 dark:text-blue-400 font-extrabold">
+        <MapIcon className="w-4 h-4" />
+        <span>Google Maps</span>
+      </div>
+      <div className="h-3.5 w-px bg-slate-300 dark:bg-slate-700"></div>
+
+      {hasBothPoints ? (
+        <>
+          <div className="flex items-center gap-1 font-bold text-slate-800 dark:text-slate-100" title="Distance du trajet">
+            <Ruler className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+            <span>{effectiveDistanceKm} km</span>
+          </div>
+          <div className="h-3.5 w-px bg-slate-300 dark:bg-slate-700"></div>
+          <div
+            className="flex items-center gap-1 font-extrabold text-indigo-800 dark:text-indigo-200 bg-indigo-50 dark:bg-indigo-950/60 px-2 py-0.5 rounded-lg border border-indigo-200 dark:border-indigo-800"
+            title={
+              effectiveSource === 'google_routes'
+                ? 'Temps de trajet calculé par Google Maps Routes (trafic en temps réel)'
+                : 'Temps de trajet estimé selon la distance'
+            }
           >
-            <MapRouteRenderer
-              origin={origin}
-              destination={destination}
-              courierPosition={courierPosition}
-              onlineCouriers={onlineCouriers}
-              travelMode={selectedTravelMode}
-              onRouteStateChange={handleRouteStateChange}
-            />
-
-            {/* Pin Ramassage Boutique (Bleu) */}
-            {origin && (
-              <AdvancedMarker position={origin} title={originLabel}>
-                <div className="relative group cursor-pointer flex flex-col items-center">
-                  <div className="bg-blue-600 text-white p-2 rounded-xl shadow-lg border-2 border-white flex items-center justify-center transform hover:scale-110 transition-transform">
-                    <Store className="w-4 h-4" />
-                  </div>
-                  <span className="bg-slate-900/90 text-white text-[10px] font-bold px-2 py-0.5 rounded-md shadow-md mt-1 whitespace-nowrap">
-                    {originLabel}
-                  </span>
-                </div>
-              </AdvancedMarker>
-            )}
-
-            {/* Pin Destination Client (Émeraude) */}
-            {destination && (
-              <AdvancedMarker position={destination} title={destinationLabel}>
-                <div className="relative group cursor-pointer flex flex-col items-center">
-                  <div className="bg-emerald-600 text-white p-2 rounded-xl shadow-lg border-2 border-white flex items-center justify-center transform hover:scale-110 transition-transform">
-                    <MapPin className="w-4 h-4" />
-                  </div>
-                  <span className="bg-emerald-800 text-white text-[10px] font-bold px-2 py-0.5 rounded-md shadow-md mt-1 whitespace-nowrap">
-                    {destinationLabel}
-                  </span>
-                </div>
-              </AdvancedMarker>
-            )}
-
-            {/* Pin Coursier assigné en direct (Ambre) */}
-            {courierPosition && (
-              <AdvancedMarker position={courierPosition} title={courierName}>
-                <div className="relative group cursor-pointer flex flex-col items-center animate-bounce">
-                  <div className="bg-amber-500 text-slate-950 p-2 rounded-xl shadow-xl border-2 border-white flex items-center justify-center">
-                    <Bike className="w-5 h-5" />
-                  </div>
-                  <span className="bg-amber-600 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-md shadow-md mt-1 whitespace-nowrap">
-                    {courierName}
-                  </span>
-                </div>
-              </AdvancedMarker>
-            )}
-
-            {/* Pins Livreurs en ligne à proximité / sur la flotte */}
-            {onlineCouriers.map((mc) => (
-              <AdvancedMarker
-                key={mc.id}
-                position={mc.position}
-                title={`${mc.name}${mc.vehicle ? ` (${mc.vehicle})` : ''}`}
-                onClick={onSelectOnlineCourier ? () => onSelectOnlineCourier(mc.id) : undefined}
-              >
-                <div className="relative group cursor-pointer flex flex-col items-center">
-                  <div
-                    className={`p-1.5 rounded-xl shadow-lg border-2 border-white flex items-center justify-center transition-transform hover:scale-110 ${
-                      mc.isSelected
-                        ? 'bg-blue-600 text-white ring-4 ring-blue-300'
-                        : mc.status === 'en_course'
-                        ? 'bg-indigo-600 text-white'
-                        : 'bg-emerald-500 text-white'
-                    }`}
-                  >
-                    <Bike className="w-4 h-4" />
-                  </div>
-                  <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-md shadow-md mt-1 whitespace-nowrap ${
-                      mc.isSelected
-                        ? 'bg-blue-700 text-white'
-                        : 'bg-slate-900/90 text-white'
-                    }`}
-                  >
-                    {mc.name}
-                    {typeof mc.distanceKm === 'number' && Number.isFinite(mc.distanceKm)
-                      ? ` · ${mc.distanceKm} km`
-                      : ''}
-                  </span>
-                </div>
-              </AdvancedMarker>
-            ))}
-          </Map>
-
-          {/* Overlay d'information Google Maps en haut à gauche */}
-          <div className="absolute top-3 left-3 z-10 bg-white/95 backdrop-blur-md px-3 py-2 rounded-2xl shadow-md border border-slate-200 text-xs flex items-center gap-2 max-w-[92%] flex-wrap">
-            <div className="flex items-center gap-1 text-blue-600 font-extrabold">
-              <MapIcon className="w-4 h-4" />
-              <span>Google Maps</span>
-            </div>
-            <div className="h-3.5 w-px bg-slate-300"></div>
-
-            {hasBothPoints ? (
-              <>
-                <div className="flex items-center gap-1 font-bold text-slate-800" title="Distance du trajet">
-                  <Ruler className="w-3.5 h-3.5 text-slate-500" />
-                  <span>{effectiveDistanceKm} km</span>
-                </div>
-                <div className="h-3.5 w-px bg-slate-300"></div>
-                <div
-                  className="flex items-center gap-1 font-extrabold text-indigo-800 bg-indigo-50 px-2 py-0.5 rounded-lg border border-indigo-200"
-                  title={
-                    effectiveSource === 'google_routes'
-                      ? 'Temps de trajet calculé par Google Maps Routes (trafic en temps réel)'
-                      : 'Temps de trajet estimé selon la distance'
-                  }
-                >
-                  {isComputingRoute ? (
-                    <span className="w-3 h-3 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin"></span>
-                  ) : (
-                    <Clock className="w-3.5 h-3.5 text-indigo-600" />
-                  )}
-                  <span>~{effectiveDurationText}</span>
-                  <span className="text-[10px] font-semibold text-indigo-600">
-                    {effectiveSource === 'google_routes' ? '• Trafic réel' : '• Estimé'}
-                  </span>
-                </div>
-                <div className="h-3.5 w-px bg-slate-300"></div>
-                <div className="flex items-center gap-1 font-black text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200">
-                  <span>{deliveryFee.toLocaleString('fr-FR')} {platformConfig.general.currency}</span>
-                  <span className="text-[10px] font-normal text-emerald-600 hidden sm:inline">
-                    ({platformConfig.pricing.pricePerKmFCFA} F/km)
-                  </span>
-                </div>
-
-                {showTravelModeSelector && (
-                  <>
-                    <div className="h-3.5 w-px bg-slate-300 hidden sm:block"></div>
-                    <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedTravelMode('TWO_WHEELER')}
-                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold flex items-center gap-1 transition-colors cursor-pointer ${
-                          selectedTravelMode === 'TWO_WHEELER'
-                            ? 'bg-blue-600 text-white shadow-2xs'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                        title="Estimer pour deux-roues / moto"
-                      >
-                        <Bike className="w-3 h-3" />
-                        <span>Moto</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedTravelMode('DRIVING')}
-                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold flex items-center gap-1 transition-colors cursor-pointer ${
-                          selectedTravelMode === 'DRIVING'
-                            ? 'bg-blue-600 text-white shadow-2xs'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                        title="Estimer pour voiture / utilitaire"
-                      >
-                        <Car className="w-3 h-3" />
-                        <span>Voiture</span>
-                      </button>
-                    </div>
-                  </>
-                )}
-              </>
-            ) : onlineCouriers.length > 0 && !origin && !destination ? (
-              <span className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                {onlineCouriers.length} livreur(s) actif(s) localisé(s) en direct
-              </span>
-            ) : origin ? (
-              <span className="text-[11px] text-blue-700 font-semibold flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-blue-600"></span>
-                Collecte définie • Choisissez la destination
-              </span>
-            ) : destination ? (
-              <span className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-emerald-600"></span>
-                Destination définie • Choisissez la collecte
-              </span>
+            {isComputingRoute ? (
+              <span className="w-3 h-3 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin"></span>
             ) : (
-              <span className="text-[11px] text-slate-500 font-medium flex items-center gap-1">
-                <Info className="w-3.5 h-3.5 text-amber-500" />
-                Positionnez vos points de collecte et livraison
-              </span>
+              <Clock className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
             )}
-
-            <div className="h-3.5 w-px bg-slate-300"></div>
-            <a
-              href={googleMapsUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-[11px] font-bold text-blue-700 hover:text-blue-900 underline flex items-center gap-1 ml-auto"
-              title="Ouvrir l'itinéraire dans Google Maps"
-            >
-              <span>GPS</span>
-              <ExternalLink className="w-3 h-3" />
-            </a>
+            <span>~{effectiveDurationText}</span>
+            <span className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-300">
+              {effectiveSource === 'google_routes' ? '• Trafic réel' : '• Estimé'}
+            </span>
+          </div>
+          <div className="h-3.5 w-px bg-slate-300 dark:bg-slate-700"></div>
+          <div className="flex items-center gap-1 font-black text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-lg border border-emerald-200 dark:border-emerald-800">
+            <span>{deliveryFee.toLocaleString('fr-FR')} {platformConfig.general.currency}</span>
+            <span className="text-[10px] font-normal text-emerald-600 dark:text-emerald-400 hidden sm:inline">
+              ({platformConfig.pricing.pricePerKmFCFA} F/km)
+            </span>
           </div>
 
-          {/* Interactive Target Switcher & Hint si interactif */}
-          {interactive && (
-            <div className="absolute bottom-3 left-3 right-3 z-10 flex items-center justify-between gap-2 flex-wrap">
-              <div className="bg-slate-900/90 backdrop-blur-md p-1 rounded-xl shadow-lg border border-slate-700/50 flex items-center gap-1 text-[11px]">
-                <span className="text-slate-400 font-semibold px-2 hidden sm:inline">Placer au clic :</span>
+          {showTravelModeSelector && (
+            <>
+              <div className="h-3.5 w-px bg-slate-300 dark:bg-slate-700 hidden sm:block"></div>
+              <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg border border-slate-200 dark:border-slate-700">
                 <button
                   type="button"
-                  onClick={() => setTarget('origin')}
-                  className={`px-2.5 py-1 rounded-lg font-bold transition-all flex items-center gap-1 cursor-pointer ${
-                    currentTarget === 'origin'
-                      ? 'bg-blue-600 text-white shadow-xs'
-                      : 'text-slate-300 hover:text-white'
+                  onClick={() => setSelectedTravelMode('TWO_WHEELER')}
+                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold flex items-center gap-1 transition-colors cursor-pointer ${
+                    selectedTravelMode === 'TWO_WHEELER'
+                      ? 'bg-blue-600 text-white shadow-2xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
+                  title="Estimer pour deux-roues / moto"
                 >
-                  <Store className="w-3.5 h-3.5" />
-                  <span>Point Collecte (Boutique)</span>
+                  <Bike className="w-3 h-3" />
+                  <span>Moto</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTarget('destination')}
-                  className={`px-2.5 py-1 rounded-lg font-bold transition-all flex items-center gap-1 cursor-pointer ${
-                    currentTarget === 'destination'
-                      ? 'bg-emerald-600 text-white shadow-xs'
-                      : 'text-slate-300 hover:text-white'
+                  onClick={() => setSelectedTravelMode('DRIVING')}
+                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold flex items-center gap-1 transition-colors cursor-pointer ${
+                    selectedTravelMode === 'DRIVING'
+                      ? 'bg-blue-600 text-white shadow-2xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
+                  title="Estimer pour voiture / utilitaire"
                 >
-                  <MapPin className="w-3.5 h-3.5" />
-                  <span>Point Livraison (Client)</span>
+                  <Car className="w-3 h-3" />
+                  <span>Voiture</span>
                 </button>
               </div>
+            </>
+          )}
+        </>
+      ) : onlineCouriers.length > 0 && !origin && !destination ? (
+        <span className="text-[11px] text-emerald-700 dark:text-emerald-300 font-semibold flex items-center gap-1.5">
+          <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+          {onlineCouriers.length} livreur(s) actif(s) localisé(s) en direct
+        </span>
+      ) : origin ? (
+        <span className="text-[11px] text-blue-700 dark:text-blue-300 font-semibold flex items-center gap-1">
+          <span className="w-2 h-2 rounded-full bg-blue-600"></span>
+          Collecte définie • Choisissez la destination
+        </span>
+      ) : destination ? (
+        <span className="text-[11px] text-emerald-700 dark:text-emerald-300 font-semibold flex items-center gap-1">
+          <span className="w-2 h-2 rounded-full bg-emerald-600"></span>
+          Destination définie • Choisissez la collecte
+        </span>
+      ) : (
+        <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1">
+          <Info className="w-3.5 h-3.5 text-amber-500" />
+          Positionnez vos points de collecte et livraison
+        </span>
+      )}
 
-              <div className="bg-slate-900/80 backdrop-blur-md text-white text-[10px] font-medium px-2.5 py-1.5 rounded-xl shadow-md flex items-center gap-1 pointer-events-none ml-auto">
-                <MousePointerClick className="w-3.5 h-3.5 text-amber-300" />
-                <span>Cliquez sur la carte pour définir la position</span>
+      <div className="h-3.5 w-px bg-slate-300 dark:bg-slate-700"></div>
+      <a
+        href={googleMapsUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-[11px] font-bold text-blue-700 dark:text-blue-400 hover:text-blue-900 dark:hover:text-blue-300 underline flex items-center gap-1 ml-auto"
+        title="Ouvrir l'itinéraire dans Google Maps"
+      >
+        <span>GPS</span>
+        <ExternalLink className="w-3 h-3" />
+      </a>
+    </div>
+  );
+
+  return (
+    <div
+      className={`w-full ${heightClass} min-h-[240px] rounded-2xl overflow-hidden relative border border-slate-200 dark:border-slate-700 shadow-sm bg-slate-100 dark:bg-slate-900 flex flex-col`}
+    >
+      {!apiKey || effectiveMapError ? (
+        <div className="flex-1 min-h-0 w-full relative flex items-center justify-center p-6 pt-16 text-center bg-slate-100 dark:bg-slate-900">
+          {infoOverlay}
+          <div className="max-w-md rounded-2xl border border-amber-200 dark:border-amber-800/70 bg-white dark:bg-slate-800 p-4 shadow-sm text-left">
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-xl bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300 shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="space-y-1 text-xs">
+                <p className="font-bold text-slate-900 dark:text-white">
+                  {effectiveMapError === 'missing_key'
+                    ? 'Clé Google Maps non configurée sur cet environnement'
+                    : effectiveMapError === 'auth'
+                    ? 'Autorisation Google Maps refusée pour ce domaine'
+                    : 'Impossible de charger la carte Google Maps'}
+                </p>
+                <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {effectiveMapError === 'missing_key'
+                    ? 'La variable publique VITE_GOOGLE_MAPS_API_KEY est absente. Le calcul de distance et le lien GPS externe restent disponibles.'
+                    : 'Vérifiez la clé API Google Maps, les restrictions de référents HTTP, la facturation et l’activation de Maps JavaScript API dans Google Cloud.'}
+                </p>
               </div>
             </div>
-          )}
+          </div>
         </div>
-      </APIProvider>
+      ) : (
+        <APIProvider
+          apiKey={apiKey}
+          libraries={['routes']}
+          language="fr"
+          region="BJ"
+          onLoad={() => setMapLoaded(true)}
+          onError={() => setMapLoadError((prev) => prev || 'load')}
+        >
+          <MapLoadStatusObserver onStatusError={(reason) => reason && setMapLoadError(reason)} />
+          <div className="flex-1 min-h-0 w-full relative">
+            <Map
+              defaultCenter={center}
+              defaultZoom={origin || destination ? 13 : 12}
+              mapId={mapId}
+              renderingType={hasWebGL2 ? undefined : RenderingType.RASTER}
+              internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
+              gestureHandling={interactive ? 'greedy' : 'cooperative'}
+              disableDefaultUI={false}
+              zoomControl={true}
+              mapTypeControl={true}
+              fullscreenControl={true}
+              streetViewControl={false}
+              onClick={handleMapClick}
+              className="w-full h-full"
+              style={{ width: '100%', height: '100%' }}
+            >
+              <MapResizeWatcher />
+              <MapRouteRenderer
+                origin={origin}
+                destination={destination}
+                courierPosition={courierPosition}
+                onlineCouriers={onlineCouriers}
+                travelMode={selectedTravelMode}
+                onRouteStateChange={handleRouteStateChange}
+              />
+
+              {/* Pin Ramassage Boutique (Bleu) */}
+              {origin && (
+                <AdvancedMarker position={origin} title={originLabel}>
+                  <div className="relative group cursor-pointer flex flex-col items-center">
+                    <div className="bg-blue-600 text-white p-2 rounded-xl shadow-lg border-2 border-white flex items-center justify-center transform hover:scale-110 transition-transform">
+                      <Store className="w-4 h-4" />
+                    </div>
+                    <span className="bg-slate-900/95 text-white text-[10px] font-bold px-2 py-0.5 rounded-md shadow-md mt-1 whitespace-nowrap">
+                      {originLabel}
+                    </span>
+                  </div>
+                </AdvancedMarker>
+              )}
+
+              {/* Pin Destination Client (Émeraude) */}
+              {destination && (
+                <AdvancedMarker position={destination} title={destinationLabel}>
+                  <div className="relative group cursor-pointer flex flex-col items-center">
+                    <div className="bg-emerald-600 text-white p-2 rounded-xl shadow-lg border-2 border-white flex items-center justify-center transform hover:scale-110 transition-transform">
+                      <MapPin className="w-4 h-4" />
+                    </div>
+                    <span className="bg-emerald-800 text-white text-[10px] font-bold px-2 py-0.5 rounded-md shadow-md mt-1 whitespace-nowrap">
+                      {destinationLabel}
+                    </span>
+                  </div>
+                </AdvancedMarker>
+              )}
+
+              {/* Pin Coursier assigné en direct (Ambre) */}
+              {courierPosition && (
+                <AdvancedMarker position={courierPosition} title={courierName}>
+                  <div className="relative group cursor-pointer flex flex-col items-center">
+                    <div className="relative bg-amber-500 text-slate-950 p-2 rounded-xl shadow-xl border-2 border-white flex items-center justify-center">
+                      <Bike className="w-5 h-5" />
+                      <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-emerald-500 border border-white"></span>
+                    </div>
+                    <span className="bg-amber-600 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-md shadow-md mt-1 whitespace-nowrap">
+                      {courierName}
+                    </span>
+                  </div>
+                </AdvancedMarker>
+              )}
+
+              {/* Pins Livreurs en ligne à proximité / sur la flotte */}
+              {onlineCouriers.map((mc) => (
+                <AdvancedMarker
+                  key={mc.id}
+                  position={mc.position}
+                  title={`${mc.name}${mc.vehicle ? ` (${mc.vehicle})` : ''}`}
+                  onClick={onSelectOnlineCourier ? () => onSelectOnlineCourier(mc.id) : undefined}
+                >
+                  <div className="relative group cursor-pointer flex flex-col items-center">
+                    <div
+                      className={`p-1.5 rounded-xl shadow-lg border-2 border-white flex items-center justify-center transition-transform hover:scale-110 ${
+                        mc.isSelected
+                          ? 'bg-blue-600 text-white ring-4 ring-blue-300'
+                          : mc.status === 'en_course'
+                          ? 'bg-indigo-600 text-white'
+                          : 'bg-emerald-500 text-white'
+                      }`}
+                    >
+                      <Bike className="w-4 h-4" />
+                    </div>
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-md shadow-md mt-1 whitespace-nowrap ${
+                        mc.isSelected
+                          ? 'bg-blue-700 text-white'
+                          : 'bg-slate-900/95 text-white'
+                      }`}
+                    >
+                      {mc.name}
+                      {typeof mc.distanceKm === 'number' && Number.isFinite(mc.distanceKm)
+                        ? ` · ${mc.distanceKm} km`
+                        : ''}
+                    </span>
+                  </div>
+                </AdvancedMarker>
+              ))}
+            </Map>
+
+            {/* Overlay d'information Google Maps en haut à gauche */}
+            {infoOverlay}
+
+            {/* Interactive Target Switcher & Hint si interactif */}
+            {interactive && (
+              <div className="absolute bottom-3 left-3 right-3 z-10 flex items-center justify-between gap-2 flex-wrap">
+                <div className="bg-slate-900/95 p-1 rounded-xl shadow-lg border border-slate-700/60 flex items-center gap-1 text-[11px]">
+                  <span className="text-slate-300 font-semibold px-2 hidden sm:inline">Placer au clic :</span>
+                  <button
+                    type="button"
+                    onClick={() => setTarget('origin')}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition-all flex items-center gap-1 cursor-pointer ${
+                      currentTarget === 'origin'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    <Store className="w-3.5 h-3.5" />
+                    <span>Point Collecte (Boutique)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTarget('destination')}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition-all flex items-center gap-1 cursor-pointer ${
+                      currentTarget === 'destination'
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    <MapPin className="w-3.5 h-3.5" />
+                    <span>Point Livraison (Client)</span>
+                  </button>
+                </div>
+
+                <div className="bg-slate-900/90 text-white text-[10px] font-medium px-2.5 py-1.5 rounded-xl shadow-md flex items-center gap-1 pointer-events-none ml-auto">
+                  <MousePointerClick className="w-3.5 h-3.5 text-amber-300" />
+                  <span>Cliquez sur la carte pour définir la position</span>
+                </div>
+              </div>
+            )}
+          </div>
+        </APIProvider>
+      )}
     </div>
   );
 };

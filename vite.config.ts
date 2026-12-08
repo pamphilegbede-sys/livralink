@@ -63,6 +63,7 @@ export default defineConfig(() => {
       versionGeneratorPlugin(),
       VitePWA({
         registerType: 'prompt',
+        injectRegister: false,
         includeAssets: ['icon.svg', 'favicon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'og-image.jpg', 'sw-push.js', 'init-theme.js', 'env-compat.js', 'initial-loader.css'],
         manifest: {
           id: '/',
@@ -102,14 +103,13 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,jpg,svg,woff,woff2}'],
+          globPatterns: ['**/*.{js,css,ico,png,jpg,svg,woff,woff2}'],
           globIgnores: ['**/version.json'],
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           skipWaiting: true,
           importScripts: ['/sw-push.js'],
-          navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api\//, /^\/healthz/, /^\/version\.json/, /^\/robots\.txt$/, /^\/sitemap\.xml$/],
+          navigateFallback: null,
           runtimeCaching: [
             {
               // Do NOT cache API calls

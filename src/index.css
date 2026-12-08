@@ -77,3 +77,9 @@
 .pulse-dot {
   animation: pulseGlow 2s infinite ease-in-out;
 }
+
+/* Google Maps JS API : empêcher Tailwind Preflight de redimensionner ou flouter les tuiles et canvas */
+.gm-style img,
+.gm-style canvas {
+  max-width: none;
+}

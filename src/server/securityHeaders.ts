@@ -46,6 +46,8 @@ export function buildHttpSecurityHeaders(options: SecurityHeadersOptions): Recor
     new Set([
       "'self'",
       'https://*.googleapis.com',
+      'https://*.gstatic.com',
+      'https://*.google.com',
       'https://*.firebaseio.com',
       'wss://*.firebaseio.com',
       'https://*.cloudfunctions.net',
@@ -57,6 +59,8 @@ export function buildHttpSecurityHeaders(options: SecurityHeadersOptions): Recor
       'https://api.fedapay.com',
       'https://sandbox-api.fedapay.com',
       'https://api.kkiapay.me',
+      'data:',
+      'blob:',
       ...extraConnectOrigins.filter(Boolean),
     ])
   ).join(' ');
@@ -80,13 +84,14 @@ export function buildHttpSecurityHeaders(options: SecurityHeadersOptions): Recor
     "base-uri 'self'",
     "object-src 'none'",
     "form-action 'self' https://checkout.fedapay.com https://*.fedapay.com https://widget.kkiapay.me",
-    `script-src 'self' 'nonce-${cspNonce}' https://maps.googleapis.com https://maps.gstatic.com https://apis.google.com https://www.gstatic.com`,
+    `script-src 'self' 'nonce-${cspNonce}' 'wasm-unsafe-eval' blob: https://maps.googleapis.com https://maps.gstatic.com https://maps.google.com https://apis.google.com https://www.gstatic.com`,
     styleElemDirective,
-    "img-src 'self' data: blob: https://*.googleapis.com https://*.gstatic.com https://*.ggpht.com https://*.googleusercontent.com https://firebasestorage.googleapis.com https://storage.googleapis.com",
+    "img-src 'self' data: blob: https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.ggpht.com https://*.googleusercontent.com https://firebasestorage.googleapis.com https://storage.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com https://fonts.googleapis.com",
     `connect-src ${connectOrigins}`,
-    "frame-src 'self' https://*.firebaseapp.com https://*.web.app https://accounts.google.com https://checkout.fedapay.com https://*.fedapay.com https://widget.kkiapay.me",
+    "frame-src 'self' https://*.google.com https://*.firebaseapp.com https://*.web.app https://accounts.google.com https://checkout.fedapay.com https://*.fedapay.com https://widget.kkiapay.me",
     "worker-src 'self' blob:",
+    "child-src 'self' blob:",
     "manifest-src 'self'",
     "media-src 'self' blob:",
     frameAncestorsDirective,
@@ -106,6 +111,44 @@ export function buildHttpSecurityHeaders(options: SecurityHeadersOptions): Recor
   }
 
   return headers;
+}
+
+export interface RuntimePublicMapsConfig {
+  googleMapsApiKey?: string;
+  googleMapsMapId?: string;
+}
+
+/**
+ * Injecte uniquement la configuration publique navigateur Google Maps (clé publique restreinte par référent HTTP)
+ * avant le bundle principal afin que les builds Vite sans variable build-time restent opérationnels.
+ */
+export function injectRuntimePublicConfigIntoHtml(
+  html: string,
+  config: RuntimePublicMapsConfig
+): string {
+  const googleMapsApiKey = String(config.googleMapsApiKey || '').trim();
+  const googleMapsMapId = String(config.googleMapsMapId || '').trim();
+  if (!googleMapsApiKey && !googleMapsMapId) {
+    return html;
+  }
+
+  const payload: Record<string, string> = {};
+  if (googleMapsApiKey) payload.googleMapsApiKey = googleMapsApiKey;
+  if (googleMapsMapId) payload.googleMapsMapId = googleMapsMapId;
+
+  const serialized = JSON.stringify(payload)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026');
+  const scriptTag = `<script id="livralink-runtime-config">window.__LIVRALINK_RUNTIME_CONFIG__=${serialized};</script>`;
+
+  if (/<script\s+id="livralink-runtime-config"[^>]*>[\s\S]*?<\/script>/i.test(html)) {
+    return html.replace(
+      /<script\s+id="livralink-runtime-config"[^>]*>[\s\S]*?<\/script>/i,
+      scriptTag
+    );
+  }
+  return html.replace(/<\/head>/i, `    ${scriptTag}\n  </head>`);
 }
 
 /**
