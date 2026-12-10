@@ -28,6 +28,8 @@ export const EMAIL_QUEUE_LEASE_TTL_MS = 60 * 1000;
 export const EMAIL_QUEUE_DEFAULT_MAX_RETRIES = 3;
 export const EMAIL_DEDUP_TTL_MS = 24 * 60 * 60 * 1000;
 export const MIN_EMAIL_ENCRYPTION_SECRET_LENGTH = 32;
+export const OFFICIAL_EMAIL_ADDRESS = 'livralink.benin@gmail.com';
+export const OFFICIAL_EMAIL_FROM = 'LivraLink <livralink.benin@gmail.com>';
 
 const SMTP_HKDF_SALT = Buffer.from('livralink-smtp-config-salt-v1', 'utf8');
 const SMTP_HKDF_INFO = Buffer.from('aes-256-gcm-smtp-credentials-v1', 'utf8');
@@ -75,6 +77,7 @@ export interface SmtpRuntimeConfig {
   user: string;
   pass: string;
   from: string;
+  replyTo?: string;
   source: 'firestore' | 'env';
   updatedAt?: string;
   updatedBy?: string;
@@ -87,6 +90,7 @@ export interface SanitizedSmtpConfig {
   port: number;
   user: string;
   from: string;
+  replyTo?: string;
   hasPassword: boolean;
   secure: boolean;
   isConfigured: boolean;
@@ -112,6 +116,7 @@ export interface EmailQueueJob {
   to: string;
   recipientName: string;
   recipientRole?: string;
+  replyTo?: string;
   subject: string;
   previewText: string;
   textContent: string;
@@ -134,6 +139,7 @@ export type SmtpMailDispatchFn = (params: {
   config: SmtpRuntimeConfig;
   from: string;
   to: string;
+  replyTo?: string;
   subject: string;
   text: string;
   html: string;
@@ -258,14 +264,36 @@ export function decryptSmtpPassword(blob: EncryptedSecretBlob, masterSecret: str
   return decrypted.toString('utf8');
 }
 
+export function sanitizeSmtpErrorMessage(err: unknown, secretsToRedact: Array<string | undefined> = []): string {
+  const raw =
+    typeof err === 'string'
+      ? err
+      : err && typeof err === 'object' && 'message' in err
+        ? String((err as any).message || 'Erreur SMTP inconnue.')
+        : String(err || 'Erreur SMTP inconnue.');
+  let cleaned = raw.replace(/\s+/g, ' ').trim();
+  for (const secret of secretsToRedact) {
+    const s = typeof secret === 'string' ? secret.trim() : '';
+    if (s.length >= 4) {
+      cleaned = cleaned.split(s).join('[SECRET_MASQUÉ]');
+    }
+  }
+  const envPass = (process.env.GMAIL_SMTP_PASS || process.env.SMTP_PASS || '').trim();
+  if (envPass.length >= 4) {
+    cleaned = cleaned.split(envPass).join('[SECRET_MASQUÉ]');
+  }
+  return cleaned.slice(0, 320);
+}
+
 export function getEnvDefaultSmtpConfig(env: NodeJS.ProcessEnv = process.env): SmtpRuntimeConfig {
   const parsedPort = parseInt(String(env.GMAIL_SMTP_PORT || env.SMTP_PORT || '587'), 10);
   return {
     host: (env.GMAIL_SMTP_HOST || env.SMTP_HOST || 'smtp.gmail.com').trim(),
     port: Number.isFinite(parsedPort) && parsedPort > 0 && parsedPort <= 65535 ? parsedPort : 587,
-    user: (env.GMAIL_SMTP_USER || env.SMTP_USER || 'Pamphile.gbede@gmail.com').trim(),
+    user: (env.GMAIL_SMTP_USER || env.SMTP_USER || OFFICIAL_EMAIL_ADDRESS).trim(),
     pass: (env.GMAIL_SMTP_PASS || env.SMTP_PASS || '').trim(),
-    from: (env.GMAIL_SMTP_FROM || env.SMTP_FROM || 'LivraLink Sécurité <Pamphile.gbede@gmail.com>').trim(),
+    from: (env.GMAIL_SMTP_FROM || env.SMTP_FROM || OFFICIAL_EMAIL_FROM).trim(),
+    replyTo: (env.GMAIL_SMTP_REPLY_TO || env.SMTP_REPLY_TO || OFFICIAL_EMAIL_ADDRESS).trim(),
     source: 'env',
   };
 }
@@ -279,6 +307,7 @@ export function sanitizeSmtpConfigForApi(
     port: cfg.port,
     user: cfg.user,
     from: cfg.from,
+    replyTo: cfg.replyTo || OFFICIAL_EMAIL_ADDRESS,
     hasPassword: Boolean(cfg.pass),
     secure: cfg.port === 465,
     isConfigured: Boolean(cfg.user && cfg.pass),
@@ -288,7 +317,7 @@ export function sanitizeSmtpConfigForApi(
   };
 }
 
-export function normalizeSmtpFromAddress(fromValue: string | undefined, fallback = 'LivraLink <Pamphile.gbede@gmail.com>'): string {
+export function normalizeSmtpFromAddress(fromValue: string | undefined, fallback = OFFICIAL_EMAIL_FROM): string {
   const raw = (fromValue && fromValue.trim()) ? fromValue : fallback;
   return raw.replace(/\\"/g, '').trim();
 }
@@ -321,6 +350,7 @@ async function defaultSendMailViaSmtp(params: {
   config: SmtpRuntimeConfig;
   from: string;
   to: string;
+  replyTo?: string;
   subject: string;
   text: string;
   html: string;
@@ -329,13 +359,22 @@ async function defaultSendMailViaSmtp(params: {
   if (!transporter) {
     throw new Error('Identifiants SMTP Gmail non configurés.');
   }
-  await transporter.sendMail({
-    from: normalizeSmtpFromAddress(params.from || params.config.from),
-    to: params.to,
-    subject: params.subject,
-    text: params.text,
-    html: params.html,
-  });
+  try {
+    await transporter.sendMail({
+      from: normalizeSmtpFromAddress(params.from || params.config.from),
+      to: params.to,
+      replyTo: (params.replyTo || params.config.replyTo || OFFICIAL_EMAIL_ADDRESS).trim(),
+      subject: params.subject,
+      text: params.text,
+      html: params.html,
+    });
+  } finally {
+    try {
+      transporter.close();
+    } catch {
+      // ignore close errors
+    }
+  }
 }
 
 /**
@@ -487,6 +526,7 @@ export function createP1EmailAndConfigService(
         user,
         pass,
         from,
+        replyTo: typeof data.replyTo === 'string' && data.replyTo.trim() ? data.replyTo.trim() : envDefault.replyTo,
         source: 'firestore',
         updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : undefined,
         updatedBy: typeof data.updatedBy === 'string' ? data.updatedBy : undefined,
@@ -676,6 +716,7 @@ export function createP1EmailAndConfigService(
     to: string;
     recipientName: string;
     recipientRole?: string;
+    replyTo?: string;
     subject: string;
     previewText: string;
     textContent: string;
@@ -692,6 +733,7 @@ export function createP1EmailAndConfigService(
     const allowQueue = params.allowQueue !== false;
     const emailId = params.id || `mail_${nowMs}_${crypto.randomBytes(3).toString('hex')}`;
     const config = await getEffectiveSmtpConfig();
+    const resolvedReplyTo = (params.replyTo || config.replyTo || OFFICIAL_EMAIL_ADDRESS).trim();
 
     let emailDelivered = false;
     let lastError: string | undefined;
@@ -702,13 +744,14 @@ export function createP1EmailAndConfigService(
           config,
           from: normalizeSmtpFromAddress(params.fromOverride || config.from),
           to: params.to,
+          replyTo: resolvedReplyTo,
           subject: params.subject,
           text: params.textContent,
           html: params.htmlContent,
         });
         emailDelivered = true;
       } catch (err: any) {
-        lastError = err?.message || 'Échec de transmission SMTP.';
+        lastError = sanitizeSmtpErrorMessage(err, [config.pass]);
       }
     } else {
       lastError = config.decryptionError || 'Serveur SMTP non configuré.';
@@ -748,6 +791,7 @@ export function createP1EmailAndConfigService(
         to: params.to,
         recipientName: params.recipientName,
         recipientRole: params.recipientRole,
+        replyTo: resolvedReplyTo,
         subject: params.subject,
         previewText: params.previewText,
         textContent: params.textContent,
@@ -820,6 +864,7 @@ export function createP1EmailAndConfigService(
             config,
             from: normalizeSmtpFromAddress(config.from),
             to: item.to,
+            replyTo: (config.replyTo || OFFICIAL_EMAIL_ADDRESS).trim(),
             subject: item.subject,
             text: `${item.previewText}\n\nOuvrez l'application LivraLink pour plus de détails.`,
             html: item.htmlContent,
@@ -831,7 +876,7 @@ export function createP1EmailAndConfigService(
           successCount++;
         } catch (err: any) {
           item.retryCount = (item.retryCount || 0) + 1;
-          item.lastError = err?.message || 'Échec de tentative SMTP.';
+          item.lastError = sanitizeSmtpErrorMessage(err, [config.pass]);
           if (item.retryCount >= EMAIL_QUEUE_DEFAULT_MAX_RETRIES) {
             item.status = 'failed';
             failedCount++;
@@ -945,6 +990,7 @@ export function createP1EmailAndConfigService(
           config,
           from: normalizeSmtpFromAddress(config.from),
           to: claimedJob.to,
+          replyTo: (claimedJob.replyTo || config.replyTo || OFFICIAL_EMAIL_ADDRESS).trim(),
           subject: claimedJob.subject,
           text:
             claimedJob.textContent ||
@@ -953,7 +999,7 @@ export function createP1EmailAndConfigService(
         });
         sendSuccess = true;
       } catch (err: any) {
-        sendError = err?.message || 'Échec de tentative SMTP.';
+        sendError = sanitizeSmtpErrorMessage(err, [config.pass]);
       }
 
       const finishNow = nowFn();

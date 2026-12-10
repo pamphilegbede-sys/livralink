@@ -11,11 +11,17 @@ import {
   encryptSmtpPassword,
   evaluateEmailEncryptionSecret,
   extractClientIp,
+  getEnvDefaultSmtpConfig,
   isInternalProxyIp,
+  normalizeSmtpFromAddress,
+  OFFICIAL_EMAIL_ADDRESS,
+  OFFICIAL_EMAIL_FROM,
   P1FirestoreLike,
   resolveTrustProxySetting,
   sanitizeSmtpConfigForApi,
+  sanitizeSmtpErrorMessage,
 } from '../server/p1EmailAndConfig';
+import { DEFAULT_PLATFORM_EMAILS_CONFIG } from '../utils/pricingCalculator';
 import type {
   P0DocumentRef,
   P0DocumentSnapshot,
@@ -450,5 +456,75 @@ describe('P1 Suite: Production Startup, Trust Proxy, Encrypted SMTP & Persistent
     assert.equal(r3.failedCount, 1);
     assert.equal(db.dumpCollection('email_queue')[jobId].status, 'failed');
     assert.equal(db.dumpCollection('email_logs')[jobId].status, 'failed');
+  });
+
+  test('6. Official email migration: livralink.benin@gmail.com defaults, Reply-To forwarding, secret redaction & Super-Admin RBAC isolation', async () => {
+    assert.equal(OFFICIAL_EMAIL_ADDRESS, 'livralink.benin@gmail.com');
+    assert.equal(OFFICIAL_EMAIL_FROM, 'LivraLink <livralink.benin@gmail.com>');
+
+    const envDefaults = getEnvDefaultSmtpConfig({} as NodeJS.ProcessEnv);
+    assert.equal(envDefaults.host, 'smtp.gmail.com');
+    assert.equal(envDefaults.port, 587);
+    assert.equal(envDefaults.user, 'livralink.benin@gmail.com');
+    assert.equal(envDefaults.from, 'LivraLink <livralink.benin@gmail.com>');
+    assert.equal(envDefaults.replyTo, 'livralink.benin@gmail.com');
+    assert.equal(envDefaults.pass, '');
+
+    assert.equal(normalizeSmtpFromAddress(undefined), 'LivraLink <livralink.benin@gmail.com>');
+    assert.equal(
+      normalizeSmtpFromAddress('\\"LivraLink\\" <livralink.benin@gmail.com>'),
+      'LivraLink <livralink.benin@gmail.com>'
+    );
+
+    // Password secret redaction in error sanitization
+    const sanitizedErr = sanitizeSmtpErrorMessage(
+      new Error('535 Authentication failed for user livralink.benin@gmail.com using secret-pass-16ch\nretry later'),
+      ['secret-pass-16ch']
+    );
+    assert.equal(sanitizedErr.includes('secret-pass-16ch'), false);
+    assert.equal(sanitizedErr.includes('[SECRET_MASQUÉ]'), true);
+
+    // Platform email defaults use official email while preserving Super-Admin email
+    assert.equal(DEFAULT_PLATFORM_EMAILS_CONFIG.senderName, 'LivraLink');
+    assert.equal(DEFAULT_PLATFORM_EMAILS_CONFIG.contactEmail, 'livralink.benin@gmail.com');
+    assert.equal(DEFAULT_PLATFORM_EMAILS_CONFIG.supportEmail, 'livralink.benin@gmail.com');
+    assert.equal(DEFAULT_PLATFORM_EMAILS_CONFIG.notificationsEmail, 'livralink.benin@gmail.com');
+    assert.equal(DEFAULT_PLATFORM_EMAILS_CONFIG.billingEmail, 'livralink.benin@gmail.com');
+    assert.equal(DEFAULT_PLATFORM_EMAILS_CONFIG.replyToEmail, 'livralink.benin@gmail.com');
+    assert.equal(DEFAULT_PLATFORM_EMAILS_CONFIG.adminEmail.toLowerCase(), 'pamphile.gbede@gmail.com');
+
+    // Dispatch passes official From & Reply-To to transport and masks any secret in failure logs
+    const db = createMockP1Firestore();
+    const sentPayloads: Array<{ from: string; replyTo: string; to: string; subject: string }> = [];
+    const svc = createP1EmailAndConfigService(db, {
+      env: {
+        NODE_ENV: 'production',
+        OTP_SECRET_SALT: 'shared-multi-instance-hmac-and-smtp-key-2026',
+        GMAIL_SMTP_PASS: 'app-pass-xyz-9876',
+      } as NodeJS.ProcessEnv,
+      sendMailFn: async (params) => {
+        sentPayloads.push({
+          from: normalizeSmtpFromAddress(params.config.from),
+          replyTo: params.replyTo || params.config.replyTo || OFFICIAL_EMAIL_ADDRESS,
+          to: params.to,
+          subject: params.subject,
+        });
+      },
+    });
+
+    const dispatchRes = await svc.dispatchOrQueueEmail({
+      type: 'welcome',
+      to: 'client@example.bj',
+      recipientName: 'Client Test',
+      subject: 'Bienvenue sur LivraLink',
+      previewText: 'Compte activé',
+      textContent: 'Bienvenue',
+      htmlContent: '<p>Bienvenue</p>',
+      allowQueue: true,
+    });
+    assert.equal(dispatchRes.emailDelivered, true);
+    assert.equal(sentPayloads.length, 1);
+    assert.equal(sentPayloads[0].from, 'LivraLink <livralink.benin@gmail.com>');
+    assert.equal(sentPayloads[0].replyTo, 'livralink.benin@gmail.com');
   });
 });

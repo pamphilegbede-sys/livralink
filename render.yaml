@@ -49,15 +49,21 @@ services:
         sync: false
       - key: VITE_FIREBASE_APP_ID
         sync: false
-      # Configuration SMTP Gmail pour l'envoi d'emails OTP réels
+      # Configuration SMTP Gmail officielle pour l'envoi des e-mails LivraLink
+      - key: GMAIL_SMTP_HOST
+        value: smtp.gmail.com
+      - key: GMAIL_SMTP_PORT
+        value: "587"
+      - key: GMAIL_SMTP_USER
+        value: livralink.benin@gmail.com
+      - key: GMAIL_SMTP_FROM
+        value: LivraLink <livralink.benin@gmail.com>
+      - key: GMAIL_SMTP_PASS
+        sync: false
       - key: SMTP_HOST
         value: smtp.gmail.com
       - key: SMTP_PORT
         value: "587"
-      - key: GMAIL_SMTP_USER
-        sync: false
-      - key: GMAIL_SMTP_PASS
-        sync: false
       - key: SMTP_FROM
-        sync: false
+        value: LivraLink <livralink.benin@gmail.com>
 

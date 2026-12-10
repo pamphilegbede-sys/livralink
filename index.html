@@ -3,6 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Environment Compatibility Script (CSP-safe external script, loaded first) -->
+    <script src="/env-compat.js"></script>
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
     <meta http-equiv="Pragma" content="no-cache" />
     <meta http-equiv="Expires" content="0" />
@@ -36,9 +38,6 @@
 
     <!-- Early System & Saved Theme Detection (Zero-FOUC, CSP-safe external script) -->
     <script src="/init-theme.js"></script>
-
-    <!-- Environment Compatibility Script (CSP-safe external script) -->
-    <script src="/env-compat.js"></script>
 
     <!-- Pre-hydration Loader Stylesheet (CSP-safe external CSS) -->
     <link rel="stylesheet" href="/initial-loader.css" />

@@ -20,10 +20,13 @@ import {
   evaluateEmailEncryptionSecret,
   extractClientIp,
   normalizeSmtpFromAddress,
+  OFFICIAL_EMAIL_ADDRESS,
+  OFFICIAL_EMAIL_FROM,
   P1EmailAndConfigService,
   P1FirestoreLike,
   resolveTrustProxySetting,
   sanitizeSmtpConfigForApi,
+  sanitizeSmtpErrorMessage,
   SentEmailRecord,
 } from './src/server/p1EmailAndConfig';
 import {
@@ -1093,11 +1096,12 @@ app.post('/api/auth/send-reset-code', async (req: Request, res: Response): Promi
     let smtpErrorMessage = '';
 
     try {
-      const fromAddress = normalizeSmtpFromAddress(smtpConfig.from, 'LivraLink Sécurité <Pamphile.gbede@gmail.com>');
+      const fromAddress = normalizeSmtpFromAddress(smtpConfig.from, OFFICIAL_EMAIL_FROM);
 
       await transporter.sendMail({
         from: fromAddress,
         to: cleanEmail,
+        replyTo: (smtpConfig.replyTo || OFFICIAL_EMAIL_ADDRESS).trim(),
         subject: `Votre code de réinitialisation LivraLink : ${rawCode}`,
         text: `Bienvenue sur LivraLink\n\nVotre code de réinitialisation de mot de passe est :\n\n${rawCode}\n\nCe code est temporaire (valide 10 minutes). Si vous n'êtes pas à l'origine de cette demande, vous pouvez ignorer cet e-mail.`,
         html: `
@@ -1151,8 +1155,14 @@ app.post('/api/auth/send-reset-code', async (req: Request, res: Response): Promi
       emailDelivered = true;
       console.log(`[GMAIL SMTP] E-mail de réinitialisation accepté avec succès par Gmail SMTP pour ${cleanEmail}`);
     } catch (mailErr: any) {
-      smtpErrorMessage = mailErr.message || 'Échec de connexion au serveur Gmail SMTP.';
+      smtpErrorMessage = sanitizeSmtpErrorMessage(mailErr, [smtpConfig.pass]) || 'Échec de connexion au serveur Gmail SMTP.';
       console.error('[GMAIL SMTP ERROR] Échec de l\'envoi:', smtpErrorMessage);
+    } finally {
+      try {
+        transporter.close();
+      } catch {
+        // ignore close error
+      }
     }
 
     if (!emailDelivered) {
@@ -2703,13 +2713,14 @@ app.post('/api/admin/email/test-smtp', requireAdminPermission('emails.manage') a
 
     const recipient = (targetEmail && typeof targetEmail === 'string' && targetEmail.includes('@'))
       ? targetEmail.trim()
-      : smtpConfig.user || 'Pamphile.gbede@gmail.com';
+      : smtpConfig.user || OFFICIAL_EMAIL_ADDRESS;
 
     if (sendTestEmail !== false) {
       try {
         await transporter.sendMail({
-          from: normalizeSmtpFromAddress(smtpConfig.from, 'LivraLink Test SMTP <Pamphile.gbede@gmail.com>'),
+          from: normalizeSmtpFromAddress(smtpConfig.from, OFFICIAL_EMAIL_FROM),
           to: recipient,
+          replyTo: (smtpConfig.replyTo || OFFICIAL_EMAIL_ADDRESS).trim(),
           subject: 'LivraLink : Test de connexion Gmail SMTP réussi !',
           text: `Bonjour,\n\nCe message confirme que la connexion SMTP avec ${smtpConfig.host} (port ${smtpConfig.port}) fonctionne parfaitement.\n\nLatence : ${latencyMs}ms\nDate : ${new Date().toLocaleString('fr-FR')}`,
           html: `
@@ -2747,7 +2758,7 @@ app.post('/api/admin/email/test-smtp', requireAdminPermission('emails.manage') a
           deliveredViaSmtp: true,
         });
       } catch (sendErr: any) {
-        testEmailError = sendErr?.message || 'Erreur lors de l\'envoi du message de test.';
+        testEmailError = sanitizeSmtpErrorMessage(sendErr, [smtpConfig.pass]) || 'Erreur lors de l\'envoi du message de test.';
         console.error('[SMTP TEST ERROR] Envoi message test:', testEmailError);
       }
     }
@@ -2763,7 +2774,7 @@ app.post('/api/admin/email/test-smtp', requireAdminPermission('emails.manage') a
       message: `Connexion Gmail SMTP (${smtpConfig.host}:${smtpConfig.port}) vérifiée avec succès en ${latencyMs}ms.`,
     });
   } catch (verifyErr: any) {
-    const errorMsg = verifyErr?.message || 'Échec de connexion au serveur Gmail SMTP.';
+    const errorMsg = sanitizeSmtpErrorMessage(verifyErr, [smtpConfig.pass]) || 'Échec de connexion au serveur Gmail SMTP.';
     console.error('[SMTP TEST VERIFY ERROR]:', errorMsg);
     res.status(503).json({
       success: false,
@@ -2771,6 +2782,12 @@ app.post('/api/admin/email/test-smtp', requireAdminPermission('emails.manage') a
       error: `Échec du test de connexion SMTP : ${errorMsg}`,
       config: sanitizedCfg,
     });
+  } finally {
+    try {
+      transporter.close();
+    } catch {
+      // ignore close errors
+    }
   }
 });
 

@@ -46,29 +46,85 @@
     };
   } catch (cErr) {}
 
+  var isThirdPartyExtensionError = function (msg, filename, stack) {
+    var m = String(msg || '');
+    var f = String(filename || '');
+    var s = String(stack || '');
+    return (
+      f.indexOf('chrome-extension://') === 0 ||
+      f.indexOf('moz-extension://') === 0 ||
+      f.indexOf('safari-extension://') === 0 ||
+      f.indexOf('safari-web-extension://') === 0 ||
+      s.indexOf('chrome-extension://') !== -1 ||
+      s.indexOf('moz-extension://') !== -1 ||
+      s.indexOf('safari-extension://') !== -1 ||
+      m.indexOf('fetch of #<Window>') !== -1 ||
+      (m.indexOf('Cannot set property fetch') !== -1 && m.indexOf('only a getter') !== -1)
+    );
+  };
+
   try {
     var originalFetch = typeof window.fetch === 'function' ? window.fetch.bind(window) : null;
     var customFetch = originalFetch;
-    Object.defineProperty(window, 'fetch', {
-      get: function () {
-        return customFetch || originalFetch;
-      },
-      set: function (fn) {
-        customFetch = fn;
-      },
-      configurable: true,
-      enumerable: true,
-    });
+    var ownFetchDesc = Object.getOwnPropertyDescriptor(window, 'fetch');
+    if (!ownFetchDesc || ownFetchDesc.configurable) {
+      Object.defineProperty(window, 'fetch', {
+        get: function () {
+          return typeof customFetch === 'function' ? customFetch : originalFetch;
+        },
+        set: function (fn) {
+          if (typeof fn === 'function') {
+            customFetch = fn;
+          }
+        },
+        configurable: true,
+        enumerable: true,
+      });
+    }
+    if (typeof Window !== 'undefined' && Window.prototype) {
+      var protoFetchDesc = Object.getOwnPropertyDescriptor(Window.prototype, 'fetch');
+      if (protoFetchDesc && protoFetchDesc.get && !protoFetchDesc.set && protoFetchDesc.configurable) {
+        var protoGetter = protoFetchDesc.get;
+        Object.defineProperty(Window.prototype, 'fetch', {
+          get: function () {
+            return typeof customFetch === 'function' ? customFetch : protoGetter.call(this);
+          },
+          set: function (fn) {
+            if (typeof fn === 'function') {
+              customFetch = fn;
+            }
+          },
+          configurable: true,
+          enumerable: protoFetchDesc.enumerable !== false,
+        });
+      }
+    }
   } catch (e) {
-    // Ignore if property is locked
+    // Ignore if property is locked by browser environment
   }
+
+  try {
+    var prevOnError = typeof window.onerror === 'function' ? window.onerror : null;
+    window.onerror = function (message, source, lineno, colno, error) {
+      var errStack = error && error.stack ? error.stack : '';
+      if (isThirdPartyExtensionError(message, source, errStack)) {
+        return true;
+      }
+      if (prevOnError) {
+        return prevOnError.apply(this, arguments);
+      }
+      return false;
+    };
+  } catch (onErrSetupErr) {}
 
   window.addEventListener(
     'error',
     function (event) {
       var msg = event ? event.message || (event.error && event.error.message) || '' : '';
+      var filename = event ? event.filename || '' : '';
+      var stack = event && event.error && event.error.stack ? event.error.stack : '';
       if (
-        msg.includes('fetch of #<Window>') ||
+        isThirdPartyExtensionError(msg, filename, stack) ||
         msg.includes('WebSocket closed without opened') ||
         msg.includes('WebSocket') ||
         msg.includes('vite-hmr')
@@ -84,8 +140,11 @@
   window.addEventListener(
     'unhandledrejection',
     function (event) {
-      var reason = event ? (event.reason ? event.reason.message || String(event.reason) : '') : '';
+      var reasonObj = event ? event.reason : null;
+      var reason = reasonObj ? reasonObj.message || String(reasonObj) : '';
+      var stack = reasonObj && reasonObj.stack ? reasonObj.stack : '';
       if (
+        isThirdPartyExtensionError(reason, '', stack) ||
         reason.includes('WebSocket closed without opened') ||
         reason.includes('WebSocket') ||
         reason.includes('vite-hmr')

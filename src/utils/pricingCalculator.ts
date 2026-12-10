@@ -108,13 +108,13 @@ export const DEFAULT_PLATFORM_CONTACTS_CONFIG: PlatformContactsConfig = {
 };
 
 export const DEFAULT_PLATFORM_EMAILS_CONFIG: PlatformEmailsConfig = {
-  senderName: 'LivraLink Bénin',
-  contactEmail: 'contact@livralink.oxy-dev.cc',
-  supportEmail: 'support@livralink.oxy-dev.cc',
+  senderName: 'LivraLink',
+  contactEmail: 'livralink.benin@gmail.com',
+  supportEmail: 'livralink.benin@gmail.com',
   adminEmail: 'Pamphile.gbede@gmail.com',
-  notificationsEmail: 'notifications@livralink.oxy-dev.cc',
-  billingEmail: 'facturation@livralink.oxy-dev.cc',
-  replyToEmail: 'support@livralink.oxy-dev.cc',
+  notificationsEmail: 'livralink.benin@gmail.com',
+  billingEmail: 'livralink.benin@gmail.com',
+  replyToEmail: 'livralink.benin@gmail.com',
 };
 
 export const DEFAULT_PLATFORM_CONFIG_BUNDLE: PlatformConfigBundle = {

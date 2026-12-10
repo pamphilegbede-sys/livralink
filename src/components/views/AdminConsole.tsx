@@ -603,9 +603,9 @@ export const AdminConsole: React.FC = () => {
   // SMTP Parameters & Test State
   const [smtpHost, setSmtpHost] = useState('smtp.gmail.com');
   const [smtpPort, setSmtpPort] = useState('587');
-  const [smtpUser, setSmtpUser] = useState('Pamphile.gbede@gmail.com');
+  const [smtpUser, setSmtpUser] = useState('livralink.benin@gmail.com');
   const [smtpPass, setSmtpPass] = useState('');
-  const [smtpFrom, setSmtpFrom] = useState('LivraLink Sécurité <Pamphile.gbede@gmail.com>');
+  const [smtpFrom, setSmtpFrom] = useState('LivraLink <livralink.benin@gmail.com>');
   const [showSmtpPass, setShowSmtpPass] = useState(false);
   const [isSmtpConfigured, setIsSmtpConfigured] = useState(false);
   const [isLoadingSmtpConfig, setIsLoadingSmtpConfig] = useState(false);
@@ -622,7 +622,7 @@ export const AdminConsole: React.FC = () => {
     message?: string;
     error?: string;
   } | null>(null);
-  const [testTargetEmail, setTestTargetEmail] = useState('Pamphile.gbede@gmail.com');
+  const [testTargetEmail, setTestTargetEmail] = useState('livralink.benin@gmail.com');
 
   const [outboxEmails, setOutboxEmails] = useState<SentEmailItem[]>([]);
   const [isOutboxLoading, setIsOutboxLoading] = useState(false);
@@ -3580,7 +3580,7 @@ export const AdminConsole: React.FC = () => {
                         type="text"
                         value={smtpFrom}
                         onChange={(e) => setSmtpFrom(e.target.value)}
-                        placeholder="LivraLink Sécurité <Pamphile.gbede@gmail.com>"
+                        placeholder="LivraLink <livralink.benin@gmail.com>"
                         className="w-full px-3.5 py-2.5 text-xs bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none font-medium"
                         required
                       />
@@ -3630,7 +3630,7 @@ export const AdminConsole: React.FC = () => {
                         type="email"
                         value={smtpUser}
                         onChange={(e) => setSmtpUser(e.target.value)}
-                        placeholder="Pamphile.gbede@gmail.com"
+                        placeholder="livralink.benin@gmail.com"
                         className="w-full px-3.5 py-2.5 text-xs bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none font-mono"
                         required
                       />
@@ -3706,7 +3706,7 @@ export const AdminConsole: React.FC = () => {
                           type="email"
                           value={testTargetEmail}
                           onChange={(e) => setTestTargetEmail(e.target.value)}
-                          placeholder="Pamphile.gbede@gmail.com"
+                          placeholder="livralink.benin@gmail.com"
                           className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none font-mono"
                         />
                       </div>

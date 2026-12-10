@@ -10,12 +10,34 @@ env:
     value: production
   - variable: FIREBASE_DATABASE_ID
     value: ai-studio-livralink-f9d2844b-bf6d-492f-9504-2721bd1820b6
+  - variable: GMAIL_SMTP_HOST
+    value: smtp.gmail.com
+    availability:
+      - RUNTIME
+  - variable: GMAIL_SMTP_PORT
+    value: "587"
+    availability:
+      - RUNTIME
+  - variable: GMAIL_SMTP_USER
+    value: livralink.benin@gmail.com
+    availability:
+      - RUNTIME
+  - variable: GMAIL_SMTP_FROM
+    value: "LivraLink <livralink.benin@gmail.com>"
+    availability:
+      - RUNTIME
   - variable: SMTP_HOST
     value: smtp.gmail.com
+    availability:
+      - RUNTIME
   - variable: SMTP_PORT
     value: "587"
+    availability:
+      - RUNTIME
   - variable: SMTP_FROM
-    value: LivraLink <Pamphile.gbede@gmail.com>
+    value: "LivraLink <livralink.benin@gmail.com>"
+    availability:
+      - RUNTIME
   - variable: OTP_SECRET_SALT
     secret: OTP_SECRET_SALT
     availability:
@@ -30,7 +52,7 @@ env:
       - BUILD
       - RUNTIME
   - variable: VITE_GOOGLE_MAPS_MAP_ID
-    value: ""
+    value: DEMO_MAP_ID
     availability:
       - BUILD
       - RUNTIME
@@ -38,13 +60,22 @@ env:
 # Le serveur Express/Node (`npm start` -> `tsx server.ts`) sert directement les routes `/api/*`,
 # `/healthz`, `/version.json` ainsi que le SPA compilé (`dist/`), sans Cloud Function séparée.
 #
+# Secret GMAIL_SMTP_PASS (à activer après génération du mot de passe d'application Gmail pour livralink.benin@gmail.com) :
+# 1. firebase apphosting:secrets:set GMAIL_SMTP_PASS
+# 2. firebase apphosting:secrets:grantaccess GMAIL_SMTP_PASS --backend <BACKEND>
+# 3. Décommenter le bloc ci-dessous avant le déploiement :
+#  - variable: GMAIL_SMTP_PASS
+#    secret: GMAIL_SMTP_PASS
+#    availability:
+#      - RUNTIME
+#
 # Secrets RUNTIME & variables complémentaires à provisionner manuellement dans Google Cloud Secret Manager
 # (`firebase apphosting:secrets:set <NOM>` puis `firebase apphosting:secrets:grantaccess <NOM> --backend <BACKEND>`) :
 # - APP_URL : URL publique canonique HTTPS (ex: https://livralink.oxy-dev.cc)
 # - POD_OTP_HMAC_SECRET : optionnel si OTP_SECRET_SALT est déjà défini (sinon même format >= 32 octets hex)
 # - EMAIL_ENCRYPTION_SECRET : recommandé (>= 32 caractères ; sinon dérivé via HKDF depuis OTP_SECRET_SALT)
-# - GMAIL_SMTP_USER / GMAIL_SMTP_PASS : identifiants SMTP réels si la configuration Firestore chiffrée n'est pas utilisée
+# - GMAIL_SMTP_PASS : mot de passe d'application Gmail (16 caractères) du compte livralink.benin@gmail.com
 # - VITE_GOOGLE_MAPS_API_KEY : secret obligatoire (clé Google Maps navigateur restreinte par référents HTTP, BUILD + RUNTIME)
-# - VITE_GOOGLE_MAPS_MAP_ID : optionnel, renseigner l'identifiant de style Google Cloud Maps dans `value` (sinon DEMO_MAP_ID par défaut)
+# - VITE_GOOGLE_MAPS_MAP_ID : optionnel, valeur par défaut DEMO_MAP_ID (remplacer par votre identifiant de style Google Cloud Maps si personnalisé)
 # - PAYOUT_PROVIDER_MODE : fedapay | wave | kkiapay | mtn_momo (mode simulator strictement interdit en production)
 # - MOBILE_MONEY_API_BASE_URL / MOBILE_MONEY_API_KEY / MOBILE_MONEY_WEBHOOK_SECRET : obligatoires pour les paiements/retraits réels en production
