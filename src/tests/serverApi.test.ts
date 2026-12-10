@@ -1443,6 +1443,177 @@ test('Express API security & health integration tests', async (t) => {
       }
     }
   });
+
+  await t.test('POST /api/conversations/messages & /read deliver courier->vendor messages, handle courier reassignment, and block outsiders', async () => {
+    const serverMod = await import('../../server');
+    const usersCol = new Map<string, Record<string, any>>([
+      ['vendor_chat_1', { uid: 'vendor_chat_1', role: 'vendeur', storeName: 'Boutique Étoile', fullName: 'Marc Vendeur' }],
+      ['courier_chat_1', { uid: 'courier_chat_1', role: 'livreur', fullName: 'Jean Livreur' }],
+      ['courier_chat_2', { uid: 'courier_chat_2', role: 'livreur', fullName: 'Paul Réassigné' }],
+    ]);
+    const deliveriesCol = new Map<string, Record<string, any>>([
+      [
+        'LL-CHAT-500',
+        {
+          id: '#LL-CHAT-500',
+          merchantId: 'vendor_chat_1',
+          courierId: 'courier_chat_1',
+          status: 'en_cours',
+        },
+      ],
+    ]);
+    const conversationsCol = new Map<string, Record<string, any>>();
+    const messagesSubcols = new Map<string, Map<string, Record<string, any>>>();
+    const notificationsCol = new Map<string, Record<string, any>>();
+
+    const getMsgCol = (convId: string) => {
+      if (!messagesSubcols.has(convId)) messagesSubcols.set(convId, new Map());
+      return messagesSubcols.get(convId)!;
+    };
+    const getTopCol = (name: string) => {
+      if (name === 'users') return usersCol;
+      if (name === 'deliveries') return deliveriesCol;
+      if (name === 'conversations') return conversationsCol;
+      if (name === 'notifications') return notificationsCol;
+      return new Map<string, Record<string, any>>();
+    };
+
+    const makeSubDocRef = (convId: string, msgId: string) => ({
+      _kind: 'msg' as const,
+      _convId: convId,
+      _id: msgId,
+      get: async () => {
+        const col = getMsgCol(convId);
+        return { id: msgId, exists: col.has(msgId), data: () => col.get(msgId) };
+      },
+    });
+
+    const makeTopDocRef = (colName: string, docId: string) => ({
+      _kind: 'top' as const,
+      _col: colName,
+      _id: docId,
+      get: async () => {
+        const col = getTopCol(colName);
+        return { id: docId, exists: col.has(docId), data: () => col.get(docId) };
+      },
+      set: async (payload: Record<string, any>, opts?: { merge?: boolean }) => {
+        const col = getTopCol(colName);
+        const prev = opts?.merge ? col.get(docId) || {} : {};
+        col.set(docId, { ...prev, ...payload });
+      },
+      collection: (subName: string) => {
+        assert.equal(colName, 'conversations');
+        assert.equal(subName, 'messages');
+        const msgList = () =>
+          Array.from(getMsgCol(docId).entries()).map(([id, data]) => ({
+            id,
+            data: () => data,
+          }));
+        return {
+          doc: (msgId: string) => makeSubDocRef(docId, msgId),
+          orderBy: () => ({
+            limit: () => ({
+              get: async () => ({ docs: msgList() }),
+            }),
+          }),
+          get: async () => ({ docs: msgList() }),
+        };
+      },
+    });
+
+    serverMod.setTokenVerifierForTests(async (tok) => {
+      if (tok === 'vendor-chat-tok') return { uid: 'vendor_chat_1', email: 'v@livralink.bj', email_verified: true };
+      if (tok === 'courier-1-tok') return { uid: 'courier_chat_1', email: 'c1@livralink.bj', email_verified: true };
+      if (tok === 'courier-2-tok') return { uid: 'courier_chat_2', email: 'c2@livralink.bj', email_verified: true };
+      if (tok === 'outsider-tok') return { uid: 'outsider_chat', email: 'o@livralink.bj', email_verified: true };
+      throw new Error('Invalid token');
+    });
+
+    serverMod.setFirestoreAdminForTests({
+      collection: (name: string) => ({
+        doc: (id: string) => makeTopDocRef(name, id),
+      }),
+      batch: () => {
+        const ops: Array<() => void> = [];
+        return {
+          set: (ref: any, payload: Record<string, any>, opts?: { merge?: boolean }) => {
+            ops.push(() => {
+              const targetCol = ref._kind === 'msg' ? getMsgCol(ref._convId) : getTopCol(ref._col);
+              const prev = opts?.merge ? targetCol.get(ref._id) || {} : {};
+              targetCol.set(ref._id, { ...prev, ...payload });
+            });
+          },
+          commit: async () => ops.forEach((fn) => fn()),
+        };
+      },
+    });
+
+    try {
+      // 1. Courier sends first message to vendor on order #LL-CHAT-500
+      const sendRes = await fetch(`${baseUrl}/api/conversations/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer courier-1-tok' },
+        body: JSON.stringify({
+          orderId: '#LL-CHAT-500',
+          text: 'Je suis devant le portail de la boutique.',
+          clientMessageId: 'msg_first_1',
+        }),
+      });
+      assert.equal(sendRes.status, 201);
+      const sendBody = await sendRes.json();
+      assert.equal(sendBody.success, true);
+      assert.equal(sendBody.conversationId, 'order_LL-CHAT-500');
+      assert.equal(sendBody.recipientId, 'vendor_chat_1');
+      assert.deepEqual(sendBody.participantIds, ['courier_chat_1', 'vendor_chat_1']);
+
+      const convDoc = conversationsCol.get('order_LL-CHAT-500')!;
+      assert.equal(convDoc.unreadBy.vendor_chat_1, true);
+      assert.equal(convDoc.unreadBy.courier_chat_1, false);
+      assert.equal(getMsgCol('order_LL-CHAT-500').get('msg_first_1')?.text, 'Je suis devant le portail de la boutique.');
+      assert.equal(
+        Array.from(notificationsCol.values()).some((n) => n.recipientId === 'vendor_chat_1' && n.actionView === 'chat'),
+        true
+      );
+
+      // 2. Outsider cannot send message on this order
+      const outsiderRes = await fetch(`${baseUrl}/api/conversations/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer outsider-tok' },
+        body: JSON.stringify({ orderId: '#LL-CHAT-500', text: 'Intrusion' }),
+      });
+      assert.equal(outsiderRes.status, 403);
+
+      // 3. Reassigned courier can message vendor and participantIds updates dynamically
+      deliveriesCol.set('LL-CHAT-500', {
+        ...deliveriesCol.get('LL-CHAT-500')!,
+        courierId: 'courier_chat_2',
+      });
+      const reassignSendRes = await fetch(`${baseUrl}/api/conversations/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer courier-2-tok' },
+        body: JSON.stringify({
+          orderId: '#LL-CHAT-500',
+          text: 'Bonjour, j’ai repris votre course.',
+          clientMessageId: 'msg_reassign_2',
+        }),
+      });
+      assert.equal(reassignSendRes.status, 201);
+      assert.deepEqual(conversationsCol.get('order_LL-CHAT-500')?.participantIds, ['courier_chat_2', 'vendor_chat_1']);
+
+      // 4. Vendor marks conversation as read -> unreadBy cleared and incoming messages marked isRead: true
+      const readRes = await fetch(`${baseUrl}/api/conversations/order_LL-CHAT-500/read`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer vendor-chat-tok' },
+      });
+      assert.equal(readRes.status, 200);
+      assert.equal(conversationsCol.get('order_LL-CHAT-500')?.unreadBy.vendor_chat_1, false);
+      assert.equal(getMsgCol('order_LL-CHAT-500').get('msg_first_1')?.isRead, true);
+      assert.equal(getMsgCol('order_LL-CHAT-500').get('msg_reassign_2')?.isRead, true);
+    } finally {
+      serverMod.setFirestoreAdminForTests(null);
+      serverMod.setTokenVerifierForTests(null);
+    }
+  });
 });
 
 

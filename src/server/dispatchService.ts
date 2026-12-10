@@ -180,6 +180,11 @@ export async function listSanitizedCouriersForVendors(activeDb: any, nowMs: numb
               locationAccuracyMeters: undefined,
             }),
         gpsFresh: exposeLiveGps,
+        gpsStatus: exposeLiveGps
+          ? ('live' as const)
+          : gpsEval.reason === 'stale_gps'
+          ? ('stale' as const)
+          : ('unavailable' as const),
       };
     });
 }
@@ -284,6 +289,26 @@ function buildAcceptedVendorNotification(params: {
   };
 }
 
+async function selectFirstEligibleCandidateInTx(
+  tx: any,
+  activeDb: any,
+  candidates: RankedCourierCandidate[]
+): Promise<{
+  selected: RankedCourierCandidate | null;
+  skippedIds: string[];
+}> {
+  const skippedIds: string[] = [];
+  for (const candidate of candidates) {
+    const candidateUserSnap = await tx.get(activeDb.collection('users').doc(candidate.courierId));
+    const candidateUserData = candidateUserSnap?.exists ? candidateUserSnap.data() || {} : null;
+    if (!candidateUserSnap?.exists || isCourierEligibleForDispatch({ ...candidateUserData, id: candidate.courierId })) {
+      return { selected: candidate, skippedIds };
+    }
+    skippedIds.push(candidate.courierId);
+  }
+  return { selected: null, skippedIds };
+}
+
 export async function startOrRelaunchDeliveryDispatch(
   activeDb: any,
   params: {
@@ -377,14 +402,14 @@ export async function startOrRelaunchDeliveryDispatch(
     const orderDisplayId = String(delivery.id || orderDocId);
     const nowIso = new Date(nowMs).toISOString();
 
-    if (ranked.candidates.length > 0) {
-      const target = ranked.candidates[0];
-      // Double-check live courier doc inside transaction so stale reads cannot target a courier who just went busy/offline
-      const targetUserSnap = await tx.get(activeDb.collection('users').doc(target.courierId));
-      const targetUserData = targetUserSnap?.exists ? targetUserSnap.data() || {} : {};
-      if (targetUserSnap?.exists && !isCourierEligibleForDispatch({ ...targetUserData, id: target.courierId })) {
-        throw makeDispatchError(409, 'TARGET_STATE_CHANGED', 'Disponibilité du livreur modifiée en cours de sélection. Veuillez relancer.');
-      }
+    const { selected: target, skippedIds } =
+      ranked.candidates.length > 0
+        ? await selectFirstEligibleCandidateInTx(tx, activeDb, ranked.candidates)
+        : { selected: null, skippedIds: [] };
+
+    if (target) {
+      const filteredQueue = ranked.queue.filter((q) => !skippedIds.includes(q.courierId));
+      const updatedExpiredIds = Array.from(new Set([...expiredIds, ...skippedIds]));
 
       const offerExpiresAt = nowMs + timeoutSeconds * 1000;
       const attempt = relaunch ? 1 : Number(delivery.offerAttempt || 0) + 1;
@@ -403,9 +428,9 @@ export async function startOrRelaunchDeliveryDispatch(
         targetCourierName: target.name,
         targetCourierDistanceKm: target.distanceKm,
         targetIsPreferred: target.isPreferred,
-        candidateQueue: ranked.queue,
+        candidateQueue: filteredQueue,
         rejectedCourierIds: rejectedIds,
-        expiredCourierIds: expiredIds,
+        expiredCourierIds: updatedExpiredIds,
         offerAttempt: attempt,
         offerTimeoutSeconds: timeoutSeconds,
         offerStartedAt: nowMs,
@@ -455,7 +480,7 @@ export async function startOrRelaunchDeliveryDispatch(
         targetCourierDistanceKm: target.distanceKm,
         targetIsPreferred: target.isPreferred,
         preferredFallbackReason: ranked.preferredFallbackReason || null,
-        candidateQueue: ranked.queue,
+        candidateQueue: filteredQueue,
         offerAttempt: attempt,
         offerTimeoutSeconds: timeoutSeconds,
         offerStartedAt: nowMs,
@@ -707,8 +732,14 @@ export async function respondToDeliveryOffer(
 
     const timeoutSeconds = clampOfferTimeoutSeconds(delivery.offerTimeoutSeconds);
 
-    if (ranked.candidates.length > 0) {
-      const nextTarget = ranked.candidates[0];
+    const { selected: nextTarget, skippedIds: refuseSkippedIds } =
+      ranked.candidates.length > 0
+        ? await selectFirstEligibleCandidateInTx(tx, activeDb, ranked.candidates)
+        : { selected: null, skippedIds: [] };
+
+    if (nextTarget) {
+      const filteredQueue = ranked.queue.filter((q) => !refuseSkippedIds.includes(q.courierId));
+      const updatedExpiredIds = Array.from(new Set([...expiredIds, ...refuseSkippedIds]));
       const nextExpiresAt = nowMs + timeoutSeconds * 1000;
       const nextAttempt = Number(delivery.offerAttempt || 1) + 1;
       const statusNote = `Refusée par ${courierData.fullName || 'un livreur'}${reason ? ` (${reason})` : ''} • Proposition envoyée au livreur suivant : ${nextTarget.name}${nextTarget.distanceKm !== null ? ` (${nextTarget.distanceKm.toFixed(1)} km)` : ''}.`;
@@ -719,9 +750,9 @@ export async function respondToDeliveryOffer(
         targetCourierName: nextTarget.name,
         targetCourierDistanceKm: nextTarget.distanceKm,
         targetIsPreferred: nextTarget.isPreferred,
-        candidateQueue: ranked.queue,
+        candidateQueue: filteredQueue,
         rejectedCourierIds: rejectedIds,
-        expiredCourierIds: expiredIds,
+        expiredCourierIds: updatedExpiredIds,
         offerAttempt: nextAttempt,
         offerTimeoutSeconds: timeoutSeconds,
         offerStartedAt: nowMs,
@@ -768,7 +799,7 @@ export async function respondToDeliveryOffer(
         offerAttempt: nextAttempt,
         offerStartedAt: nowMs,
         offerExpiresAt: nextExpiresAt,
-        candidateQueue: ranked.queue,
+        candidateQueue: filteredQueue,
       };
     }
 
@@ -920,8 +951,14 @@ export async function advanceExpiredOrUnavailableOffer(
       ? 'Livreur devenu indisponible'
       : 'Délai expiré';
 
-    if (ranked.candidates.length > 0) {
-      const nextTarget = ranked.candidates[0];
+    const { selected: nextTarget, skippedIds: advSkippedIds } =
+      ranked.candidates.length > 0
+        ? await selectFirstEligibleCandidateInTx(tx, activeDb, ranked.candidates)
+        : { selected: null, skippedIds: [] };
+
+    if (nextTarget) {
+      const filteredQueue = ranked.queue.filter((q) => !advSkippedIds.includes(q.courierId));
+      const updatedExpiredIds = Array.from(new Set([...expiredIds, ...advSkippedIds]));
       const nextExpiresAt = nowMs + timeoutSeconds * 1000;
       const nextAttempt = Number(delivery.offerAttempt || 1) + 1;
       const statusNote = `${skipLabel} pour ${delivery.targetCourierName || currentTargetId} • Proposition transférée à ${nextTarget.name}${nextTarget.distanceKm !== null ? ` (${nextTarget.distanceKm.toFixed(1)} km)` : ''}.`;
@@ -932,9 +969,9 @@ export async function advanceExpiredOrUnavailableOffer(
         targetCourierName: nextTarget.name,
         targetCourierDistanceKm: nextTarget.distanceKm,
         targetIsPreferred: nextTarget.isPreferred,
-        candidateQueue: ranked.queue,
+        candidateQueue: filteredQueue,
         rejectedCourierIds: rejectedIds,
-        expiredCourierIds: expiredIds,
+        expiredCourierIds: updatedExpiredIds,
         offerAttempt: nextAttempt,
         offerTimeoutSeconds: timeoutSeconds,
         offerStartedAt: nowMs,
@@ -982,7 +1019,7 @@ export async function advanceExpiredOrUnavailableOffer(
         offerAttempt: nextAttempt,
         offerStartedAt: nowMs,
         offerExpiresAt: nextExpiresAt,
-        candidateQueue: ranked.queue,
+        candidateQueue: filteredQueue,
       };
     }
 

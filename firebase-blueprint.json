@@ -172,6 +172,8 @@
         "creatorId": { "type": "string", "maxLength": 128, "description": "UID de l'initiateur" },
         "contactName": { "type": "string", "maxLength": 128, "description": "Nom du correspondant" },
         "lastMessage": { "type": "string", "maxLength": 1000, "description": "Dernier extrait de message" },
+        "lastSenderId": { "type": "string", "maxLength": 128, "description": "UID de l'expéditeur du dernier message" },
+        "unreadBy": { "type": "object", "description": "Indicateurs de non-lu indexés par UID participant" },
         "updatedAt": { "type": "string", "maxLength": 64, "description": "Horodatage de dernière activité" }
       },
       "required": ["id", "participantIds", "creatorId"]

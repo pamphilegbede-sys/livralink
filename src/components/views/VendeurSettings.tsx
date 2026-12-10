@@ -302,7 +302,7 @@ export const VendeurSettings: React.FC = () => {
                   </span>
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Gestion centralisée et simplifiée de votre boutique
+                  Profil et préférences de votre boutique
                 </p>
               </div>
             </div>
@@ -427,7 +427,7 @@ export const VendeurSettings: React.FC = () => {
                       Coordonnées de l'entreprise
                     </h2>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Renseignements transmis sur les bons de livraison et lors de la collecte
+                      Utilisées sur vos bons de livraison
                     </p>
                   </div>
                 </div>
@@ -643,7 +643,7 @@ export const VendeurSettings: React.FC = () => {
                       <span>Attribution Automatique GPS &amp; Livreur Préféré</span>
                     </h3>
                     <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
-                      Vos nouvelles livraisons sont proposées en priorité à votre livreur préféré s&apos;il est actif et disponible, sinon automatiquement au livreur GPS le plus proche.
+                      Priorité à votre livreur préféré, sinon au livreur GPS le plus proche.
                     </p>
                   </div>
                 </div>
@@ -787,7 +787,7 @@ export const VendeurSettings: React.FC = () => {
               {/* Dark Mode Toggle */}
               <DarkModeToggle
                 title="Apparence &amp; Thème (Clair / Sombre / Système)"
-                subtitle="Surchargez manuellement la détection automatique système ou laissez l'application suivre votre appareil."
+                subtitle="Choisissez le mode clair, sombre ou système."
               />
 
               {/* Notification Preferences */}

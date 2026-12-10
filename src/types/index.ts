@@ -71,6 +71,8 @@ export interface Courier {
   locationUpdatedAt?: string;
   locationSource?: 'browser_gps' | 'benin_default' | 'live_watch' | 'manual' | string;
   locationAccuracyMeters?: number;
+  gpsFresh?: boolean;
+  gpsStatus?: 'live' | 'stale' | 'unavailable';
   remunerationConfig?: CourierIndividualRemunerationConfig;
   createdAt?: string;
 }
@@ -844,7 +846,9 @@ export interface ChatMessage {
   recipientRole: UserRole;
   text: string;
   timestamp: string;
+  createdAtMs?: number;
   isRead: boolean;
+  deliveryState?: 'sending' | 'sent' | 'failed';
   quickTag?: 'location' | 'otp' | 'delay' | 'pickup_ready' | 'client_unreachable';
 }
 

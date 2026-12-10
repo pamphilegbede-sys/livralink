@@ -861,4 +861,154 @@ test('Intelligent GPS proximity & sequential dispatch API integration tests', as
     assert.equal(startBody.targetCourierId, 'c_second');
     assert.equal(startBody.excludedStats.staleOrDefaultGps, 2);
   });
+
+  // Scenario 9: Candidate becomes unavailable between pre-read and tx.get -> seamlessly falls through to 2nd candidate instead of 409 TARGET_STATE_CHANGED
+  await t.test('Scenario 9: Dispatch start seamlessly falls back to next candidate when #1 turns busy inside transaction', async () => {
+    const nowMs = Date.now();
+    const { db, collections } = createTransactionalMockDb({
+      users: new Map([
+        ['vendor_1', { uid: 'vendor_1', role: 'vendeur', fullName: 'Boutique A' }],
+        [
+          'c_closest',
+          {
+            uid: 'c_closest',
+            role: 'livreur',
+            fullName: 'Koffi Occupé',
+            isKycVerified: true,
+            status: 'en_ligne',
+            isAvailable: true,
+            locationLat: 6.3575,
+            locationLng: 2.3888,
+            locationSource: 'browser_gps',
+            locationUpdatedAt: new Date(nowMs - 10_000).toISOString(),
+          },
+        ],
+        [
+          'c_second',
+          {
+            uid: 'c_second',
+            role: 'livreur',
+            fullName: 'Sègbé Dispo',
+            isKycVerified: true,
+            status: 'en_ligne',
+            isAvailable: true,
+            locationLat: 6.375,
+            locationLng: 2.405,
+            locationSource: 'browser_gps',
+            locationUpdatedAt: new Date(nowMs - 15_000).toISOString(),
+          },
+        ],
+      ]),
+      deliveries: new Map([
+        [
+          'LL-DISP-RACE-FALLBACK',
+          {
+            id: 'LL-DISP-RACE-FALLBACK',
+            merchantId: 'vendor_1',
+            status: 'en_attente',
+            deliveryFee: 2000,
+            pickupLocation: { commune: 'Cotonou - Haie Vive', coordinates: [6.3571, 2.3885] },
+          },
+        ],
+      ]),
+    });
+
+    // Simulate c_closest accepting another order right as tx starts
+    const origRunTx = db.runTransaction.bind(db);
+    db.runTransaction = async <T>(fn: (tx: any) => Promise<T>): Promise<T> => {
+      const c1 = collections.users.get('c_closest');
+      if (c1) {
+        collections.users.set('c_closest', { ...c1, status: 'en_course', isAvailable: false });
+      }
+      return origRunTx(fn);
+    };
+
+    setupTokens();
+    serverMod.setFirestoreAdminForTests(db);
+
+    const startRes = await fetch(`${baseUrl}/api/deliveries/LL-DISP-RACE-FALLBACK/dispatch/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer vendor-tok' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(startRes.status, 200);
+    const startBody = await startRes.json();
+    assert.equal(startBody.dispatchState, 'offered');
+    assert.equal(startBody.targetCourierId, 'c_second');
+
+    // If ALL candidates turn unavailable inside tx, dispatch falls through cleanly to exhausted (200) instead of 409
+    collections.deliveries.set('LL-DISP-RACE-ALL-GONE', {
+      id: 'LL-DISP-RACE-ALL-GONE',
+      merchantId: 'vendor_1',
+      status: 'en_attente',
+      deliveryFee: 2000,
+      pickupLocation: { commune: 'Cotonou - Haie Vive', coordinates: [6.3571, 2.3885] },
+    });
+    collections.users.set('c_closest', {
+      uid: 'c_closest',
+      role: 'livreur',
+      fullName: 'Koffi Occupé',
+      isKycVerified: true,
+      status: 'en_ligne',
+      isAvailable: true,
+      locationLat: 6.3575,
+      locationLng: 2.3888,
+      locationSource: 'browser_gps',
+      locationUpdatedAt: new Date(nowMs - 10_000).toISOString(),
+    });
+    db.runTransaction = async <T>(fn: (tx: any) => Promise<T>): Promise<T> => {
+      for (const uid of ['c_closest', 'c_second']) {
+        const u = collections.users.get(uid);
+        if (u) collections.users.set(uid, { ...u, status: 'hors_ligne', isAvailable: false });
+      }
+      return origRunTx(fn);
+    };
+
+    const allGoneRes = await fetch(`${baseUrl}/api/deliveries/LL-DISP-RACE-ALL-GONE/dispatch/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer vendor-tok' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(allGoneRes.status, 200);
+    assert.equal((await allGoneRes.json()).dispatchState, 'exhausted');
+  });
+
+  // Scenario 10: Vendor POST /api/deliveries rejects offline/busy direct courier selection with 409 COURIER_UNAVAILABLE
+  await t.test('Scenario 10: Vendor direct assignment rejects offline or busy couriers with 409 COURIER_UNAVAILABLE', async () => {
+    const { db } = createTransactionalMockDb({
+      users: new Map([
+        ['vendor_1', { uid: 'vendor_1', role: 'vendeur', fullName: 'Boutique A' }],
+        [
+          'c_offline',
+          {
+            uid: 'c_offline',
+            role: 'livreur',
+            fullName: 'Koffi Hors Ligne',
+            isKycVerified: true,
+            status: 'hors_ligne',
+            isAvailable: false,
+          },
+        ],
+      ]),
+    });
+
+    setupTokens();
+    serverMod.setFirestoreAdminForTests(db);
+
+    const res = await fetch(`${baseUrl}/api/deliveries`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer vendor-tok' },
+      body: JSON.stringify({
+        clientName: 'Amina Client',
+        clientPhone: '+22997001122',
+        itemDescription: 'Robe coton',
+        itemValueCOD: 15000,
+        courierId: 'c_offline',
+        pickupLocation: { name: 'Boutique A', address: 'Haie Vive', commune: 'Cotonou - Haie Vive', coordinates: [6.3571, 2.3885] },
+        dropoffLocation: { name: 'Amina Client', address: 'Fidjrossè', commune: 'Cotonou - Fidjrossè', coordinates: [6.3568, 2.3694] },
+      }),
+    });
+    assert.equal(res.status, 409);
+    assert.equal((await res.json()).code, 'COURIER_UNAVAILABLE');
+  });
 });

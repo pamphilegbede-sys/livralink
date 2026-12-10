@@ -271,7 +271,7 @@ export const VendeurTracking: React.FC = () => {
         {/* Top Header */}
         <Header
           title="Mes Livraisons"
-          subtitle="Suivi temps réel, traçabilité GPS et gestion des colis expédiés"
+          subtitle="Suivi en direct et gestion des colis"
           showReturn
         />
 
@@ -285,8 +285,8 @@ export const VendeurTracking: React.FC = () => {
                   <Truck className="w-5 h-5" />
                 </span>
                 <div>
-                  <h1 className="text-lg font-bold text-slate-900 dark:text-white">Suivi Opérationnel des Livraisons</h1>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Supervision de l'état d'acheminement et des preuves POD</p>
+                  <h1 className="text-lg font-bold text-slate-900 dark:text-white">Suivi des Livraisons</h1>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">État d&apos;acheminement et preuves POD</p>
                 </div>
               </div>
             </div>
@@ -378,7 +378,7 @@ export const VendeurTracking: React.FC = () => {
               <div className="p-3.5 bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5 text-xs">
                 <div className="flex items-center gap-2 text-slate-700 dark:text-slate-200 font-bold">
                   <Info className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
-                  <span>Suivi Vendeur : Seul le livreur certifié assigné peut valider les étapes de livraison (colis récupéré, en transit, POD).</span>
+                  <span>Suivi en lecture seule — les étapes sont validées par le livreur assigné.</span>
                 </div>
                 <div className="flex items-center gap-2 text-[11px]">
                   <span className="px-2.5 py-1 rounded-lg bg-blue-100/70 dark:bg-blue-900/40 text-blue-800 dark:text-blue-300 font-semibold flex items-center gap-1">
@@ -403,7 +403,7 @@ export const VendeurTracking: React.FC = () => {
                         </span>
                       </div>
                       <p className="text-xs text-slate-300 mt-0.5">
-                        Transmettez ce code à <strong>{currentOrder.clientName}</strong> afin qu'il le tape sur le smartphone du livreur à la livraison.
+                        Transmettez ce code à <strong>{currentOrder.clientName}</strong> pour valider la remise.
                       </p>
                     </div>
                   </div>
@@ -421,7 +421,7 @@ export const VendeurTracking: React.FC = () => {
                 <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
                   <div className="text-[11px] text-slate-300 flex items-center gap-1.5">
                     <Lock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>Inviolable : Le livreur ne peut pas certifier la course sans ce code tapé par le client.</span>
+                    <span>Code requis pour valider la remise du colis.</span>
                   </div>
 
                   <div className="flex items-center gap-2 flex-wrap">
@@ -620,13 +620,13 @@ export const VendeurTracking: React.FC = () => {
                       }`}
                     >
                       {liveGpsState === 'live'
-                        ? 'Position GPS livreur en direct'
+                        ? 'GPS livreur en direct'
                         : liveGpsState === 'stale'
-                        ? 'Signal GPS ancien — actualisation attendue'
+                        ? 'Signal GPS ancien'
                         : liveGpsState === 'awaiting_signal'
-                        ? 'Signal GPS en attente du livreur'
+                        ? 'Signal GPS en attente'
                         : liveGpsState === 'terminal'
-                        ? 'Course clôturée — suivi terminé'
+                        ? 'Suivi terminé'
                         : 'En attente d’attribution'}
                     </span>
                     <span className="text-slate-500">
@@ -798,7 +798,7 @@ export const VendeurTracking: React.FC = () => {
                               className="w-full py-2.5 px-3 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                             >
                               <Star className="w-4 h-4" />
-                              <span>Évaluer la prestation du livreur (1 à 5)</span>
+                              <span>Noter le livreur</span>
                             </button>
                           )}
                         </div>
@@ -834,7 +834,7 @@ export const VendeurTracking: React.FC = () => {
                               Aucun livreur actif et disponible trouvé pour le moment.
                             </p>
                             <p className="text-[11px] text-slate-600 dark:text-slate-300 bg-white/80 dark:bg-slate-900/70 p-2.5 rounded-xl border border-red-200 dark:border-red-900 leading-relaxed">
-                              Votre livraison reste enregistrée en attente (aucune suppression). Relancez la recherche dès qu&apos;un coursier passe en ligne ou assignez manuellement.
+                              Commande conservée en attente. Relancez la recherche ou assignez un livreur.
                             </p>
 
                             <div className="pt-1 flex flex-col gap-2">
@@ -910,7 +910,7 @@ export const VendeurTracking: React.FC = () => {
                           </div>
 
                           <p className="text-[11px] text-slate-600 bg-white/80 p-2.5 rounded-xl border border-amber-200 leading-relaxed">
-                            Cette mission est proposée exclusivement à ce coursier. S&apos;il refuse ou ne répond pas avant la fin du délai, elle bascule automatiquement au livreur suivant le plus proche.
+                            Bascule automatique au livreur suivant en cas de refus ou d&apos;expiration.
                           </p>
 
                           <div className="pt-1 flex flex-col gap-2">
@@ -968,7 +968,7 @@ export const VendeurTracking: React.FC = () => {
                   </span>
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Recherchez et filtrez vos livraisons par statut pour faciliter la gestion de vos commandes
+                  Filtrez et suivez vos livraisons en direct.
                 </p>
               </div>
 

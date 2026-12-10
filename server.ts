@@ -6035,6 +6035,19 @@ app.post('/api/admin/deliveries/:orderId/assign', requireVerifiedUser as any, as
     if (!courierData.isKycVerified && courierData.kycStatus !== 'valide') {
       return res.status(403).json({ success: false, error: 'Ce livreur n\'est pas encore vérifié KYC.' });
     }
+    if (courierData.status === 'suspendu' || courierData.accountStatus === 'suspendu' || courierData.accountStatus === 'bloque') {
+      return res.status(403).json({ success: false, error: 'Ce livreur est actuellement suspendu.' });
+    }
+    if (!isAdmin && (courierData.status === 'hors_ligne' || courierData.isAvailable === false || courierData.status === 'en_course')) {
+      return res.status(409).json({
+        success: false,
+        code: 'COURIER_UNAVAILABLE',
+        error:
+          courierData.status === 'en_course'
+            ? 'Ce livreur effectue déjà une autre course en ce moment.'
+            : 'Ce livreur est actuellement hors-ligne.',
+      });
+    }
 
     const courierName = String(courierData.fullName || courierData.name || 'Coursier LivraLink').trim();
     const courierPhone = String(courierData.phone || '').trim();
@@ -6362,6 +6375,281 @@ app.post('/api/deliveries/:orderId/dispatch/advance', requireVerifiedUser as any
     }
     console.error('[DISPATCH ADVANCE ERROR]:', err?.message || err);
     return res.status(500).json({ success: false, error: 'Erreur lors de la progression du dispatching.' });
+  }
+});
+
+// =========================================================================
+// AUTHORITATIVE MESSAGING ROUTES (Vendeur <-> Livreur)
+// =========================================================================
+app.post('/api/conversations/messages', requireVerifiedUser as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = process.env.NODE_ENV === 'test' && testFirestoreOverride ? testFirestoreOverride : firestoreAdmin;
+    if (!activeDb) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_UNAVAILABLE', error: 'Firestore Admin SDK indisponible.' });
+    }
+
+    const callerUid = req.user!.uid;
+    const isAdmin = await checkCallerIsAdmin(req.user);
+    const body = req.body || {};
+
+    const cleanText = String(body.text || '').trim().slice(0, 4000);
+    if (!cleanText) {
+      return res.status(400).json({ success: false, error: 'Le message ne peut pas être vide.' });
+    }
+
+    const allowedQuickTags = new Set(['location', 'otp', 'delay', 'pickup_ready', 'client_unreachable']);
+    const quickTag = typeof body.quickTag === 'string' && allowedQuickTags.has(body.quickTag) ? body.quickTag : undefined;
+
+    const rawOrderId = typeof body.orderId === 'string' ? body.orderId.trim() : '';
+    const cleanOrderDocId = rawOrderId.replace(/[^a-zA-Z0-9_-]/g, '');
+    const normalizedOrderId = cleanOrderDocId ? `#${cleanOrderDocId}` : undefined;
+    const cleanRequestedRecipient = typeof body.recipientId === 'string'
+      ? body.recipientId.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128)
+      : '';
+
+    const callerSnap = await activeDb.collection('users').doc(callerUid).get();
+    const callerData = callerSnap?.exists ? callerSnap.data() || {} : {};
+    const senderRole: 'vendeur' | 'livreur' | 'admin' | 'client' =
+      callerData.role === 'livreur' || callerData.role === 'admin' || callerData.role === 'client'
+        ? callerData.role
+        : isAdmin
+        ? 'admin'
+        : 'vendeur';
+    const senderName = String(
+      (senderRole === 'vendeur' ? callerData.storeName : '') ||
+      callerData.fullName ||
+      callerData.name ||
+      req.user?.email?.split('@')[0] ||
+      'Utilisateur LivraLink'
+    )
+      .trim()
+      .slice(0, 128);
+
+    let convId = '';
+    let participantIds: string[] = [];
+    let recipientId = '';
+
+    if (cleanOrderDocId) {
+      const deliverySnap = await activeDb.collection('deliveries').doc(cleanOrderDocId).get();
+      if (!deliverySnap?.exists) {
+        return res.status(404).json({ success: false, code: 'ORDER_NOT_FOUND', error: 'Livraison introuvable pour cette discussion.' });
+      }
+      const delivery = deliverySnap.data() || {};
+      const merchantId = typeof delivery.merchantId === 'string' ? delivery.merchantId.trim() : '';
+      const assignedCourierId =
+        (typeof delivery.courierId === 'string' && delivery.courierId.trim()) ||
+        (typeof delivery.courier?.id === 'string' && delivery.courier.id.trim()) ||
+        '';
+      const targetCourierId = typeof delivery.targetCourierId === 'string' ? delivery.targetCourierId.trim() : '';
+
+      const isAuthorized =
+        isAdmin ||
+        (merchantId && callerUid === merchantId) ||
+        (assignedCourierId && callerUid === assignedCourierId) ||
+        (targetCourierId && callerUid === targetCourierId);
+
+      if (!isAuthorized) {
+        return res.status(403).json({
+          success: false,
+          code: 'CHAT_FORBIDDEN',
+          error: 'Vous n’êtes pas participant à cette course.',
+        });
+      }
+
+      const activeCourierUid = assignedCourierId || targetCourierId || (callerUid !== merchantId ? callerUid : cleanRequestedRecipient);
+      recipientId = callerUid === merchantId ? activeCourierUid : merchantId;
+      participantIds = Array.from(new Set([merchantId, activeCourierUid, callerUid].filter(Boolean))).sort();
+      convId = `order_${cleanOrderDocId}`;
+    } else {
+      if (!cleanRequestedRecipient || cleanRequestedRecipient === callerUid) {
+        return res.status(400).json({ success: false, error: 'Destinataire requis pour démarrer la conversation.' });
+      }
+      const recipientSnap = await activeDb.collection('users').doc(cleanRequestedRecipient).get();
+      if (!recipientSnap?.exists && !isAdmin) {
+        return res.status(404).json({ success: false, error: 'Destinataire introuvable.' });
+      }
+      recipientId = cleanRequestedRecipient;
+      participantIds = Array.from(new Set([callerUid, recipientId])).sort();
+      convId = `direct_${participantIds.join('_')}`;
+    }
+
+    if (participantIds.length < 2) {
+      return res.status(409).json({
+        success: false,
+        code: 'RECIPIENT_NOT_ASSIGNED',
+        error: 'Aucun destinataire assigné à cette course pour recevoir le message.',
+      });
+    }
+
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const rawMsgId = typeof body.clientMessageId === 'string'
+      ? body.clientMessageId.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128)
+      : '';
+    const msgCleanId = rawMsgId || `chat_${nowMs}_${crypto.randomBytes(3).toString('hex')}`;
+
+    const convRef = activeDb.collection('conversations').doc(convId);
+    const existingConvSnap = await convRef.get().catch(() => null);
+    const existingUnreadBy =
+      existingConvSnap?.exists && typeof existingConvSnap.data()?.unreadBy === 'object'
+        ? { ...(existingConvSnap.data()?.unreadBy || {}) }
+        : {};
+    existingUnreadBy[callerUid] = false;
+    if (recipientId) {
+      existingUnreadBy[recipientId] = true;
+    }
+
+    const convPayload: Record<string, any> = {
+      id: convId,
+      participantIds,
+      ...(normalizedOrderId ? { orderId: normalizedOrderId } : {}),
+      lastMessage: cleanText.slice(0, 200),
+      lastMessageAt: nowIso,
+      lastSenderId: callerUid,
+      unreadBy: existingUnreadBy,
+      updatedAt: nowMs,
+    };
+
+    const msgPayload: Record<string, any> = {
+      id: msgCleanId,
+      senderId: callerUid,
+      senderName,
+      senderRole,
+      text: cleanText,
+      createdAt: nowMs,
+      timestamp: nowIso,
+      isRead: false,
+      read: false,
+    };
+
+    const batch = activeDb.batch();
+    batch.set(convRef, convPayload, { merge: true });
+    batch.set(convRef.collection('messages').doc(msgCleanId), msgPayload);
+
+    if (recipientId && recipientId !== callerUid) {
+      const notifId = `notif_chat_${nowMs}_${crypto.randomBytes(3).toString('hex')}`;
+      batch.set(activeDb.collection('notifications').doc(notifId), {
+        id: notifId,
+        senderId: callerUid,
+        recipientId,
+        type: 'order_status',
+        title: normalizedOrderId ? `Nouveau message (${normalizedOrderId})` : 'Nouveau message',
+        message: `${senderName} : ${cleanText.slice(0, 140)}`,
+        ...(normalizedOrderId ? { orderId: normalizedOrderId, orderDocId: cleanOrderDocId } : {}),
+        actionView: 'chat',
+        isRead: false,
+        read: false,
+        createdAt: nowMs,
+        timestamp: new Date(nowMs).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
+      });
+    }
+
+    await batch.commit();
+
+    return res.status(201).json({
+      success: true,
+      conversationId: convId,
+      participantIds,
+      recipientId,
+      message: {
+        ...msgPayload,
+        ...(normalizedOrderId ? { orderId: normalizedOrderId } : {}),
+        ...(quickTag ? { quickTag } : {}),
+        recipientId,
+      },
+    });
+  } catch (err: any) {
+    if (isFirestoreQuotaExceededError(err)) {
+      return res.status(503).json({
+        success: false,
+        code: 'FIRESTORE_QUOTA_EXCEEDED',
+        error: FIRESTORE_QUOTA_ERROR_MESSAGE,
+      });
+    }
+    if (isFirestoreIamDeniedError(err)) {
+      return res.status(503).json({
+        success: false,
+        code: 'IAM_PERMISSION_DENIED',
+        error: 'Droits IAM Firestore Admin requis pour expédier le message.',
+      });
+    }
+    console.error('[CHAT MESSAGE ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Erreur lors de l’envoi du message.' });
+  }
+});
+
+app.post('/api/conversations/:conversationId/read', requireVerifiedUser as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = process.env.NODE_ENV === 'test' && testFirestoreOverride ? testFirestoreOverride : firestoreAdmin;
+    if (!activeDb) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_UNAVAILABLE', error: 'Firestore Admin SDK indisponible.' });
+    }
+
+    const cleanConvId = String(req.params.conversationId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!cleanConvId) {
+      return res.status(400).json({ success: false, error: 'Identifiant de conversation invalide.' });
+    }
+
+    const callerUid = req.user!.uid;
+    const isAdmin = await checkCallerIsAdmin(req.user);
+    const convRef = activeDb.collection('conversations').doc(cleanConvId);
+    const convSnap = await convRef.get();
+    if (!convSnap?.exists) {
+      return res.json({ success: true, unchanged: true });
+    }
+
+    const convData = convSnap.data() || {};
+    const participants: string[] = Array.isArray(convData.participantIds) ? convData.participantIds : [];
+    if (!isAdmin && !participants.includes(callerUid)) {
+      return res.status(403).json({ success: false, error: 'Accès refusé à cette conversation.' });
+    }
+
+    const nowMs = Date.now();
+    const unreadBy = typeof convData.unreadBy === 'object' && convData.unreadBy ? { ...convData.unreadBy } : {};
+    unreadBy[callerUid] = false;
+    const lastReadAtBy = typeof convData.lastReadAtBy === 'object' && convData.lastReadAtBy ? { ...convData.lastReadAtBy } : {};
+    lastReadAtBy[callerUid] = nowMs;
+
+    await convRef.set({ unreadBy, lastReadAtBy }, { merge: true });
+
+    try {
+      const msgsCol = convRef.collection('messages');
+      const msgsSnap =
+        typeof msgsCol.orderBy === 'function'
+          ? await msgsCol.orderBy('createdAt', 'desc').limit(50).get()
+          : await msgsCol.get();
+      const docs = Array.isArray(msgsSnap?.docs) ? msgsSnap.docs : [];
+      const unreadDocs = docs.filter((d: any) => {
+        const data = (typeof d.data === 'function' ? d.data() : d.data) || {};
+        return data.senderId && data.senderId !== callerUid && !data.isRead;
+      });
+      if (unreadDocs.length > 0) {
+        const batch = activeDb.batch();
+        for (const d of unreadDocs) {
+          batch.set(msgsCol.doc(d.id), { isRead: true, read: true }, { merge: true });
+        }
+        await batch.commit();
+      }
+    } catch {}
+
+    return res.json({ success: true });
+  } catch (err: any) {
+    if (isFirestoreQuotaExceededError(err)) {
+      return res.status(503).json({
+        success: false,
+        code: 'FIRESTORE_QUOTA_EXCEEDED',
+        error: FIRESTORE_QUOTA_ERROR_MESSAGE,
+      });
+    }
+    if (isFirestoreIamDeniedError(err)) {
+      return res.status(503).json({
+        success: false,
+        code: 'IAM_PERMISSION_DENIED',
+        error: 'Droits IAM Firestore Admin requis pour marquer les messages comme lus.',
+      });
+    }
+    console.error('[CHAT READ ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Erreur lors du marquage des messages lus.' });
   }
 });
 
@@ -6851,6 +7139,16 @@ app.post('/api/deliveries', requireVerifiedUser as any, async (req: Authenticate
           success: false,
           code: 'COURIER_SUSPENDED',
           error: 'Le livreur sélectionné est actuellement suspendu ou bloqué.',
+        });
+      }
+      if (!isAdmin && (cData.status === 'hors_ligne' || cData.isAvailable === false || cData.status === 'en_course')) {
+        return res.status(409).json({
+          success: false,
+          code: 'COURIER_UNAVAILABLE',
+          error:
+            cData.status === 'en_course'
+              ? 'Ce livreur effectue déjà une course. Sélectionnez un livreur en ligne ou passez en attribution automatique.'
+              : 'Ce livreur est actuellement hors-ligne. Sélectionnez un livreur en ligne ou passez en attribution automatique.',
         });
       }
       validatedCourierData = cData;

@@ -408,16 +408,19 @@ describe('Step 3 — Live Courier Geolocation & Sanitized Vendor Listing', () =>
     assert.equal((live as any).email, undefined);
     assert.equal(live.badge, 'Livreur Vérifié KYC');
     assert.equal(live.gpsFresh, true);
+    assert.equal(live.gpsStatus, 'live');
     assert.equal(live.locationLat, 6.365);
     assert.equal(live.locationLng, 2.412);
 
     const synthetic = result.find((c) => c.id === 'courier-synthetic-fallback')!;
     assert.equal(synthetic.gpsFresh, false);
+    assert.equal(synthetic.gpsStatus, 'unavailable');
     assert.equal(synthetic.locationLat, undefined);
     assert.equal(synthetic.locationLng, undefined);
 
     const stale = result.find((c) => c.id === 'courier-stale-gps')!;
     assert.equal(stale.gpsFresh, false);
+    assert.equal(stale.gpsStatus, 'stale');
     assert.equal(stale.locationLat, undefined);
   });
 });

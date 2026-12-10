@@ -33,6 +33,7 @@ export const ChatView: React.FC = () => {
     deliveries,
     chatMessages,
     sendChatMessage,
+    retryChatMessage,
     markChatAsRead,
     openWhatsAppModal,
     showToast,
@@ -42,6 +43,11 @@ export const ChatView: React.FC = () => {
     isUserMasterAdmin,
     isDirectorModeActive,
   } = useApp();
+
+  const normalizeOrderRef = (id?: string) => {
+    const raw = (id || '').trim().replace(/^#/, '');
+    return raw ? `#${raw}` : '';
+  };
 
   const currentUserId = userProfile?.uid || (currentRole === 'vendeur' ? 'vendor-default' : 'courier-default');
   const currentUserName = currentRole === 'vendeur'
@@ -102,7 +108,8 @@ export const ChatView: React.FC = () => {
       const contactId = isMeSender ? msg.recipientId : msg.senderId;
       const contactName = isMeSender ? msg.recipientName : msg.senderName;
       const contactRole = isMeSender ? msg.recipientRole : msg.senderRole;
-      const key = msg.orderId ? `order_${msg.orderId}` : `direct_${contactId}`;
+      const normOrderId = normalizeOrderRef(msg.orderId);
+      const key = normOrderId ? `order_${normOrderId}` : `direct_${contactId}`;
 
       const existing = map.get(key);
       const isUnread = !isMeSender && !msg.isRead;
@@ -110,9 +117,9 @@ export const ChatView: React.FC = () => {
       if (!existing || new Date(msg.timestamp) > new Date(existing.lastTimestamp)) {
         map.set(key, {
           key,
-          orderId: msg.orderId,
-          contactId,
-          contactName,
+          orderId: normOrderId || msg.orderId,
+          contactId: contactId || existing?.contactId || '',
+          contactName: contactName || existing?.contactName || 'Partenaire LivraLink',
           contactRole,
           lastMessage: msg.text,
           lastTimestamp: msg.timestamp,
@@ -126,6 +133,9 @@ export const ChatView: React.FC = () => {
     // 2. Populate conversations from active user deliveries if missing (uniquement les livraisons du compte actuel)
     deliveries.forEach((d) => {
       if (d.id === '#LL-4192') return;
+      const normOrderId = normalizeOrderRef(d.id);
+      if (!normOrderId) return;
+      const orderKey = `order_${normOrderId}`;
 
       if (currentRole === 'vendeur') {
         const isMyDelivery = Boolean(
@@ -135,45 +145,57 @@ export const ChatView: React.FC = () => {
 
         if (!isMyDelivery) return;
 
-        const orderKey = `order_${d.id}`;
-        if (!map.has(orderKey) && d.courier) {
+        const assignedCourierId = d.courier?.id || d.courierId || d.targetCourierId || '';
+        const existingConv = map.get(orderKey);
+        if (!existingConv && assignedCourierId) {
           map.set(orderKey, {
             key: orderKey,
-            orderId: d.id,
-            contactId: d.courier.id,
-            contactName: d.courier.name,
+            orderId: normOrderId,
+            contactId: assignedCourierId,
+            contactName: d.courier?.name || 'Livreur assigné',
             contactRole: 'livreur',
-            contactPhone: d.courier.phone,
-            contactSubtitle: `Moto ${d.courier.vehicle || ''} · Note ${(d.courier.rating || 4.9).toFixed(1)}`,
-            lastMessage: `Course ${d.id} en cours (${d.dropoffLocation.commune})`,
+            contactPhone: d.courier?.phone,
+            contactSubtitle: d.courier
+              ? `Moto ${d.courier.vehicle || ''} · Note ${(d.courier.rating || 4.9).toFixed(1)}`
+              : `Zone : ${d.dropoffLocation.commune}`,
+            lastMessage: `Course ${normOrderId} (${d.dropoffLocation.commune})`,
             lastTimestamp: d.createdAt || new Date().toISOString(),
             unreadCount: 0,
           });
+        } else if (existingConv && assignedCourierId) {
+          existingConv.contactId = assignedCourierId;
+          if (d.courier?.name) existingConv.contactName = d.courier.name;
+          if (d.courier?.phone) existingConv.contactPhone = d.courier.phone;
         }
       } else if (currentRole === 'livreur') {
+        const uid = userProfile?.uid || currentUserId;
         const isMyDelivery = Boolean(
           userProfile &&
-          (d.courier?.id === (userProfile.uid || currentUserId) ||
+          (d.courier?.id === uid ||
+            d.courierId === uid ||
+            d.targetCourierId === uid ||
             (d.courier?.email && userProfile.email && d.courier.email.toLowerCase() === userProfile.email.toLowerCase()) ||
             (isUserMasterAdmin && !isDirectorModeActive))
         );
 
         if (!isMyDelivery) return;
 
-        const orderKey = `order_${d.id}`;
-        if (!map.has(orderKey)) {
+        const existingConv = map.get(orderKey);
+        if (!existingConv) {
           const storeName = d.merchantStoreName || d.pickupLocation.name || 'Boutique Partenaire';
           map.set(orderKey, {
             key: orderKey,
-            orderId: d.id,
-            contactId: d.merchantId || 'merchant-owner',
+            orderId: normOrderId,
+            contactId: d.merchantId || '',
             contactName: storeName,
             contactRole: 'vendeur',
-            contactSubtitle: `Pickup : ${d.pickupLocation.commune}`,
-            lastMessage: `Commande ${d.id} (${d.itemDescription})`,
+            contactSubtitle: `Retrait : ${d.pickupLocation.commune}`,
+            lastMessage: `Commande ${normOrderId} (${d.itemDescription})`,
             lastTimestamp: d.createdAt || new Date().toISOString(),
             unreadCount: 0,
           });
+        } else if (d.merchantId) {
+          existingConv.contactId = d.merchantId;
         }
       }
     });
@@ -182,12 +204,12 @@ export const ChatView: React.FC = () => {
     return Array.from(map.values()).sort(
       (a, b) => new Date(b.lastTimestamp).getTime() - new Date(a.lastTimestamp).getTime()
     );
-  }, [chatMessages, deliveries, currentUserId, currentRole, userProfile]);
+  }, [chatMessages, deliveries, currentUserId, currentRole, userProfile, isUserMasterAdmin, isDirectorModeActive]);
 
   // Set initial selected conversation or react to chatActiveTarget prop
   useEffect(() => {
     if (chatActiveTarget?.orderId) {
-      const key = `order_${chatActiveTarget.orderId}`;
+      const key = `order_${normalizeOrderRef(chatActiveTarget.orderId)}`;
       setSelectedConversationKey(key);
       setShowMobileList(false);
     } else if (conversations.length > 0) {
@@ -213,8 +235,9 @@ export const ChatView: React.FC = () => {
   // Filter messages for active conversation
   const activeMessages = useMemo(() => {
     if (!activeConversation) return [];
-    if (activeConversation.orderId) {
-      return chatMessages.filter((m) => m.orderId === activeConversation.orderId);
+    const activeOrder = normalizeOrderRef(activeConversation.orderId);
+    if (activeOrder) {
+      return chatMessages.filter((m) => normalizeOrderRef(m.orderId) === activeOrder);
     }
     return chatMessages.filter(
       (m) =>
@@ -244,8 +267,9 @@ export const ChatView: React.FC = () => {
 
   // Associated delivery order for context header
   const activeDelivery = useMemo(() => {
-    if (!activeConversation?.orderId) return null;
-    return deliveries.find((d) => d.id === activeConversation.orderId) || null;
+    const activeOrder = normalizeOrderRef(activeConversation?.orderId);
+    if (!activeOrder) return null;
+    return deliveries.find((d) => normalizeOrderRef(d.id) === activeOrder) || null;
   }, [deliveries, activeConversation]);
 
   const handleSendMessage = (e?: React.FormEvent, presetText?: string, quickTag?: ChatMessage['quickTag']) => {
@@ -253,7 +277,12 @@ export const ChatView: React.FC = () => {
     const textToSend = presetText || inputText.trim();
     if (!textToSend || !activeConversation) return;
 
-    sendChatMessage({
+    if (!activeConversation.orderId && !activeConversation.contactId) {
+      showToast('Destinataire indisponible pour cette discussion.', 'error');
+      return;
+    }
+
+    void sendChatMessage({
       orderId: activeConversation.orderId,
       recipientId: activeConversation.contactId,
       recipientName: activeConversation.contactName,
@@ -292,8 +321,8 @@ export const ChatView: React.FC = () => {
 
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-slate-50 dark:bg-slate-950 transition-colors duration-200">
         <Header
-          title="Messagerie Directe &amp; Coordination"
-          subtitle={currentRole === 'vendeur' ? 'Discussions en direct avec vos livreurs partenaires' : 'Discussions en direct avec les boutiques et vendeurs'}
+          title="Messagerie Directe"
+          subtitle={currentRole === 'vendeur' ? 'Échanges directs avec vos livreurs' : 'Échanges directs avec les boutiques'}
         />
 
         <main className="flex-1 overflow-hidden p-2 sm:p-4 md:p-6 pb-20 md:pb-6 max-w-7xl w-full mx-auto flex flex-col">
@@ -581,6 +610,25 @@ export const ChatView: React.FC = () => {
                               )}
                               <p className="whitespace-pre-wrap">{msg.text}</p>
                             </div>
+                            {isMe && (
+                              <div className="flex items-center gap-1.5 text-[10px] px-1">
+                                {msg.deliveryState === 'sending' ? (
+                                  <span className="text-slate-400">Envoi...</span>
+                                ) : msg.deliveryState === 'failed' ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => void retryChatMessage(msg.id)}
+                                    className="text-red-500 font-bold hover:underline cursor-pointer"
+                                  >
+                                    Échec · Réessayer
+                                  </button>
+                                ) : (
+                                  <span className={msg.isRead ? 'text-blue-500 font-bold' : 'text-slate-400'}>
+                                    {msg.isRead ? '✓✓ Lu' : '✓ Envoyé'}
+                                  </span>
+                                )}
+                              </div>
+                            )}
                           </div>
                         );
                       })

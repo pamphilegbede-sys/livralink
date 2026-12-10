@@ -293,11 +293,12 @@ export const VendeurNewDelivery: React.FC = () => {
   useEffect(() => {
     if (!firebaseUser) return;
     void loadEligibleCouriers();
+    if (currentStep !== 3) return;
     const timer = window.setInterval(() => {
       void loadEligibleCouriers();
     }, 20000);
     return () => window.clearInterval(timer);
-  }, [firebaseUser, loadEligibleCouriers]);
+  }, [firebaseUser, currentStep, loadEligibleCouriers]);
 
   useEffect(() => {
     if (merchantSettings.preferredCourierId !== undefined) {
@@ -338,7 +339,13 @@ export const VendeurNewDelivery: React.FC = () => {
     [couriers]
   );
 
-  const currentSelectedDriver = couriers.find((c) => c.id === selectedDriverId) || kycVerifiedCouriers[0] || couriers[0];
+  const onlineVerifiedCouriers = useMemo(
+    () => kycVerifiedCouriers.filter((c) => c.status === 'en_ligne' && c.isAvailable !== false),
+    [kycVerifiedCouriers]
+  );
+
+  const currentSelectedDriver =
+    onlineVerifiedCouriers.find((c) => c.id === selectedDriverId) || onlineVerifiedCouriers[0];
 
   // Couriers filtering & distance enrichment
   const displayedDrivers = useMemo(() => {
@@ -398,13 +405,21 @@ export const VendeurNewDelivery: React.FC = () => {
   }, [displayedDrivers, dispatchMode, selectedDriverId]);
 
   const handleSelectCourier = (courierId: string) => {
+    const driver = couriers.find((c) => c.id === courierId);
+    if (!driver) return;
+    if (driver.status !== 'en_ligne' || driver.isAvailable === false) {
+      showToast(
+        driver.status === 'en_course'
+          ? `${driver.name} est déjà en course. Choisissez un livreur en ligne ou l'attribution automatique.`
+          : `${driver.name} est hors-ligne. Choisissez un livreur en ligne ou l'attribution automatique.`,
+        'info'
+      );
+      return;
+    }
     setSelectedDriverId(courierId);
     setDispatchMode('direct');
-    const driver = couriers.find((c) => c.id === courierId);
-    if (driver) {
-      setSelectedCourier(driver);
-      showToast(`Coursier ${driver.name} sélectionné pour attribution directe.`, 'info');
-    }
+    setSelectedCourier(driver);
+    showToast(`${driver.name} sélectionné pour l'attribution directe.`, 'info');
   };
 
   const validateStep1 = (): boolean => {
@@ -555,13 +570,6 @@ export const VendeurNewDelivery: React.FC = () => {
         return;
       }
 
-      if (assignedDriver) {
-        showToast(
-          `Course ${newOrder.id} assignée à ${assignedDriver.name} (${newOrder.deliveryFee.toLocaleString('fr-FR')} FCFA).`,
-          'success'
-        );
-      }
-
       // Redirect to tracking page
       setCurrentView('vendeur_tracking');
     } finally {
@@ -647,14 +655,14 @@ export const VendeurNewDelivery: React.FC = () => {
                 <span>Création de course Vendeur</span>
               </div>
               <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-                {currentStep === 1 && '1. Coordonnées du Destinataire'}
-                {currentStep === 2 && '2. Détails du Colis & Adresse de Livraison'}
-                {currentStep === 3 && '3. Attribution Automatique GPS'}
+                {currentStep === 1 && '1. Destinataire'}
+                {currentStep === 2 && '2. Colis & Trajet'}
+                {currentStep === 3 && '3. Attribution du livreur'}
               </h1>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                {currentStep === 1 && 'Renseignez le nom, téléphone WhatsApp et consignes pour votre client.'}
-                {currentStep === 2 && 'Indiquez la commune de destination, la description du colis et le montant COD.'}
-                {currentStep === 3 && 'Le système identifie automatiquement le livreur actif et disponible le plus proche du point de collecte (ou votre livreur préféré).'}
+                {currentStep === 1 && 'Nom, numéro WhatsApp et instructions de remise.'}
+                {currentStep === 2 && 'Points de collecte et de livraison, contenu et montant COD.'}
+                {currentStep === 3 && 'Attribution automatique au livreur disponible le plus proche ou choix direct.'}
               </p>
             </div>
 
@@ -867,18 +875,14 @@ export const VendeurNewDelivery: React.FC = () => {
 
               {/* Side Assistance Box */}
               <div className="lg:col-span-4 space-y-4">
-                <div className="bg-white rounded-3xl p-5 border border-slate-200 shadow-xs space-y-3">
+                <div className="bg-white rounded-3xl p-5 border border-slate-200 shadow-xs space-y-2.5">
                   <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
                     <BadgeCheck className="w-4 h-4 text-emerald-600" />
                     <span>Validation Anti-Litige</span>
                   </div>
                   <p className="text-xs text-slate-600 leading-relaxed">
-                    Sur LivraLink, chaque commande dispose d'une traçabilité complète. Le client recevra automatiquement un lien de suivi en direct et un code OTP de confirmation dès que le coursier sera en route.
+                    Lien de suivi et code OTP transmis automatiquement au destinataire dès le départ du livreur.
                   </p>
-                  <div className="p-3 rounded-2xl bg-blue-50 border border-blue-100 text-[11px] text-blue-900 flex items-start gap-2">
-                    <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-                    <span>Les champs ont été initialisés 100% vides afin que vous puissiez saisir les données réelles de votre commande.</span>
-                  </div>
                 </div>
               </div>
             </div>
@@ -916,7 +920,7 @@ export const VendeurNewDelivery: React.FC = () => {
                         }`}
                       >
                         <Store className="w-4 h-4" />
-                        <span>Utiliser la position par défaut de ma boutique</span>
+                        <span>Ma boutique (par défaut)</span>
                         {pickupMode === 'store_default' && (
                           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />
                         )}
@@ -932,7 +936,7 @@ export const VendeurNewDelivery: React.FC = () => {
                         }`}
                       >
                         <MapPin className="w-4 h-4" />
-                        <span>Autre lieu de collecte ponctuel (Ailleurs / Saisie libre)</span>
+                        <span>Autre point de collecte</span>
                         {pickupMode === 'custom' && (
                           <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" />
                         )}
@@ -952,11 +956,11 @@ export const VendeurNewDelivery: React.FC = () => {
                               </span>
                               <span className="px-2 py-0.5 rounded-full text-[10px] bg-emerald-100 text-emerald-800 font-extrabold flex items-center gap-1 border border-emerald-200">
                                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                                Détecté sur Google Maps {originPos ? `(${originPos.lat.toFixed(4)}, ${originPos.lng.toFixed(4)})` : ''}
+                                Localisé sur carte {originPos ? `(${originPos.lat.toFixed(4)}, ${originPos.lng.toFixed(4)})` : ''}
                               </span>
                             </div>
                             <p className="text-slate-600 text-[11px] mt-0.5">
-                              Commune : <strong>{pickupCommune || 'Bénin'}</strong> • Adresse : {pickupAddress || 'Enregistrée'}
+                              {pickupCommune || 'Bénin'} • {pickupAddress || 'Adresse enregistrée'}
                             </p>
                           </div>
                         </div>
@@ -965,7 +969,7 @@ export const VendeurNewDelivery: React.FC = () => {
                           onClick={handleUseCustomPickup}
                           className="text-[11px] font-bold text-blue-700 hover:underline shrink-0 bg-white px-2.5 py-1.5 rounded-xl border border-blue-200 shadow-2xs hover:bg-blue-50 transition-colors"
                         >
-                          Changer pour ailleurs
+                          Modifier
                         </button>
                       </div>
                     ) : (
@@ -973,7 +977,7 @@ export const VendeurNewDelivery: React.FC = () => {
                         <div className="flex items-center gap-2">
                           <MapPin className="w-4 h-4 text-slate-500" />
                           <span>
-                            <strong>Saisie libre :</strong> Remplissez librement l'adresse et la commune où le livreur doit récupérer le colis.
+                            Indiquez l&apos;adresse et la commune où récupérer le colis.
                           </span>
                         </div>
                         <button
@@ -981,7 +985,7 @@ export const VendeurNewDelivery: React.FC = () => {
                           onClick={handleUseDefaultStore}
                           className="text-[11px] font-bold text-blue-600 hover:underline shrink-0 bg-white px-2.5 py-1.5 rounded-xl border border-slate-200 shadow-2xs hover:bg-slate-50 transition-colors"
                         >
-                          Charger ma boutique
+                          Ma boutique
                         </button>
                       </div>
                     )}
@@ -1467,8 +1471,7 @@ export const VendeurNewDelivery: React.FC = () => {
                     onClick={goToStep3}
                     className="min-h-[44px] px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-md shadow-blue-600/20 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
                   >
-                    <span className="hidden sm:inline">Continuer vers Attribution GPS</span>
-                    <span className="sm:hidden">Continuer (Étape 3 : Attribution)</span>
+                    <span>Continuer vers l&apos;attribution</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -1681,45 +1684,52 @@ export const VendeurNewDelivery: React.FC = () => {
                       <p className="text-[11px] text-slate-300 leading-relaxed">
                         {rankedDispatchPreview.candidates.length > 0 ? (
                           <>
-                            <strong>1er destinataire ciblé :</strong>{' '}
+                            <strong>1er sollicité :</strong>{' '}
                             <span className="text-emerald-300 font-bold">
                               {rankedDispatchPreview.candidates[0].name}
                             </span>{' '}
                             {rankedDispatchPreview.candidates[0].isPreferred
-                              ? '(Livreur préféré prioritaire)'
+                              ? '(Préféré)'
                               : rankedDispatchPreview.candidates[0].distanceKm !== null
-                              ? `(à ${rankedDispatchPreview.candidates[0].distanceKm} km du point de collecte)`
+                              ? `(${rankedDispatchPreview.candidates[0].distanceKm} km)`
                               : ''}
-                            . S&apos;il refuse ou ne répond pas sous {offerTimeoutSeconds}s, la course bascule automatiquement au suivant.
+                            {' · '}Bascule auto après {offerTimeoutSeconds}s si refus.
                           </>
                         ) : (
                           <>
-                            Aucun livreur avec GPS récent et disponible détecté pour l&apos;instant. La course sera enregistrée et vous pourrez relancer la recherche à tout moment.
+                            Aucun livreur en ligne détecté : la course sera enregistrée en attente.
                           </>
                         )}
                       </p>
                       <button
                         type="button"
-                        onClick={() => handleConfirmAssignment(true)}
-                        className="w-full py-3 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-95"
+                        disabled={isSubmitting}
+                        onClick={() => void handleConfirmAssignment(true)}
+                        className="w-full py-3 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-black text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-95"
                       >
-                        <Radar className="w-4 h-4" />
-                        <span>Lancer l&apos;attribution automatique GPS</span>
+                        {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Radar className="w-4 h-4" />}
+                        <span>{isSubmitting ? 'Enregistrement...' : "Publier & Lancer l'attribution"}</span>
                       </button>
                     </div>
                   ) : (
                     <div className="space-y-3">
                       <p className="text-[11px] text-slate-300 leading-relaxed">
-                        Attribution ciblée : la course sera directement assignée au coursier <strong>{currentSelectedDriver?.name || 'Aucun livreur disponible'}</strong> sélectionné dans la liste ci-contre.
+                        Attribution directe à <strong>{currentSelectedDriver?.name || 'aucun livreur disponible'}</strong>.
                       </p>
                       <button
                         type="button"
-                        disabled={!currentSelectedDriver}
-                        onClick={() => handleConfirmAssignment(false)}
+                        disabled={!currentSelectedDriver || isSubmitting}
+                        onClick={() => void handleConfirmAssignment(false)}
                         className="w-full py-3 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-95"
                       >
-                        <UserCheck className="w-4 h-4" />
-                        <span>Assigner à {currentSelectedDriver?.name || 'Aucun livreur disponible'}</span>
+                        {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserCheck className="w-4 h-4" />}
+                        <span>
+                          {isSubmitting
+                            ? 'Enregistrement...'
+                            : currentSelectedDriver
+                            ? `Assigner à ${currentSelectedDriver.name}`
+                            : 'Aucun livreur en ligne'}
+                        </span>
                       </button>
                     </div>
                   )}
@@ -1766,15 +1776,15 @@ export const VendeurNewDelivery: React.FC = () => {
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
                       <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                        <span>Classement GPS &amp; Livreurs vérifiés</span>
+                        <span>Livreurs vérifiés</span>
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                          {rankedDispatchPreview.candidates.length} éligible(s) GPS
+                          {rankedDispatchPreview.candidates.length} disponible(s)
                         </span>
                       </h3>
                       <p className="text-xs text-slate-500">
                         {dispatchMode === 'auto'
-                          ? 'Ordre de priorité séquentiel : seul le 1er livreur disponible reçoit la proposition.'
-                          : 'Cliquez sur un livreur pour lui attribuer directement cette course.'}
+                          ? 'Sollicitation séquentielle : un livreur à la fois.'
+                          : 'Sélectionnez un livreur en ligne.'}
                       </p>
                     </div>
                     <div className="flex items-center gap-1 text-xs">
@@ -1800,10 +1810,10 @@ export const VendeurNewDelivery: React.FC = () => {
                   </div>
 
                   {dispatchMode === 'auto' && (
-                    <div className="p-3 bg-emerald-50 rounded-2xl border border-emerald-200 text-xs text-emerald-900 flex items-center gap-2.5">
+                    <div className="p-2.5 bg-emerald-50 rounded-xl border border-emerald-200 text-xs text-emerald-900 flex items-center gap-2">
                       <Radar className="w-4 h-4 text-emerald-600 shrink-0" />
                       <p className="leading-snug">
-                        <strong>Attribution Intelligente Active :</strong> Aucune diffusion massive. Le système propose la course uniquement au livreur prioritaire (préféré ou plus proche avec GPS valide &lt; 10 min) avec bascule automatique en cas de refus ou d&apos;expiration.
+                        Envoi ciblé au livreur prioritaire, avec bascule automatique s&apos;il décline.
                       </p>
                     </div>
                   )}
@@ -1812,17 +1822,16 @@ export const VendeurNewDelivery: React.FC = () => {
                     {displayedDrivers.map(({ courier, gpsCheck, liveDistanceKm, rankOrder, isPreferred }) => {
                       const isSelected = courier.id === selectedDriverId && dispatchMode === 'direct';
                       const isOnline = courier.status === 'en_ligne' && courier.isAvailable !== false;
-                      const gpsLabel = gpsCheck.valid
-                        ? 'GPS actif'
-                        : gpsCheck.reason === 'stale_gps'
-                        ? 'GPS expiré'
-                        : 'GPS indisponible';
+                      const gpsHasValidSignal = gpsCheck.valid || courier.gpsStatus === 'live';
+                      const gpsIsStale = !gpsHasValidSignal && (gpsCheck.reason === 'stale_gps' || courier.gpsStatus === 'stale');
 
                       return (
                         <div
                           key={courier.id}
                           onClick={() => handleSelectCourier(courier.id)}
-                          className={`p-3.5 rounded-2xl border transition-all cursor-pointer ${
+                          className={`p-3.5 rounded-2xl border transition-all ${
+                            isOnline ? 'cursor-pointer' : 'cursor-not-allowed opacity-75'
+                          } ${
                             isSelected
                               ? 'border-2 border-blue-600 bg-blue-50/50 shadow-sm ring-2 ring-blue-600/20'
                               : rankOrder === 1
@@ -1856,9 +1865,27 @@ export const VendeurNewDelivery: React.FC = () => {
                                     {isOnline ? 'En ligne' : courier.status === 'en_course' ? 'En course' : 'Hors-ligne'}
                                   </span>
                                   <span>•</span>
-                                  <span className={gpsCheck.valid ? 'text-blue-700 font-bold' : 'text-amber-700'}>
-                                    {gpsLabel}
-                                  </span>
+                                  {isOnline ? (
+                                    <span
+                                      className={
+                                        gpsHasValidSignal
+                                          ? 'text-blue-700 font-bold'
+                                          : gpsIsStale
+                                          ? 'text-amber-700'
+                                          : 'text-slate-500'
+                                      }
+                                    >
+                                      {gpsHasValidSignal
+                                        ? 'GPS actif'
+                                        : gpsIsStale
+                                        ? 'Signal GPS ancien'
+                                        : 'Signal en attente'}
+                                    </span>
+                                  ) : (
+                                    <span className="text-slate-500">
+                                      Zone : {courier.zone || 'Cotonou'}
+                                    </span>
+                                  )}
                                   {liveDistanceKm !== null && (
                                     <>
                                       <span>•</span>
@@ -1909,8 +1936,8 @@ export const VendeurNewDelivery: React.FC = () => {
                       className="min-h-[44px] flex-1 py-3.5 px-6 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-extrabold text-xs sm:text-sm shadow-lg shadow-emerald-600/30 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer text-center"
                     >
                       {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Radar className="w-4 h-4" />}
-                      <span className="hidden sm:inline">{isSubmitting ? 'Enregistrement sécurisé...' : "Publier & Lancer l'attribution GPS"}</span>
-                      <span className="sm:hidden">{isSubmitting ? 'Enregistrement...' : "Lancer l'attribution GPS"}</span>
+                      <span className="hidden sm:inline">{isSubmitting ? 'Enregistrement...' : "Publier & Lancer l'attribution"}</span>
+                      <span className="sm:hidden">{isSubmitting ? 'Enregistrement...' : "Lancer l'attribution"}</span>
                     </button>
                   ) : (
                     <button
@@ -1921,7 +1948,11 @@ export const VendeurNewDelivery: React.FC = () => {
                     >
                       {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserCheck className="w-4 h-4" />}
                       <span className="truncate">
-                        {isSubmitting ? 'Enregistrement sécurisé...' : `Attribuer à ${currentSelectedDriver?.name || 'Aucun livreur disponible'}`}
+                        {isSubmitting
+                          ? 'Enregistrement...'
+                          : currentSelectedDriver
+                          ? `Attribuer à ${currentSelectedDriver.name}`
+                          : 'Aucun livreur en ligne'}
                       </span>
                     </button>
                   )}

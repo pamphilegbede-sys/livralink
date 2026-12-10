@@ -201,7 +201,7 @@ export const LivreurDashboard: React.FC = () => {
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-slate-50 dark:bg-slate-950 transition-colors duration-200">
         <Header
           title="Tableau de bord Livreur"
-          subtitle="Aperçu des missions et tournées en cours"
+          subtitle="Courses et propositions en direct"
         />
 
         <main className="flex-1 overflow-y-auto custom-scrollbar p-4 md:p-8 space-y-6 pb-28 md:pb-8 max-w-7xl w-full mx-auto">
@@ -303,7 +303,7 @@ export const LivreurDashboard: React.FC = () => {
           {gpsTrackingStatus === 'denied' && (
             <div className="p-3.5 rounded-xl border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-900 dark:text-red-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <span>
-                La géolocalisation est bloquée dans votre navigateur. Autorisez l&apos;accès GPS pour recevoir les courses à proximité et partager votre suivi en direct.
+                GPS bloqué par le navigateur. Autorisez la géolocalisation pour recevoir les courses proches.
               </span>
               <button
                 type="button"
@@ -336,10 +336,10 @@ export const LivreurDashboard: React.FC = () => {
                 )}
                 <span>
                   {kycStatus === 'en_attente'
-                    ? 'Votre dossier KYC a bien été transmis et est en cours d’examen par l’administrateur.'
+                    ? 'Dossier KYC en cours d’examen.'
                     : kycStatus === 'refuse'
-                    ? `Votre dossier KYC a été refusé : ${existingKyc?.rejectionReason || userProfile?.kycRejectionReason || courierSettings.kycRejectionReason || 'Veuillez corriger vos pièces et soumettre à nouveau.'}`
-                    : 'Votre dossier KYC est non soumis. Veuillez déposer votre pièce d’identité pour débloquer toutes vos missions.'}
+                    ? `Dossier KYC refusé : ${existingKyc?.rejectionReason || userProfile?.kycRejectionReason || courierSettings.kycRejectionReason || 'veuillez soumettre à nouveau.'}`
+                    : 'Déposez votre pièce d’identité pour débloquer les courses.'}
                 </span>
               </div>
               <button
@@ -400,7 +400,7 @@ export const LivreurDashboard: React.FC = () => {
                   Propositions Exclusives pour Vous ({pendingDeliveries.length})
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Attribution intelligente selon votre proximité GPS • {platformConfig.pricing.pricePerKmFCFA} {platformConfig.general.currency}/km
+                  Attribution GPS • {platformConfig.pricing.pricePerKmFCFA} {platformConfig.general.currency}/km
                 </p>
               </div>
 
@@ -414,8 +414,8 @@ export const LivreurDashboard: React.FC = () => {
 
             {pendingDeliveries.length === 0 ? (
               <div className="py-8 text-center text-xs text-slate-500 space-y-2">
-                <p>Aucune proposition ciblée pour vous en ce moment.</p>
-                <p className="text-[11px] text-slate-400">Restez en ligne avec votre GPS actif pour recevoir en priorité les courses proches de votre position.</p>
+                <p>Aucune proposition en attente.</p>
+                <p className="text-[11px] text-slate-400">Restez en ligne avec GPS actif pour recevoir les courses proches.</p>
               </div>
             ) : (
               <div className="space-y-3">

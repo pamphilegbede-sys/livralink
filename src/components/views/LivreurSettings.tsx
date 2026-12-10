@@ -286,7 +286,7 @@ export const LivreurSettings: React.FC = () => {
                   </span>
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Gestion simplifiée de votre compte et votre véhicule
+                  Compte, véhicule et zones d&apos;intervention
                 </p>
               </div>
             </div>
@@ -581,7 +581,7 @@ export const LivreurSettings: React.FC = () => {
                 selectedZones={activeZones}
                 onChange={setActiveZones}
                 label="Mes zones d'intervention (Bénin)"
-                helperText="Sélectionnez les communes et quartiers où vous souhaitez recevoir des alertes de livraison."
+                helperText="Sélectionnez vos communes habituelles de livraison."
                 role="livreur"
               />
             </div>
@@ -644,7 +644,7 @@ export const LivreurSettings: React.FC = () => {
               {/* Dark Mode Toggle */}
               <DarkModeToggle
                 title="Apparence &amp; Thème (Clair / Sombre / Système)"
-                subtitle="Surchargez manuellement la détection automatique système (idéal en conduite nocturne) ou suivez votre appareil."
+                subtitle="Choisissez le mode clair, sombre ou système."
               />
 
               {/* Notification Toggles */}

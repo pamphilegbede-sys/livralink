@@ -231,7 +231,7 @@ export const VendeurDashboard: React.FC = () => {
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-slate-50 dark:bg-slate-950 transition-colors duration-200">
         <Header
           title={`Bonjour, ${greetingName}`}
-          subtitle="Aperçu et suivi synthétique de vos expéditions"
+          subtitle="Suivi de vos expéditions"
         />
 
         <main className="flex-1 overflow-y-auto custom-scrollbar p-4 md:p-8 space-y-6 pb-24 md:pb-8 max-w-7xl w-full mx-auto">
@@ -248,7 +248,7 @@ export const VendeurDashboard: React.FC = () => {
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Supervision en direct de vos expéditions et livreurs
+                Vos courses et livreurs en direct
               </p>
             </div>
 
@@ -365,7 +365,7 @@ export const VendeurDashboard: React.FC = () => {
                     Course active <span className="font-mono text-blue-600 dark:text-blue-400">{liveOrder.id}</span> · {liveOrder.dropoffLocation.commune}
                   </div>
                   <div className="text-slate-500 dark:text-slate-400 mt-0.5">
-                    {liveOrder.courier ? `Livreur : ${liveOrder.courier.name} (${liveOrder.courier.vehicle})` : 'En attente de prise en charge par un coursier'}
+                    {liveOrder.courier ? `Livreur : ${liveOrder.courier.name} (${liveOrder.courier.vehicle})` : 'En attente d’un livreur'}
                   </div>
                 </div>
               </div>

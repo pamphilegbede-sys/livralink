@@ -263,7 +263,7 @@ interface AppContextType {
   acceptDelivery: (orderId: string, customCourier?: Courier) => void | Promise<void>;
   refuseDelivery: (orderId: string, reason?: string) => void | Promise<void>;
   updateDeliveryStatus: (orderId: string, newStatus: DeliveryStatus, note?: string, callerRoleOverride?: UserRole) => { success: boolean; reason?: string };
-  assignCourierToDelivery: (orderId: string, courierId: string) => void | Promise<void>;
+  assignCourierToDelivery: (orderId: string, courierId: string) => Promise<boolean>;
   validatePOD: (
     orderId: string,
     methodOrData: 'otp' | 'photo' | 'signature' | 'complete_tri_factor' | {
@@ -488,7 +488,8 @@ interface AppContextType {
 
   // Messagerie Directe / Chat Vendeur <-> Livreur
   chatMessages: ChatMessage[];
-  sendChatMessage: (params: { orderId?: string; recipientId: string; recipientName: string; recipientRole: UserRole; text: string; quickTag?: ChatMessage['quickTag'] }) => void;
+  sendChatMessage: (params: { orderId?: string; recipientId: string; recipientName: string; recipientRole: UserRole; text: string; quickTag?: ChatMessage['quickTag'] }) => Promise<void>;
+  retryChatMessage: (messageId: string) => Promise<void>;
   markChatAsRead: (conversationKey: string) => void;
   isChatModalOpen: boolean;
   chatModalOrder: DeliveryOrder | null;
@@ -1048,8 +1049,160 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Direct Messagerie / Chat Vendeur <-> Livreur state
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const chatMessagesRef = React.useRef<ChatMessage[]>(chatMessages);
+  chatMessagesRef.current = chatMessages;
+  const lastReadSyncedRef = React.useRef<Record<string, number>>({});
 
-  const sendChatMessage = async (params: {
+  const showToastRef = React.useRef<(text: string, type?: 'success' | 'info' | 'error') => void>(() => {});
+
+  const normalizeChatOrderId = React.useCallback((id?: string): string | undefined => {
+    const raw = (id || '').trim().replace(/^#/, '');
+    return raw ? `#${raw}` : undefined;
+  }, []);
+
+  const persistChatMessage = React.useCallback(async (msg: ChatMessage) => {
+    const cleanOrderId = normalizeChatOrderId(msg.orderId);
+    const cleanRecipient = (msg.recipientId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+
+    if (!cleanOrderId && !cleanRecipient) {
+      setChatMessages((prev) =>
+        prev.map((m) => (m.id === msg.id ? { ...m, deliveryState: 'failed' } : m))
+      );
+      showToastRef.current('Destinataire introuvable pour cette conversation.', 'error');
+      return;
+    }
+
+    const updateMessageState = (patch: Partial<ChatMessage>) => {
+      setChatMessages((prev) =>
+        prev.map((m) => (m.id === msg.id ? { ...m, ...patch } : m))
+      );
+    };
+
+    try {
+      if (auth.currentUser) {
+        const idToken = await authorizedGetIdToken();
+        if (idToken) {
+          const response = await fetch('/api/conversations/messages', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({
+              orderId: cleanOrderId,
+              recipientId: cleanRecipient,
+              text: msg.text,
+              quickTag: msg.quickTag,
+              clientMessageId: msg.id,
+            }),
+          });
+
+          const data = await response.json().catch(() => null);
+          if (response.ok && data?.success) {
+            updateMessageState({
+              deliveryState: 'sent',
+              recipientId: data.recipientId || msg.recipientId,
+              timestamp: data.message?.timestamp || msg.timestamp,
+              createdAtMs: data.message?.createdAt || msg.createdAtMs,
+            });
+            return;
+          }
+
+          // Authoritative validation/permission rejection: do not bypass via Firestore fallback
+          if (
+            response.status === 400 ||
+            response.status === 403 ||
+            response.status === 404 ||
+            response.status === 409
+          ) {
+            updateMessageState({ deliveryState: 'failed' });
+            showToastRef.current(data?.error || 'Impossible d’envoyer ce message.', 'error');
+            return;
+          }
+        }
+      }
+
+      // Direct Firestore fallback if server route is temporarily unavailable (503/network)
+      if (!auth.currentUser) {
+        updateMessageState({ deliveryState: 'failed' });
+        showToastRef.current('Connexion Firebase requise pour envoyer le message.', 'error');
+        return;
+      }
+
+      const cleanSender = auth.currentUser.uid;
+      const participants = Array.from(new Set([cleanSender, cleanRecipient])).filter(Boolean).sort();
+      if (participants.length < 2) {
+        updateMessageState({ deliveryState: 'failed' });
+        showToastRef.current('Aucun destinataire assigné à cette course.', 'error');
+        return;
+      }
+
+      const convId = cleanOrderId
+        ? `order_${cleanOrderId.replace(/[^a-zA-Z0-9_-]/g, '')}`
+        : `direct_${participants.join('_')}`;
+      const msgCleanId = msg.id.replace(/[^a-zA-Z0-9_-]/g, '');
+      const nowMs = Date.now();
+      const convRef = doc(db, 'conversations', convId);
+
+      const convSnap = await getDoc(convRef);
+      if (!convSnap.exists()) {
+        const convPayload: Record<string, any> = {
+          id: convId,
+          participantIds: participants,
+          lastMessage: msg.text.slice(0, 200),
+          lastMessageAt: msg.timestamp,
+          lastSenderId: cleanSender,
+          unreadBy: {
+            [cleanSender]: false,
+            ...(cleanRecipient ? { [cleanRecipient]: true } : {}),
+          },
+          updatedAt: nowMs,
+        };
+        if (cleanOrderId) convPayload.orderId = cleanOrderId;
+        await setDoc(convRef, convPayload);
+      } else {
+        const existingUnread =
+          typeof convSnap.data()?.unreadBy === 'object' && convSnap.data()?.unreadBy
+            ? { ...convSnap.data()?.unreadBy }
+            : {};
+        existingUnread[cleanSender] = false;
+        if (cleanRecipient) existingUnread[cleanRecipient] = true;
+
+        const convPatch: Record<string, any> = {
+          lastMessage: msg.text.slice(0, 200),
+          lastMessageAt: msg.timestamp,
+          lastSenderId: cleanSender,
+          unreadBy: existingUnread,
+          updatedAt: nowMs,
+        };
+        if (cleanOrderId && !convSnap.data()?.orderId) {
+          convPatch.orderId = cleanOrderId;
+        }
+        await setDoc(convRef, convPatch, { merge: true });
+      }
+
+      const msgPayload: Record<string, any> = {
+        id: msgCleanId,
+        senderId: cleanSender,
+        senderName: msg.senderName,
+        senderRole: msg.senderRole,
+        text: msg.text.slice(0, 4000),
+        createdAt: nowMs,
+        timestamp: msg.timestamp,
+        isRead: false,
+        read: false,
+      };
+
+      await setDoc(doc(db, 'conversations', convId, 'messages', msgCleanId), msgPayload);
+      updateMessageState({ deliveryState: 'sent', createdAtMs: nowMs });
+    } catch (err: any) {
+      console.warn('Erreur envoi message:', err);
+      updateMessageState({ deliveryState: 'failed' });
+      showToastRef.current('Échec d’envoi du message. Appuyez sur Réessayer.', 'error');
+    }
+  }, [authorizedGetIdToken, normalizeChatOrderId]);
+
+  const sendChatMessage = React.useCallback(async (params: {
     orderId?: string;
     recipientId: string;
     recipientName: string;
@@ -1062,7 +1215,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const senderId = auth.currentUser?.uid || userProfile?.uid;
     if (!senderId) {
-      showToast('Authentification requise pour envoyer un message.', 'error');
+      showToastRef.current('Authentification requise pour envoyer un message.', 'error');
       return;
     }
 
@@ -1070,9 +1223,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ? (merchantSettings.storeName || userProfile?.fullName || 'Vendeur LivraLink')
       : (courierSettings.fullName || userProfile?.fullName || 'Livreur Partenaire');
 
+    const nowMs = Date.now();
+    const cleanOrderId = normalizeChatOrderId(params.orderId);
     const newMsg: ChatMessage = {
-      id: `chat_${Date.now()}_${secureRandomHex(3)}`,
-      orderId: params.orderId,
+      id: `chat_${nowMs}_${secureRandomHex(3)}`,
+      orderId: cleanOrderId,
       senderId,
       senderName,
       senderRole: currentRole,
@@ -1080,74 +1235,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       recipientName: params.recipientName,
       recipientRole: params.recipientRole,
       text: cleanText,
-      timestamp: new Date().toISOString(),
+      timestamp: new Date(nowMs).toISOString(),
+      createdAtMs: nowMs,
       isRead: false,
       quickTag: params.quickTag,
+      deliveryState: 'sending',
     };
 
     setChatMessages((prev) => [...prev, newMsg]);
-    showToast('Message envoyé !', 'success');
+    await persistChatMessage(newMsg);
+  }, [
+    userProfile?.uid,
+    userProfile?.fullName,
+    currentRole,
+    merchantSettings.storeName,
+    courierSettings.fullName,
+    normalizeChatOrderId,
+    persistChatMessage,
+  ]);
 
-    // Persist to Cloud Firestore strictly ensuring conversations/{convId} exists first
-    if (auth.currentUser) {
-      const cleanRecipient = (params.recipientId || '').replace(/[^a-zA-Z0-9_-]/g, '');
-      const cleanSender = auth.currentUser.uid;
-      const participants = Array.from(new Set([cleanSender, cleanRecipient])).filter(Boolean).sort();
+  const retryChatMessage = React.useCallback(async (messageId: string) => {
+    const target = chatMessagesRef.current.find((m) => m.id === messageId);
+    if (!target) return;
 
-      if (participants.length < 2) {
-        return;
-      }
-
-      const convId = params.orderId
-        ? `order_${params.orderId.replace(/[^a-zA-Z0-9_-]/g, '')}`
-        : `direct_${participants.join('_')}`;
-      const msgCleanId = newMsg.id.replace(/[^a-zA-Z0-9_-]/g, '');
-      const nowMs = Date.now();
-
-      try {
-        const convRef = doc(db, 'conversations', convId);
-        const convSnap = await getDoc(convRef);
-        if (!convSnap.exists()) {
-          const convPayload: Record<string, any> = {
-            id: convId,
-            participantIds: participants,
-            lastMessage: cleanText.slice(0, 200),
-            lastMessageAt: newMsg.timestamp,
-            updatedAt: nowMs,
-          };
-          if (params.orderId) convPayload.orderId = params.orderId;
-          await setDoc(convRef, convPayload);
-        } else {
-          const convPatch: Record<string, any> = {
-            lastMessage: cleanText.slice(0, 200),
-            lastMessageAt: newMsg.timestamp,
-            updatedAt: nowMs,
-          };
-          if (params.orderId && !convSnap.data()?.orderId) {
-            convPatch.orderId = params.orderId;
-          }
-          await setDoc(convRef, convPatch, { merge: true });
-        }
-
-        // Strictly match firestore.rules /conversations/{id}/messages/{msgId} allowed keys
-        const msgPayload: Record<string, any> = {
-          id: msgCleanId,
-          senderId: cleanSender,
-          senderName: newMsg.senderName,
-          senderRole: newMsg.senderRole,
-          text: cleanText.slice(0, 4000),
-          createdAt: nowMs,
-          timestamp: newMsg.timestamp,
-          isRead: false,
-          read: false,
-        };
-
-        await setDoc(doc(db, 'conversations', convId, 'messages', msgCleanId), msgPayload);
-      } catch (err) {
-        console.warn('Erreur Firestore sendChatMessage:', err);
-      }
-    }
-  };
+    setChatMessages((prev) =>
+      prev.map((m) => (m.id === messageId ? { ...m, deliveryState: 'sending' } : m))
+    );
+    await persistChatMessage({ ...target, deliveryState: 'sending' });
+  }, [persistChatMessage]);
 
   // Real-time Firestore listener for verified user conversations & messages
   useEffect(() => {
@@ -1156,136 +1271,222 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
 
+    let isDisposed = false;
+    let activeConvUnsub: (() => void) | null = null;
     const msgUnsubs = new Map<string, () => void>();
-    const convQuery = query(
-      collection(db, 'conversations'),
-      where('participantIds', 'array-contains', currentUid),
-      limit(40)
-    );
 
-    const unsubConvs = onSnapshot(
-      convQuery,
-      (convSnap) => {
-        const activeConvIds = new Set<string>();
-        convSnap.docs.forEach((convDoc) => {
-          const convId = convDoc.id;
-          const convData = convDoc.data() || {};
-          activeConvIds.add(convId);
-
-          if (!msgUnsubs.has(convId)) {
-            const participants: string[] = Array.isArray(convData.participantIds) ? convData.participantIds : [];
-            const orderIdStr = typeof convData.orderId === 'string' && convData.orderId.trim()
-              ? convData.orderId.trim()
-              : convId.startsWith('order_')
-              ? `#${convId.slice('order_'.length)}`
-              : undefined;
-
-            const msgsQuery = query(
-              collection(db, 'conversations', convId, 'messages'),
-              orderBy('createdAt', 'asc'),
-              limit(100)
-            );
-            const unsubMsgs = onSnapshot(
-              msgsQuery,
-              (msgSnap) => {
-                const linkedOrder = orderIdStr
-                  ? deliveriesRef.current.find(
-                      (d) =>
-                        d.id === orderIdStr ||
-                        d.id.replace('#', '') === orderIdStr.replace('#', '')
-                    )
-                  : undefined;
-
-                const remoteMessages: ChatMessage[] = msgSnap.docs.map((mDoc) => {
-                  const m = mDoc.data() || {};
-                  const senderId = String(m.senderId || '');
-                  const senderRole: UserRole =
-                    m.senderRole === 'livreur' || m.senderRole === 'admin' || m.senderRole === 'client'
-                      ? m.senderRole
-                      : 'vendeur';
-                  const otherUid = participants.find((p) => p !== senderId) || '';
-                  const recipientRole: UserRole = senderRole === 'vendeur' ? 'livreur' : 'vendeur';
-                  const recipientName =
-                    senderRole === 'vendeur'
-                      ? linkedOrder?.courier?.name || 'Livreur Partenaire'
-                      : linkedOrder?.merchantStoreName || linkedOrder?.pickupLocation?.name || 'Boutique Vendeur';
-
-                  return {
-                    id: String(m.id || mDoc.id),
-                    orderId: linkedOrder?.id || orderIdStr,
-                    senderId,
-                    senderName: String(m.senderName || 'Utilisateur LivraLink'),
-                    senderRole,
-                    recipientId: otherUid,
-                    recipientName,
-                    recipientRole,
-                    text: String(m.text || ''),
-                    timestamp:
-                      typeof m.timestamp === 'string' && m.timestamp
-                        ? m.timestamp
-                        : typeof m.createdAt === 'number'
-                        ? new Date(m.createdAt).toISOString()
-                        : new Date().toISOString(),
-                    isRead: Boolean(m.isRead ?? m.read ?? false),
-                  };
-                });
-
-                setChatMessages((prev) => {
-                  const byId = new Map<string, ChatMessage>();
-                  prev.forEach((existing) => byId.set(existing.id, existing));
-                  remoteMessages.forEach((rm) => {
-                    const existing = byId.get(rm.id);
-                    byId.set(rm.id, existing ? { ...existing, ...rm, recipientName: existing.recipientName || rm.recipientName } : rm);
-                  });
-                  return Array.from(byId.values()).sort(
-                    (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
-                  );
-                });
-              },
-              (err) => {
-                console.warn(`Notice écoute messages (${convId}):`, err?.message || err);
-              }
-            );
-            msgUnsubs.set(convId, unsubMsgs);
-          }
-        });
-
-        // Clean listeners for removed conversations
-        for (const [cid, unsub] of msgUnsubs.entries()) {
-          if (!activeConvIds.has(cid)) {
-            unsub();
-            msgUnsubs.delete(cid);
-          }
-        }
-      },
-      (err) => {
-        console.warn('Notice écoute conversations Firestore:', err?.message || err);
-      }
-    );
-
-    return () => {
-      unsubConvs();
+    const cleanupMessageListeners = () => {
       for (const unsub of msgUnsubs.values()) {
         unsub();
       }
       msgUnsubs.clear();
     };
-  }, [firebaseUser?.uid, firebaseUser?.emailVerified]);
+
+    const subscribeConversations = (withOrdering: boolean) => {
+      if (activeConvUnsub) {
+        activeConvUnsub();
+        activeConvUnsub = null;
+      }
+
+      const convQuery = withOrdering
+        ? query(
+            collection(db, 'conversations'),
+            where('participantIds', 'array-contains', currentUid),
+            orderBy('updatedAt', 'desc'),
+            limit(40)
+          )
+        : query(
+            collection(db, 'conversations'),
+            where('participantIds', 'array-contains', currentUid),
+            limit(40)
+          );
+
+      activeConvUnsub = onSnapshot(
+        convQuery,
+        (convSnap) => {
+          if (isDisposed) return;
+          const activeConvIds = new Set<string>();
+          convSnap.docs.forEach((convDoc) => {
+            const convId = convDoc.id;
+            const convData = convDoc.data() || {};
+            activeConvIds.add(convId);
+
+            if (!msgUnsubs.has(convId)) {
+              const participants: string[] = Array.isArray(convData.participantIds) ? convData.participantIds : [];
+              const rawOrderId =
+                typeof convData.orderId === 'string' && convData.orderId.trim()
+                  ? convData.orderId.trim()
+                  : convId.startsWith('order_')
+                  ? convId.slice('order_'.length)
+                  : undefined;
+              const orderIdStr = normalizeChatOrderId(rawOrderId);
+
+              const msgsQuery = query(
+                collection(db, 'conversations', convId, 'messages'),
+                orderBy('createdAt', 'desc'),
+                limit(100)
+              );
+              const unsubMsgs = onSnapshot(
+                msgsQuery,
+                (msgSnap) => {
+                  const linkedOrder = orderIdStr
+                    ? deliveriesRef.current.find(
+                        (d) =>
+                          d.id === orderIdStr ||
+                          d.id.replace(/^#/, '') === orderIdStr.replace(/^#/, '')
+                      )
+                    : undefined;
+
+                  const remoteMessages: ChatMessage[] = [...msgSnap.docs].reverse().map((mDoc) => {
+                    const m = mDoc.data() || {};
+                    const senderId = String(m.senderId || '');
+                    const senderRole: UserRole =
+                      m.senderRole === 'livreur' || m.senderRole === 'admin' || m.senderRole === 'client'
+                        ? m.senderRole
+                        : 'vendeur';
+                    const otherUid =
+                      participants.find((p) => p !== senderId) ||
+                      (senderId !== currentUid ? currentUid : '');
+                    const recipientRole: UserRole = senderRole === 'vendeur' ? 'livreur' : 'vendeur';
+                    const recipientName =
+                      senderRole === 'vendeur'
+                        ? linkedOrder?.courier?.name || 'Livreur Partenaire'
+                        : linkedOrder?.merchantStoreName || linkedOrder?.pickupLocation?.name || 'Boutique Vendeur';
+                    const createdAtNum = typeof m.createdAt === 'number' ? m.createdAt : undefined;
+
+                    return {
+                      id: String(m.id || mDoc.id),
+                      orderId: linkedOrder?.id || orderIdStr,
+                      senderId,
+                      senderName: String(m.senderName || 'Utilisateur LivraLink'),
+                      senderRole,
+                      recipientId: otherUid,
+                      recipientName,
+                      recipientRole,
+                      text: String(m.text || ''),
+                      createdAtMs: createdAtNum,
+                      timestamp:
+                        typeof m.timestamp === 'string' && m.timestamp
+                          ? m.timestamp
+                          : createdAtNum
+                          ? new Date(createdAtNum).toISOString()
+                          : new Date().toISOString(),
+                      isRead: Boolean(m.isRead ?? m.read ?? false),
+                      deliveryState: 'sent',
+                    };
+                  });
+
+                  setChatMessages((prev) => {
+                    const byId = new Map<string, ChatMessage>();
+                    prev.forEach((existing) => byId.set(existing.id, existing));
+                    remoteMessages.forEach((rm) => {
+                      const existing = byId.get(rm.id);
+                      byId.set(
+                        rm.id,
+                        existing
+                          ? {
+                              ...existing,
+                              ...rm,
+                              recipientName: existing.recipientName || rm.recipientName,
+                              deliveryState: 'sent',
+                            }
+                          : rm
+                      );
+                    });
+                    return Array.from(byId.values()).sort((a, b) => {
+                      const ta = a.createdAtMs ?? new Date(a.timestamp).getTime();
+                      const tb = b.createdAtMs ?? new Date(b.timestamp).getTime();
+                      return ta - tb;
+                    });
+                  });
+                },
+                (err) => {
+                  console.warn(`Notice écoute messages (${convId}):`, err?.message || err);
+                }
+              );
+              msgUnsubs.set(convId, unsubMsgs);
+            }
+          });
+
+          for (const [cid, unsub] of msgUnsubs.entries()) {
+            if (!activeConvIds.has(cid)) {
+              unsub();
+              msgUnsubs.delete(cid);
+            }
+          }
+        },
+        (err) => {
+          if (withOrdering && err?.code === 'failed-precondition') {
+            console.warn('Index Firestore conversations en attente, bascule sur requête simple.');
+            subscribeConversations(false);
+            return;
+          }
+          console.warn('Notice écoute conversations Firestore:', err?.message || err);
+        }
+      );
+    };
+
+    subscribeConversations(true);
+
+    return () => {
+      isDisposed = true;
+      if (activeConvUnsub) activeConvUnsub();
+      cleanupMessageListeners();
+    };
+  }, [firebaseUser?.uid, firebaseUser?.emailVerified, normalizeChatOrderId]);
 
   const markChatAsRead = React.useCallback((conversationKey: string) => {
+    const currentUid = auth.currentUser?.uid || userProfile?.uid;
+    const normKey = conversationKey.startsWith('order_')
+      ? `order_${normalizeChatOrderId(conversationKey.slice('order_'.length)) || conversationKey.slice('order_'.length)}`
+      : conversationKey;
+
+    let hadUnreadIncoming = false;
     setChatMessages((prev) => {
       let changed = false;
       const updated = prev.map((msg) => {
-        const key = msg.orderId ? `order_${msg.orderId}` : `direct_${msg.senderId}`;
-        if (key === conversationKey && !msg.isRead) {
+        const msgKey = msg.orderId
+          ? `order_${normalizeChatOrderId(msg.orderId) || msg.orderId}`
+          : `direct_${msg.senderId}`;
+        const isIncoming = !currentUid || msg.senderId !== currentUid;
+        if (msgKey === normKey && isIncoming && !msg.isRead) {
           changed = true;
+          hadUnreadIncoming = true;
           return { ...msg, isRead: true };
         }
         return msg;
       });
       return changed ? updated : prev;
     });
-  }, []);
+
+    if (hadUnreadIncoming && auth.currentUser) {
+      let convId = '';
+      if (normKey.startsWith('order_')) {
+        const cleanOrder = normKey.slice('order_'.length).replace(/[^a-zA-Z0-9_-]/g, '');
+        if (cleanOrder) convId = `order_${cleanOrder}`;
+      } else if (normKey.startsWith('direct_') && currentUid) {
+        const otherUid = normKey.slice('direct_'.length).replace(/[^a-zA-Z0-9_-]/g, '');
+        if (otherUid) {
+          convId = `direct_${[currentUid, otherUid].sort().join('_')}`;
+        }
+      }
+
+      if (convId) {
+        const now = Date.now();
+        const lastSynced = lastReadSyncedRef.current[convId] || 0;
+        if (now - lastSynced > 4000) {
+          lastReadSyncedRef.current[convId] = now;
+          void authorizedGetIdToken().then((idToken) => {
+            if (!idToken) return;
+            return fetch(`/api/conversations/${encodeURIComponent(convId)}/read`, {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${idToken}` },
+            }).catch(() => {});
+          });
+        }
+      }
+    }
+  }, [authorizedGetIdToken, normalizeChatOrderId, userProfile?.uid]);
 
   const [isChatModalOpen, setIsChatModalOpen] = useState(false);
   const [chatModalOrder, setChatModalOrder] = useState<DeliveryOrder | null>(null);
@@ -1314,7 +1515,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const themeModeRef = React.useRef<ThemeMode>(themeMode);
   themeModeRef.current = themeMode;
-  const showToastRef = React.useRef<(text: string, type?: 'success' | 'info' | 'error') => void>(() => {});
 
   // Listen to OS/browser prefers-color-scheme changes in real time & sync across tabs
   useEffect(() => {
@@ -3696,18 +3896,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
       }
 
-      if (userProfile?.role === 'vendeur' || (isDirectorModeActive && isAdminAuthenticated && currentRole === 'vendeur')) {
-        void fetchDeliveries(authenticatedMerchantUid);
-      }
-
       if (serverDelivery.courier) {
         showToast(
           `Commande ${newId} créée (${serverDelivery.deliveryFee.toLocaleString('fr-FR')} FCFA) et assignée à ${serverDelivery.courier.name}.`,
           'success'
         );
-      } else {
+      } else if (!shouldAutoDispatch) {
         showToast(
-          `Commande ${newId} enregistrée (${serverDelivery.deliveryFee.toLocaleString('fr-FR')} FCFA certifié serveur). Recherche du livreur en cours...`,
+          `Commande ${newId} enregistrée (${serverDelivery.deliveryFee.toLocaleString('fr-FR')} FCFA).`,
           'info'
         );
       }
@@ -4257,22 +4453,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { success: true };
   };
 
-  const assignCourierToDelivery = async (orderId: string, courierId: string) => {
+  const assignCourierToDelivery = async (orderId: string, courierId: string): Promise<boolean> => {
     const activeUid = userProfile?.uid || firebaseUser?.uid;
     const isSupervisory = isAdminAuthenticated || isDirectorModeActive;
     const targetOrder = deliveriesRef.current.find(d => d.id === orderId);
-    if (!targetOrder) return;
+    if (!targetOrder) return false;
     if (!isSupervisory && !isOrderOwnedByVendor(targetOrder, activeUid)) {
       showToast('Accès refusé : vous ne pouvez assigner que vos propres livraisons.', 'error');
-      return;
+      return false;
     }
 
     const courier = couriers.find(c => c.id === courierId);
     if (!courier) {
       showToast('Livreur introuvable dans la flotte vérifiée.', 'error');
-      return;
+      return false;
     }
 
+    let serverCourierObj = courier;
     if (auth.currentUser) {
       const cleanDocId = orderId.replace(/[^a-zA-Z0-9_-]/g, '');
       try {
@@ -4288,11 +4485,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.success) {
           showToast(data.error || 'Impossible d\'assigner ce livreur côté serveur.', 'error');
-          return;
+          return false;
+        }
+        if (data.courier) {
+          serverCourierObj = { ...courier, ...data.courier };
         }
       } catch (err: any) {
         showToast(err?.message || 'Erreur réseau lors de l\'assignation du livreur.', 'error');
-        return;
+        return false;
       }
     }
 
@@ -4301,16 +4501,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (ord.id === orderId) {
           return {
             ...ord,
-            courier,
+            courierId: courier.id,
+            courierName: serverCourierObj.name,
+            courier: serverCourierObj,
             status: 'assignee',
-            statusNote: `Assignée à ${courier.name} (${courier.vehicle})`
+            dispatchState: 'assigned',
+            targetCourierId: null,
+            targetCourierName: null,
+            statusNote: `Assignée à ${serverCourierObj.name} (${serverCourierObj.vehicle})`
           };
         }
         return ord;
       })
     );
-    addAuditLog('system', `Assignation course ${orderId}`, `Attribuée à ${courier.name}`);
-    showToast(`Course ${orderId} assignée à ${courier.name}`, 'success');
+    addAuditLog('system', `Assignation course ${orderId}`, `Attribuée à ${serverCourierObj.name}`);
+    showToast(`Course ${orderId} assignée à ${serverCourierObj.name}`, 'success');
+    return true;
   };
 
   const generateNewOTP = async (orderId: string): Promise<string> => {
@@ -4757,21 +4963,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
 
-    const watchId = navigator.geolocation.watchPosition(
-      (pos) => {
-        const lat = Math.round(pos.coords.latitude * 100000) / 100000;
-        const lng = Math.round(pos.coords.longitude * 100000) / 100000;
-        const accuracyMeters = Math.round(pos.coords.accuracy);
-        setGpsTrackingStatus('active');
+    const pushGpsPosition = (pos: GeolocationPosition, force = false) => {
+      const lat = Math.round(pos.coords.latitude * 100000) / 100000;
+      const lng = Math.round(pos.coords.longitude * 100000) / 100000;
+      const accuracyMeters = Math.round(pos.coords.accuracy);
+      setGpsTrackingStatus('active');
 
-        const now = Date.now();
-        const last = lastGpsWatchSyncRef.current;
-        const movedKm = last ? computeHaversineDistanceKm({ lat: last.lat, lng: last.lng }, { lat, lng }) : 999;
-        if (!last || now - last.at >= 45000 || movedKm >= 0.05) {
-          lastGpsWatchSyncRef.current = { at: now, lat, lng };
-          void syncCourierGpsPosition({ lat, lng, accuracyMeters, source: 'live_watch' });
-        }
-      },
+      const now = Date.now();
+      const last = lastGpsWatchSyncRef.current;
+      const movedKm = last ? computeHaversineDistanceKm({ lat: last.lat, lng: last.lng }, { lat, lng }) : 999;
+      if (force || !last || now - last.at >= 45000 || movedKm >= 0.05) {
+        lastGpsWatchSyncRef.current = { at: now, lat, lng };
+        void syncCourierGpsPosition({ lat, lng, accuracyMeters, source: 'live_watch' });
+      }
+    };
+
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => pushGpsPosition(pos),
       (err) => {
         if (err?.code === 1) {
           setGpsTrackingStatus('denied');
@@ -4782,8 +4990,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       { enableHighAccuracy: true, timeout: 12000, maximumAge: 20000 }
     );
 
+    // Stationary heartbeat every 3.5 min so idle online couriers maintain fresh GPS (< 10 min)
+    const heartbeatTimer = window.setInterval(() => {
+      const lastAt = lastGpsWatchSyncRef.current?.at || 0;
+      if (Date.now() - lastAt < 180_000) return;
+      navigator.geolocation.getCurrentPosition(
+        (pos) => pushGpsPosition(pos, true),
+        () => {},
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+      );
+    }, 210_000);
+
     return () => {
       navigator.geolocation.clearWatch(watchId);
+      window.clearInterval(heartbeatTimer);
     };
   }, [
     firebaseUser?.uid,
@@ -6534,6 +6754,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         rateCourier,
         chatMessages,
         sendChatMessage,
+        retryChatMessage,
         markChatAsRead,
         isChatModalOpen,
         chatModalOrder,

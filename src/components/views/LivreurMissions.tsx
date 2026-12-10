@@ -193,7 +193,7 @@ export const LivreurMissions: React.FC = () => {
         {/* Header */}
         <Header
           title="Mes Courses & Missions"
-          subtitle="Gestion opérationnelle des livraisons et validation POD"
+          subtitle="Suivi des courses et validation POD"
         />
 
         {/* Scrollable Canvas */}
@@ -207,7 +207,7 @@ export const LivreurMissions: React.FC = () => {
                 </span>
                 <div>
                   <h1 className="text-lg font-bold text-slate-900 dark:text-white">Mes Courses du Jour</h1>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Validation POD (Photo / Signature / Code OTP) sur chaque course</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Validation par OTP, photo et signature</p>
                 </div>
               </div>
             </div>
@@ -244,7 +244,7 @@ export const LivreurMissions: React.FC = () => {
           {gpsTrackingStatus === 'denied' && (
             <div className="p-3.5 rounded-2xl border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-900 dark:text-red-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <span>
-                Accès GPS refusé par votre navigateur. Réactivez la géolocalisation pour apparaître sur la carte des vendeurs et transmettre votre position en course.
+                GPS bloqué par le navigateur. Activez la position pour recevoir les courses.
               </span>
               <button
                 type="button"
@@ -277,10 +277,10 @@ export const LivreurMissions: React.FC = () => {
                   </div>
                   <div>
                     <h3 className="font-extrabold text-sm text-amber-950 dark:text-amber-100">
-                      Accréditation KYC Obligatoire requise
+                      Vérification KYC requise
                     </h3>
                     <p className="text-xs text-amber-900/90 dark:text-amber-200/90 mt-0.5">
-                      Avant de pouvoir accepter des courses et encaisser des paiements, vos pièces d'identité doivent être validées.
+                      Faites valider vos pièces d&apos;identité pour accepter des courses.
                     </p>
                   </div>
                 </div>
@@ -289,7 +289,7 @@ export const LivreurMissions: React.FC = () => {
                   onClick={openKYCModal}
                   className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-bold text-xs shadow-md transition-all shrink-0 cursor-pointer"
                 >
-                  Déposer / Vérifier mon dossier KYC
+                  Vérifier mon KYC
                 </button>
               </div>
             );
@@ -363,7 +363,7 @@ export const LivreurMissions: React.FC = () => {
                     ? `Aucune course disponible ne correspond à "${searchTerm}".`
                     : activeTab !== 'all'
                     ? `Aucune course avec le filtre sélectionné (${activeTab}).`
-                    : "Aucune nouvelle course n'est disponible pour l'instant. Restez en ligne pour recevoir les alertes dès publication."
+                    : "Aucune course pour le moment. Restez en ligne pour recevoir les propositions."
                 }
                 actionLabel={courierSettings.isAvailable ? undefined : "Passer en ligne"}
                 onAction={courierSettings.isAvailable ? undefined : toggleCourierAvailability}
@@ -564,7 +564,7 @@ export const LivreurMissions: React.FC = () => {
                           ) : (
                             <>
                               <Package className="w-4 h-4" />
-                              <span>Valider Récupération Colis</span>
+                              <span>Colis récupéré</span>
                             </>
                           )}
                         </button>
@@ -577,14 +577,14 @@ export const LivreurMissions: React.FC = () => {
                           className="min-h-[44px] flex-1 sm:flex-initial px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-sm active:scale-95 transition-all flex items-center justify-center gap-1.5"
                         >
                           <ShieldCheck className="w-4 h-4" />
-                          <span>Valider POD (Preuve) (OTP + Photo + Signature)</span>
+                          <span>Valider la livraison (POD)</span>
                         </button>
                       )}
 
                       {order.status === 'livree' && (
                         <span className="min-h-[44px] px-3.5 py-2 bg-emerald-50 text-emerald-700 rounded-xl text-xs font-bold flex items-center gap-1.5">
                           <CheckCircle2 className="w-4 h-4" />
-                          <span>Terminée &amp; Certifiée</span>
+                          <span>Livrée &amp; Certifiée</span>
                         </span>
                       )}
                     </div>

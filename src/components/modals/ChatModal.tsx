@@ -17,16 +17,20 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   const {
     currentRole,
     userProfile,
-    merchantSettings,
-    courierSettings,
     chatMessages,
     sendChatMessage,
+    retryChatMessage,
     markChatAsRead,
     openWhatsAppModal,
   } = useApp();
 
   const [inputText, setInputText] = useState('');
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  const normalizeOrderRef = (id?: string) => {
+    const raw = (id || '').trim().replace(/^#/, '');
+    return raw ? `#${raw}` : '';
+  };
 
   const currentUserId = userProfile?.uid || (currentRole === 'vendeur' ? 'vendor-default' : 'courier-default');
 
@@ -36,10 +40,11 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     : (order?.merchantStoreName || order?.pickupLocation?.name || 'Boutique Vendeur');
 
   const contactId = currentRole === 'vendeur'
-    ? (order?.courier?.id || 'courier-target')
-    : (order?.merchantId || 'merchant-target');
+    ? (order?.courier?.id || order?.courierId || order?.targetCourierId || '')
+    : (order?.merchantId || '');
 
-  const orderId = order?.id;
+  const orderId = normalizeOrderRef(order?.id) || undefined;
+  const canSendChat = Boolean(contactId) || Boolean(orderId && currentRole === 'livreur');
   const conversationKey = orderId ? `order_${orderId}` : `direct_${contactId}`;
 
   // Messages for this modal's order or contact (sans messages de test pré-remplis)
@@ -53,8 +58,8 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     ) {
       return false;
     }
-    if (orderId && m.orderId === orderId) return true;
-    return (
+    if (orderId && normalizeOrderRef(m.orderId) === orderId) return true;
+    return Boolean(contactId) && (
       (m.senderId === contactId && m.recipientId === currentUserId) ||
       (m.senderId === currentUserId && m.recipientId === contactId)
     );
@@ -77,9 +82,9 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   const handleSend = (e?: React.FormEvent, textPreset?: string, tagPreset?: ChatMessage['quickTag']) => {
     if (e) e.preventDefault();
     const textToSend = textPreset || inputText.trim();
-    if (!textToSend) return;
+    if (!textToSend || !canSendChat) return;
 
-    sendChatMessage({
+    void sendChatMessage({
       orderId,
       recipientId: contactId,
       recipientName: contactName,
@@ -212,6 +217,25 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                     )}
                     <p className="whitespace-pre-wrap">{msg.text}</p>
                   </div>
+                  {isMe && (
+                    <div className="flex items-center gap-1.5 text-[10px] px-1">
+                      {msg.deliveryState === 'sending' ? (
+                        <span className="text-slate-400">Envoi...</span>
+                      ) : msg.deliveryState === 'failed' ? (
+                        <button
+                          type="button"
+                          onClick={() => void retryChatMessage(msg.id)}
+                          className="text-red-500 font-bold hover:underline cursor-pointer"
+                        >
+                          Échec · Réessayer
+                        </button>
+                      ) : (
+                        <span className={msg.isRead ? 'text-blue-500 font-bold' : 'text-slate-400'}>
+                          {msg.isRead ? '✓✓ Lu' : '✓ Envoyé'}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })
@@ -228,8 +252,9 @@ export const ChatModal: React.FC<ChatModalProps> = ({
               <button
                 key={idx}
                 type="button"
+                disabled={!canSendChat}
                 onClick={() => handleSend(undefined, p.text, p.tag)}
-                className="px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-[10px] font-semibold hover:bg-blue-50 dark:hover:bg-blue-950 transition-all shrink-0 cursor-pointer flex items-center gap-1"
+                className="px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-[10px] font-semibold hover:bg-blue-50 dark:hover:bg-blue-950 disabled:opacity-50 transition-all shrink-0 cursor-pointer flex items-center gap-1"
               >
                 <IconComp className="w-3 h-3 text-blue-600 dark:text-blue-400" />
                 <span>{p.label}</span>
@@ -239,6 +264,11 @@ export const ChatModal: React.FC<ChatModalProps> = ({
         </div>
 
         {/* Input Bar */}
+        {!canSendChat && (
+          <div className="px-3 py-1.5 bg-amber-50 dark:bg-amber-950/50 border-t border-amber-200 dark:border-amber-900 text-[11px] text-amber-700 dark:text-amber-300 font-medium shrink-0">
+            En attente qu’un livreur accepte la course pour activer le chat.
+          </div>
+        )}
         <form
           onSubmit={handleSend}
           className="p-3 border-t border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center gap-2 shrink-0"
@@ -247,15 +277,16 @@ export const ChatModal: React.FC<ChatModalProps> = ({
             type="text"
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
-            placeholder="Écrivez votre message..."
-            className="flex-1 min-h-[40px] px-3.5 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl outline-none focus:ring-2 focus:ring-blue-600"
+            disabled={!canSendChat}
+            placeholder={canSendChat ? 'Écrivez votre message...' : 'Livreur en attente...'}
+            className="flex-1 min-h-[40px] px-3.5 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl outline-none focus:ring-2 focus:ring-blue-600 disabled:opacity-60"
           />
 
           <button
             type="submit"
-            disabled={!inputText.trim()}
+            disabled={!inputText.trim() || !canSendChat}
             className={`min-h-[40px] px-4 py-2 rounded-xl font-bold text-xs text-white transition-all flex items-center gap-1 cursor-pointer ${
-              inputText.trim()
+              inputText.trim() && canSendChat
                 ? 'bg-blue-600 hover:bg-blue-700 shadow-2xs'
                 : 'bg-slate-300 dark:bg-slate-800 text-slate-500 cursor-not-allowed'
             }`}

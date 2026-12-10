@@ -594,7 +594,8 @@ service cloud.firestore {
     // 5. Isolated Messaging & Chat (/conversations)
     // -------------------------------------------------------------------------
     match /conversations/{conversationId} {
-      allow get, list: if hasVerifiedEmail() && (request.auth.uid in resource.data.participantIds || isAdmin());
+      allow get: if hasVerifiedEmail() && (resource == null || request.auth.uid in resource.data.participantIds || isAdmin());
+      allow list: if hasVerifiedEmail() && (request.auth.uid in resource.data.participantIds || isAdmin());
       allow create: if hasVerifiedEmail() &&
                     isValidId(conversationId) &&
                     isValidConversation(incoming()) &&
@@ -607,7 +608,7 @@ service cloud.firestore {
           incoming().participantIds == existing().participantIds &&
           (!('id' in existing()) || incoming().id == existing().id) &&
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'lastMessage', 'lastMessageAt', 'updatedAt', 'unreadCount', 'orderId', 'title'
+            'lastMessage', 'lastMessageAt', 'lastSenderId', 'updatedAt', 'unreadCount', 'unreadBy', 'lastReadAtBy', 'orderId', 'title'
           ])
         )
       );
@@ -632,7 +633,15 @@ service cloud.firestore {
                       incoming().text.size() >= 1 &&
                       incoming().text.size() <= 4000 &&
                       incoming().senderId == request.auth.uid;
-        allow update, delete: if isAdmin();
+        allow update: if isAdmin() || (
+          hasVerifiedEmail() &&
+          isValidId(messageId) &&
+          request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds &&
+          existing().senderId != request.auth.uid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['isRead', 'read']) &&
+          incoming().isRead is bool
+        );
+        allow delete: if isAdmin();
       }
     }
 

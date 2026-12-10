@@ -136,7 +136,7 @@ export const LivreurSearchModal: React.FC<LivreurSearchModalProps> = ({
     openWhatsAppModal(courier.phone, courier.name, msg);
   };
 
-  const handleAssignToOrder = (courier: Courier) => {
+  const handleAssignToOrder = async (courier: Courier) => {
     if (onSelectCourier) {
       onSelectCourier(courier);
       onClose();
@@ -144,11 +144,20 @@ export const LivreurSearchModal: React.FC<LivreurSearchModalProps> = ({
     }
 
     if (targetOrder) {
-      assignCourierToDelivery(targetOrder.id, courier.id);
-      showToast(`Livreur ${courier.name} assigné avec succès à la commande ${targetOrder.id}.`, 'success');
-      onClose();
+      if (courier.status !== 'en_ligne' || courier.isAvailable === false) {
+        showToast(
+          courier.status === 'en_course'
+            ? `${courier.name} est actuellement en course.`
+            : `${courier.name} est hors-ligne pour le moment.`,
+          'info'
+        );
+        return;
+      }
+      const assigned = await assignCourierToDelivery(targetOrder.id, courier.id);
+      if (assigned) {
+        onClose();
+      }
     } else {
-      // No pending order, prompt vendor to create new delivery with this courier
       setCurrentView('vendeur_new_delivery');
       showToast(`Livreur ${courier.name} sélectionné pour votre prochaine course.`, 'info');
       onClose();
@@ -180,7 +189,7 @@ export const LivreurSearchModal: React.FC<LivreurSearchModalProps> = ({
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Recherche uniquement parmi les livreurs inscrits sur la plateforme, leurs notes, véhicules et disponibilités.
+                Livreurs vérifiés, véhicules et disponibilités en direct.
               </p>
             </div>
           </div>
@@ -443,12 +452,23 @@ export const LivreurSearchModal: React.FC<LivreurSearchModalProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => handleAssignToOrder(courier)}
-                      className="flex-1 sm:flex-initial px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs shadow-xs hover:shadow-md transition-all active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer"
+                      disabled={Boolean(targetOrder && (!isAvailable || courier.isAvailable === false))}
+                      onClick={() => void handleAssignToOrder(courier)}
+                      className={`flex-1 sm:flex-initial px-4 py-2 rounded-xl font-bold text-xs shadow-xs transition-all flex items-center justify-center gap-1.5 ${
+                        targetOrder && (!isAvailable || courier.isAvailable === false)
+                          ? 'bg-slate-200 dark:bg-slate-800 text-slate-500 cursor-not-allowed'
+                          : 'bg-blue-600 hover:bg-blue-700 text-white hover:shadow-md active:scale-95 cursor-pointer'
+                      }`}
                     >
                       <ClipboardCheck className="w-3.5 h-3.5" />
                       <span>
-                        {targetOrder ? `Assigner à ${targetOrder.id}` : 'Choisir ce livreur'}
+                        {targetOrder
+                          ? !isAvailable || courier.isAvailable === false
+                            ? isBusy
+                              ? 'En course'
+                              : 'Hors-ligne'
+                            : `Assigner à ${targetOrder.id}`
+                          : 'Choisir ce livreur'}
                       </span>
                     </button>
                   </div>
@@ -462,7 +482,7 @@ export const LivreurSearchModal: React.FC<LivreurSearchModalProps> = ({
         <div className="p-3 sm:p-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 flex items-center justify-between gap-3 text-xs shrink-0">
           <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400 text-[11px]">
             <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0" />
-            <span>Tous les livreurs de la plateforme sont rigoureusement soumis à la vérification KYC</span>
+            <span>Tous les livreurs affichés sont vérifiés KYC.</span>
           </div>
 
           <button

@@ -105,12 +105,12 @@ export const LandingPage: React.FC = () => {
             <div className="inline-flex items-center gap-2 bg-blue-50 border border-blue-200 px-3.5 py-1.5 rounded-full shadow-xs">
               <Rocket className="w-3.5 h-3.5 text-blue-600 shrink-0" />
               <span className="text-xs font-bold uppercase tracking-wider text-blue-800">
-                La livraison structurée pour le commerce social &amp; e-commerce
+                Livraison structurée pour e-commerce &amp; social
               </span>
             </div>
 
             <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold text-slate-900 tracking-tight leading-tight">
-              Fini le chaos des livraisons sur <span className="text-blue-600">WhatsApp</span> et les réseaux sociaux.
+              Fini le chaos des livraisons sur <span className="text-blue-600">WhatsApp</span>.
             </h1>
 
             <p className="text-lg sm:text-xl text-blue-700 font-bold">
@@ -118,8 +118,7 @@ export const LandingPage: React.FC = () => {
             </p>
 
             <p className="text-base text-slate-600 leading-relaxed max-w-2xl">
-              Connectez vos ventes WhatsApp, Instagram, TikTok et boutique en ligne directement aux livreurs disponibles.
-              Fini les appels interminables, suivez chaque colis de la prise en charge à la preuve de livraison irréfutable.
+              Reliez vos ventes WhatsApp, Instagram et TikTok aux livreurs disponibles avec suivi en direct et preuve de livraison.
             </p>
 
             {/* CTA Buttons */}
@@ -288,7 +287,7 @@ export const LandingPage: React.FC = () => {
             </span>
             <h2 className="text-3xl font-extrabold text-slate-900">Comment ça marche ?</h2>
             <p className="text-slate-600 text-sm">
-              Un processus fluide conçu pour passer d'une commande chat à une remise sécurisée en quelques minutes sans appel superflu.
+              Passez de la commande à la livraison certifiée en quelques minutes.
             </p>
           </div>
 
@@ -299,7 +298,7 @@ export const LandingPage: React.FC = () => {
               </div>
               <h3 className="font-bold text-slate-900 text-base">Créez en 30 secondes</h3>
               <p className="text-xs text-slate-600 leading-relaxed">
-                Importez les infos client depuis WhatsApp ou saisissez l'adresse en un clin d'œil grâce aux suggestions intelligentes.
+                Saisie rapide des infos client et des adresses de livraison.
               </p>
             </div>
 
@@ -309,7 +308,7 @@ export const LandingPage: React.FC = () => {
               </div>
               <h3 className="font-bold text-slate-900 text-base">Attribution instantanée</h3>
               <p className="text-xs text-slate-600 leading-relaxed">
-                Notification envoyée au coursier disponible le plus proche avec un calcul kilométrique et tarifaire transparent.
+                Coursier le plus proche sélectionné avec tarif kilométrique transparent.
               </p>
             </div>
 
@@ -317,9 +316,9 @@ export const LandingPage: React.FC = () => {
               <div className="w-10 h-10 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-base shadow-sm">
                 3
               </div>
-              <h3 className="font-bold text-slate-900 text-base">Suivi dynamique en direct</h3>
+              <h3 className="font-bold text-slate-900 text-base">Suivi en direct</h3>
               <p className="text-xs text-slate-600 leading-relaxed">
-                Chaque étape est actualisée en direct : de l'acceptation jusqu'à l'acheminement avec lien de tracking partageable.
+                Chaque étape mise à jour en temps réel avec lien de suivi partageable.
               </p>
             </div>
 
@@ -329,7 +328,7 @@ export const LandingPage: React.FC = () => {
               </div>
               <h3 className="font-bold text-slate-900 text-base">Preuve sécurisée (POD)</h3>
               <p className="text-xs text-slate-600 leading-relaxed">
-                Validation finale par photo du colis remis, code secret ou signature client numérisée. Zéro contestation possible.
+                Validation par photo du colis, code secret OTP et signature client.
               </p>
             </div>
           </div>
@@ -344,7 +343,7 @@ export const LandingPage: React.FC = () => {
           </span>
           <h2 className="text-3xl font-extrabold text-slate-900">Les 7 statuts normalisés LivraLink</h2>
           <p className="text-slate-600 text-sm">
-            Chaque protagoniste (vendeur, livreur, client final) parle le même langage opérationnel en temps réel.
+            Un statut clair en temps réel pour vendeur, livreur et client.
           </p>
         </div>
 
@@ -354,7 +353,7 @@ export const LandingPage: React.FC = () => {
               <span className="w-3 h-3 rounded-full bg-amber-400"></span>
               <h3 className="font-bold text-slate-900 text-sm">1. En attente</h3>
             </div>
-            <p className="text-xs text-slate-500">Course générée, en cours de diffusion dans le rayon de collecte.</p>
+            <p className="text-xs text-slate-500">Course créée, recherche de livreur en cours.</p>
           </div>
 
           <div className="p-4 bg-white border border-slate-200 rounded-2xl space-y-1.5 shadow-xs">
@@ -362,7 +361,7 @@ export const LandingPage: React.FC = () => {
               <span className="w-3 h-3 rounded-full bg-blue-500"></span>
               <h3 className="font-bold text-slate-900 text-sm">2. Assignée</h3>
             </div>
-            <p className="text-xs text-slate-500">Attribuée à un coursier précis dont le positionnement est idéal.</p>
+            <p className="text-xs text-slate-500">Attribuée au livreur disponible le plus proche.</p>
           </div>
 
           <div className="p-4 bg-white border border-slate-200 rounded-2xl space-y-1.5 shadow-xs">
@@ -370,7 +369,7 @@ export const LandingPage: React.FC = () => {
               <span className="w-3 h-3 rounded-full bg-purple-600"></span>
               <h3 className="font-bold text-slate-900 text-sm">3. Acceptée</h3>
             </div>
-            <p className="text-xs text-slate-500">Le coursier a validé la prise en charge et converge vers le point de retrait.</p>
+            <p className="text-xs text-slate-500">Le coursier est en route vers le point de retrait.</p>
           </div>
 
           <div className="p-4 bg-white border border-slate-200 rounded-2xl space-y-1.5 shadow-xs">
@@ -378,7 +377,7 @@ export const LandingPage: React.FC = () => {
               <span className="w-3 h-3 rounded-full bg-amber-600"></span>
               <h3 className="font-bold text-slate-900 text-sm">4. Colis récupéré</h3>
             </div>
-            <p className="text-xs text-slate-500">Colis scanné au point d'enlèvement du vendeur ou hub logistique.</p>
+            <p className="text-xs text-slate-500">Colis pris en charge chez le vendeur.</p>
           </div>
 
           <div className="p-4 bg-blue-50/60 border-2 border-blue-300 rounded-2xl space-y-1.5 shadow-xs">
@@ -386,7 +385,7 @@ export const LandingPage: React.FC = () => {
               <span className="w-3 h-3 rounded-full bg-blue-600 animate-pulse"></span>
               <h3 className="font-bold text-blue-900 text-sm">5. En cours de livraison</h3>
             </div>
-            <p className="text-xs text-blue-800">Le coursier est sur la route de destination avec tracking actif.</p>
+            <p className="text-xs text-blue-800">Acheminement vers le client avec GPS actif.</p>
           </div>
 
           <div className="p-4 bg-emerald-50/60 border-2 border-emerald-300 rounded-2xl space-y-1.5 shadow-xs">
@@ -394,7 +393,7 @@ export const LandingPage: React.FC = () => {
               <span className="w-3 h-3 rounded-full bg-emerald-600"></span>
               <h3 className="font-bold text-emerald-900 text-sm">6. Livrée (POD validée)</h3>
             </div>
-            <p className="text-xs text-emerald-800">Remise effectuée et clôturée avec preuve de photo ou signature.</p>
+            <p className="text-xs text-emerald-800">Remise validée par OTP, photo et signature.</p>
           </div>
 
           <div className="p-4 bg-red-50/60 border border-red-200 rounded-2xl space-y-1.5 shadow-xs">
@@ -402,7 +401,7 @@ export const LandingPage: React.FC = () => {
               <span className="w-3 h-3 rounded-full bg-red-600"></span>
               <h3 className="font-bold text-red-900 text-sm">7. Échec documenté</h3>
             </div>
-            <p className="text-xs text-red-700">Motif précis obligatoirement renseigné (destinataire absent, numéro erroné).</p>
+            <p className="text-xs text-red-700">Incident signalé avec motif obligatoire.</p>
           </div>
 
           <div className="p-4 bg-slate-900 text-white rounded-2xl flex flex-col justify-center space-y-1">
