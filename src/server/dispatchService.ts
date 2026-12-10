@@ -82,10 +82,11 @@ function normalizeLocationUpdatedAtForApi(value: any): string | undefined {
 
 export async function fetchAllCouriersFromFirestore(activeDb: any): Promise<DispatchCourierInput[]> {
   const usersCol = activeDb.collection('users');
+  const baseQuery = typeof usersCol.where === 'function' ? usersCol.where('role', '==', 'livreur') : usersCol;
   const snap =
-    typeof usersCol.where === 'function'
-      ? await usersCol.where('role', '==', 'livreur').get()
-      : await usersCol.get();
+    typeof baseQuery.limit === 'function'
+      ? await baseQuery.limit(150).get()
+      : await baseQuery.get();
 
   const docs = Array.isArray(snap?.docs) ? snap.docs : [];
   const results: DispatchCourierInput[] = [];

@@ -454,6 +454,9 @@ export function hashDedupDocId(dedupKey: string): string {
   return crypto.createHash('sha256').update(dedupKey.trim()).digest('hex').slice(0, 48);
 }
 
+const SMTP_CONFIG_CACHE_TTL_MS = 60 * 1000;
+const smtpConfigCacheByDb = new WeakMap<object, { config: SmtpRuntimeConfig; expiresAt: number }>();
+
 export function createP1EmailAndConfigService(
   db: P1FirestoreLike | null,
   options: P1EmailServiceOptions = {}
@@ -466,6 +469,7 @@ export function createP1EmailAndConfigService(
     `inst_${process.pid}_${crypto.randomBytes(3).toString('hex')}`;
   const sendMailFn = options.sendMailFn || defaultSendMailViaSmtp;
   const warn = options.onWarn || ((msg: string) => console.warn(msg));
+  let queueQuotaBackoffUntilMs = 0;
 
   // Fallback bounded storage ONLY when Firestore Admin SDK is unavailable (e.g. standalone local unit tests)
   const fallbackEmailsHistory: SentEmailRecord[] = [];
@@ -490,9 +494,16 @@ export function createP1EmailAndConfigService(
       return { ...fallbackSmtpConfig };
     }
 
+    const nowMs = nowFn();
+    const cached = smtpConfigCacheByDb.get(db as unknown as object);
+    if (cached && nowMs < cached.expiresAt) {
+      return { ...cached.config };
+    }
+
     try {
       const snap = await db.collection(P1_COLLECTIONS.SYSTEM_CONFIG).doc(SYSTEM_CONFIG_SMTP_DOC_ID).get();
       if (!snap.exists) {
+        smtpConfigCacheByDb.set(db as unknown as object, { config: envDefault, expiresAt: nowMs + SMTP_CONFIG_CACHE_TTL_MS });
         return envDefault;
       }
       const data = snap.data() || {};
@@ -520,7 +531,7 @@ export function createP1EmailAndConfigService(
         }
       }
 
-      return {
+      const resolvedConfig: SmtpRuntimeConfig = {
         host,
         port,
         user,
@@ -533,6 +544,8 @@ export function createP1EmailAndConfigService(
         hasEncryptedPassInStore,
         decryptionError,
       };
+      smtpConfigCacheByDb.set(db as unknown as object, { config: resolvedConfig, expiresAt: nowMs + SMTP_CONFIG_CACHE_TTL_MS });
+      return resolvedConfig;
     } catch (err: any) {
       warn(`[P1 SMTP CONFIG WARN] Lecture Firestore échouée, bascule env: ${err?.message || err}`);
       return envDefault;
@@ -604,6 +617,7 @@ export function createP1EmailAndConfigService(
     }
 
     await docRef.set(updatePayload, { merge: true });
+    smtpConfigCacheByDb.delete(db as unknown as object);
 
     const effectiveAfter = await getEffectiveSmtpConfig();
     return {
@@ -894,12 +908,32 @@ export function createP1EmailAndConfigService(
     }
 
     const nowMs = nowFn();
+    if (!forceImmediate && nowMs < queueQuotaBackoffUntilMs) {
+      return {
+        processedCount: 0,
+        successCount: 0,
+        failedCount: 0,
+        skippedLockedCount: 0,
+        deferredBackoffCount: 0,
+      };
+    }
+
     const queueCol = db.collection(P1_COLLECTIONS.EMAIL_QUEUE);
 
-    const [queuedSnap, processingSnap] = await Promise.all([
-      queueCol.where('status', '==', 'queued').limit(batchLimit).get(),
-      queueCol.where('status', '==', 'processing').limit(batchLimit).get(),
-    ]);
+    let queuedSnap: P0QuerySnapshot;
+    let processingSnap: P0QuerySnapshot;
+    try {
+      [queuedSnap, processingSnap] = await Promise.all([
+        queueCol.where('status', '==', 'queued').limit(batchLimit).get(),
+        queueCol.where('status', '==', 'processing').limit(batchLimit).get(),
+      ]);
+    } catch (qErr: any) {
+      const msg = String(qErr?.message || qErr || '');
+      if (String(qErr?.code ?? '') === '8' || /RESOURCE_EXHAUSTED|Quota exceeded/i.test(msg)) {
+        queueQuotaBackoffUntilMs = nowMs + 15 * 60 * 1000;
+      }
+      throw qErr;
+    }
 
     const candidates = new Map<string, { docSnap: P0DocumentSnapshot; data: EmailQueueJob }>();
     let skippedLockedCount = 0;

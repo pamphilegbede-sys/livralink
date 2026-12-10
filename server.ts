@@ -487,6 +487,15 @@ const isFirestoreIamDeniedError = (err: any): boolean => {
   return code === '7' || /PERMISSION_DENIED|Missing or insufficient permissions/i.test(msg);
 };
 
+export const isFirestoreQuotaExceededError = (err: any): boolean => {
+  const code = String(err?.code ?? '');
+  const msg = String(err?.message || err?.details || err || '');
+  return code === '8' || /RESOURCE_EXHAUSTED|Quota exceeded/i.test(msg);
+};
+
+const FIRESTORE_QUOTA_ERROR_MESSAGE =
+  'Quota journalier Firestore temporairement dépassé. Veuillez réessayer après réinitialisation (minuit heure du Pacifique) ou passer au plan Blaze dans Firebase Console.';
+
 // =========================================================================
 // POINT 18: JOURNAL D'AUDIT CENTRALISÉ DES ERREURS
 // =========================================================================
@@ -959,14 +968,14 @@ const getP1EmailService = (): P1EmailAndConfigService => {
 if (process.env.NODE_ENV !== 'test') {
   const queueTimer = setInterval(() => {
     getP1EmailService().processEmailQueue({ forceImmediate: false }).catch(() => {});
-  }, 45 * 1000);
+  }, 5 * 60 * 1000);
   if (typeof queueTimer.unref === 'function') queueTimer.unref();
 
   const cleanupTimer = setInterval(() => {
     pruneIpRateLimits();
     getP0Security()?.cleanupExpiredSecurityDocs(25).catch(() => {});
     getP1EmailService().cleanupExpiredP1Docs(25).catch(() => {});
-  }, 10 * 60 * 1000);
+  }, 60 * 60 * 1000);
   if (typeof cleanupTimer.unref === 'function') cleanupTimer.unref();
 }
 
@@ -4042,12 +4051,17 @@ app.get('/api/admin/sync-overview', requireAdminAuthorization as any, async (_re
     };
 
     const activeDb = process.env.NODE_ENV === 'test' && testFirestoreOverride ? testFirestoreOverride : firestoreAdmin;
+    const readCollectionBounded = (name: string, maxDocs = 300) => {
+      if (!activeDb) return Promise.resolve(null);
+      const col = activeDb.collection(name) as any;
+      return typeof col.limit === 'function' ? col.limit(maxDocs).get() : col.get();
+    };
 
     const [usersResult, deliveriesResult, missionsResult, kycResult, authResult] = await Promise.allSettled([
-      activeDb ? activeDb.collection('users').get() : Promise.resolve(null),
-      activeDb ? activeDb.collection('deliveries').get() : Promise.resolve(null),
-      activeDb ? activeDb.collection('priority_missions').get() : Promise.resolve(null),
-      activeDb ? activeDb.collection('kyc').get() : Promise.resolve(null),
+      readCollectionBounded('users', 300),
+      readCollectionBounded('deliveries', 300),
+      readCollectionBounded('priority_missions', 300),
+      readCollectionBounded('kyc', 300),
       firebaseAdminApp ? getAuth(firebaseAdminApp).listUsers(1000) : Promise.resolve(null),
     ]);
 
@@ -4055,8 +4069,17 @@ app.get('/api/admin/sync-overview', requireAdminAuthorization as any, async (_re
       warnings.push('Firestore Admin non initialisé');
     }
 
+    const iterateSnapDocs = (snap: any, cb: (docSnap: any) => void) => {
+      if (!snap) return;
+      if (typeof snap.forEach === 'function') {
+        snap.forEach(cb);
+      } else if (Array.isArray(snap.docs)) {
+        snap.docs.forEach(cb);
+      }
+    };
+
     if (usersResult.status === 'fulfilled' && usersResult.value) {
-      usersResult.value.forEach((docSnap: any) => {
+      iterateSnapDocs(usersResult.value, (docSnap: any) => {
         const data = docSnap.data() || {};
         usersById.set(docSnap.id, {
           id: docSnap.id,
@@ -4069,7 +4092,7 @@ app.get('/api/admin/sync-overview', requireAdminAuthorization as any, async (_re
     }
 
     if (deliveriesResult.status === 'fulfilled' && deliveriesResult.value) {
-      deliveriesResult.value.forEach((docSnap: any) => {
+      iterateSnapDocs(deliveriesResult.value, (docSnap: any) => {
         const data = docSnap.data() || {};
         deliveriesList.push({
           id: data.id || docSnap.id,
@@ -4081,7 +4104,7 @@ app.get('/api/admin/sync-overview', requireAdminAuthorization as any, async (_re
     }
 
     if (missionsResult.status === 'fulfilled' && missionsResult.value) {
-      missionsResult.value.forEach((docSnap: any) => {
+      iterateSnapDocs(missionsResult.value, (docSnap: any) => {
         const data = docSnap.data() || {};
         priorityMissionsList.push({
           id: data.id || docSnap.id,
@@ -4093,7 +4116,7 @@ app.get('/api/admin/sync-overview', requireAdminAuthorization as any, async (_re
     }
 
     if (kycResult.status === 'fulfilled' && kycResult.value) {
-      kycResult.value.forEach((docSnap: any) => {
+      iterateSnapDocs(kycResult.value, (docSnap: any) => {
         const data = docSnap.data() || {};
         kycList.push({
           id: data.id || docSnap.id,
@@ -4312,6 +4335,7 @@ app.post('/api/admin/kyc/decision', requireAdminPermission('kyc.review') as any,
     });
 
     await batch.commit();
+    serverApiResponseCache.delete('couriers:eligible');
 
     // Sync custom claim kycLocked (best-effort) so Storage Rules can enforce lock without named-DB lookups
     if (firebaseAdminApp && process.env.NODE_ENV !== 'test') {
@@ -6101,9 +6125,25 @@ app.get('/api/couriers/eligible', requireVerifiedUser as any, async (_req: Authe
     if (!activeDb) {
       return res.status(503).json({ success: false, code: 'FIRESTORE_UNAVAILABLE', error: 'Firestore Admin SDK indisponible.' });
     }
-    const couriers = await listSanitizedCouriersForVendors(activeDb);
+    const couriers =
+      process.env.NODE_ENV === 'test'
+        ? await listSanitizedCouriersForVendors(activeDb)
+        : (
+            await serverApiResponseCache.getOrLoad(
+              'couriers:eligible',
+              () => listSanitizedCouriersForVendors(activeDb),
+              15_000
+            )
+          ).value;
     return res.json({ success: true, couriers });
   } catch (err: any) {
+    if (isFirestoreQuotaExceededError(err)) {
+      return res.status(503).json({
+        success: false,
+        code: 'FIRESTORE_QUOTA_EXCEEDED',
+        error: FIRESTORE_QUOTA_ERROR_MESSAGE,
+      });
+    }
     if (isFirestoreIamDeniedError(err)) {
       return res.status(503).json({
         success: false,
@@ -6143,6 +6183,7 @@ app.post('/api/couriers/availability', requireVerifiedUser as any, async (req: A
           : undefined,
       zone: typeof body.zone === 'string' ? body.zone : undefined,
     });
+    serverApiResponseCache.delete('couriers:eligible');
     return res.json(result);
   } catch (err: any) {
     if (typeof err?.statusCode === 'number') {
@@ -6151,6 +6192,13 @@ app.post('/api/couriers/availability', requireVerifiedUser as any, async (req: A
         success: false,
         code: dispatchErr.code,
         error: dispatchErr.message,
+      });
+    }
+    if (isFirestoreQuotaExceededError(err)) {
+      return res.status(503).json({
+        success: false,
+        code: 'FIRESTORE_QUOTA_EXCEEDED',
+        error: FIRESTORE_QUOTA_ERROR_MESSAGE,
       });
     }
     if (isFirestoreIamDeniedError(err)) {
@@ -6202,6 +6250,13 @@ app.post('/api/deliveries/:orderId/dispatch/start', requireVerifiedUser as any, 
         error: dispatchErr.message,
       });
     }
+    if (isFirestoreQuotaExceededError(err)) {
+      return res.status(503).json({
+        success: false,
+        code: 'FIRESTORE_QUOTA_EXCEEDED',
+        error: FIRESTORE_QUOTA_ERROR_MESSAGE,
+      });
+    }
     if (isFirestoreIamDeniedError(err)) {
       return res.status(503).json({
         success: false,
@@ -6239,6 +6294,13 @@ app.post('/api/deliveries/:orderId/dispatch/respond', requireVerifiedUser as any
         success: false,
         code: dispatchErr.code,
         error: dispatchErr.message,
+      });
+    }
+    if (isFirestoreQuotaExceededError(err)) {
+      return res.status(503).json({
+        success: false,
+        code: 'FIRESTORE_QUOTA_EXCEEDED',
+        error: FIRESTORE_QUOTA_ERROR_MESSAGE,
       });
     }
     if (isFirestoreIamDeniedError(err)) {
@@ -6282,6 +6344,13 @@ app.post('/api/deliveries/:orderId/dispatch/advance', requireVerifiedUser as any
         success: false,
         code: dispatchErr.code,
         error: dispatchErr.message,
+      });
+    }
+    if (isFirestoreQuotaExceededError(err)) {
+      return res.status(503).json({
+        success: false,
+        code: 'FIRESTORE_QUOTA_EXCEEDED',
+        error: FIRESTORE_QUOTA_ERROR_MESSAGE,
       });
     }
     if (isFirestoreIamDeniedError(err)) {
@@ -6445,12 +6514,14 @@ app.get('/api/public/config', async (_req: Request, res: Response) => {
       updatedAt: bundle.updatedAt || null,
     });
   } catch (err: any) {
-    if (isFirestoreIamDeniedError(err)) {
+    if (isFirestoreIamDeniedError(err) || isFirestoreQuotaExceededError(err)) {
+      const isQuota = isFirestoreQuotaExceededError(err);
       const { bundle } = await loadPlatformConfigBundle(null);
       res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
       return res.json({
         success: true,
-        source: 'defaults_iam_fallback',
+        source: isQuota ? 'defaults_quota_fallback' : 'defaults_iam_fallback',
+        ...(isQuota ? { quotaExceeded: true } : {}),
         config: extractPublicPlatformConfig(bundle),
         updatedAt: null,
       });
@@ -6478,13 +6549,18 @@ app.get('/api/platform/config', requireAuthenticatedUser as any, async (_req: Au
       updatedAt: bundle.updatedAt || null,
     });
   } catch (err: any) {
-    if (isFirestoreIamDeniedError(err)) {
-      console.warn('[PLATFORM CONFIG GET] Bascule sur valeurs par défaut (permissions IAM Firestore indisponibles):', err?.message || err);
+    if (isFirestoreIamDeniedError(err) || isFirestoreQuotaExceededError(err)) {
+      const isQuota = isFirestoreQuotaExceededError(err);
+      console.warn(
+        `[PLATFORM CONFIG GET] Bascule sur valeurs par défaut (${isQuota ? 'quota Firestore dépassé' : 'permissions IAM Firestore indisponibles'}):`,
+        err?.message || err
+      );
       const { bundle } = await loadPlatformConfigBundle(null);
       return res.json({
         success: true,
-        source: 'defaults_iam_fallback',
-        iamPermissionDenied: true,
+        source: isQuota ? 'defaults_quota_fallback' : 'defaults_iam_fallback',
+        iamPermissionDenied: !isQuota,
+        quotaExceeded: isQuota,
         bundle,
         pricingRules: null,
         featureFlags: null,
@@ -7037,6 +7113,13 @@ app.post('/api/deliveries', requireVerifiedUser as any, async (req: Authenticate
       otpCode,
     });
   } catch (err: any) {
+    if (isFirestoreQuotaExceededError(err)) {
+      return res.status(503).json({
+        success: false,
+        code: 'FIRESTORE_QUOTA_EXCEEDED',
+        error: FIRESTORE_QUOTA_ERROR_MESSAGE,
+      });
+    }
     if (isFirestoreIamDeniedError(err)) {
       return res.status(503).json({
         success: false,
@@ -7311,6 +7394,13 @@ app.patch('/api/deliveries/:orderId', requireVerifiedUser as any, async (req: Au
       delivery: txResult.merged,
     });
   } catch (err: any) {
+    if (isFirestoreQuotaExceededError(err)) {
+      return res.status(503).json({
+        success: false,
+        code: 'FIRESTORE_QUOTA_EXCEEDED',
+        error: FIRESTORE_QUOTA_ERROR_MESSAGE,
+      });
+    }
     if (isFirestoreIamDeniedError(err)) {
       return res.status(503).json({
         success: false,
@@ -7399,6 +7489,15 @@ app.post('/api/deliveries/calculate-quote', requireVerifiedUser as any, async (r
       commissionSnapshot: result.commissionSnapshot,
     });
   } catch (err: any) {
+    if (isFirestoreQuotaExceededError(err) || isFirestoreIamDeniedError(err)) {
+      return res.status(503).json({
+        success: false,
+        code: isFirestoreQuotaExceededError(err) ? 'FIRESTORE_QUOTA_EXCEEDED' : 'IAM_PERMISSION_DENIED',
+        error: isFirestoreQuotaExceededError(err)
+          ? FIRESTORE_QUOTA_ERROR_MESSAGE
+          : 'Permissions IAM Firestore insuffisantes pour le calcul tarifaire.',
+      });
+    }
     console.error('[CALCULATE QUOTE ERROR]:', err?.message || err);
     return res.status(500).json({ success: false, error: 'Erreur lors du calcul du devis tarifaire.' });
   }
@@ -7551,6 +7650,20 @@ app.post('/api/deliveries/:orderId/finalize-pricing', requireVerifiedUser as any
       commissionSnapshot: financials.commissionSnapshot,
     });
   } catch (err: any) {
+    if (isFirestoreQuotaExceededError(err)) {
+      return res.status(503).json({
+        success: false,
+        code: 'FIRESTORE_QUOTA_EXCEEDED',
+        error: FIRESTORE_QUOTA_ERROR_MESSAGE,
+      });
+    }
+    if (isFirestoreIamDeniedError(err)) {
+      return res.status(503).json({
+        success: false,
+        code: 'IAM_PERMISSION_DENIED',
+        error: 'Permissions IAM Firestore insuffisantes.',
+      });
+    }
     console.error('[FINALIZE PRICING ERROR]:', err?.message || err);
     return res.status(500).json({ success: false, error: 'Erreur lors du verrouillage tarifaire de la course.' });
   }

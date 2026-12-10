@@ -279,13 +279,13 @@ export function calculateDynamicDeliveryQuote(
     peakSurchargeFCFA,
     deliveryTypeSurchargeFCFA,
     vehicleMultiplier,
-    promoCode: cleanCode || undefined,
+    ...(cleanCode ? { promoCode: cleanCode } : {}),
     promoDiscountFCFA,
     minApplied,
     maxApplied,
     finalDeliveryFeeFCFA: roundedFee,
     source: input.source || 'client_preview',
-    configVersionUpdatedAt: input.configVersionUpdatedAt,
+    ...(input.configVersionUpdatedAt ? { configVersionUpdatedAt: input.configVersionUpdatedAt } : {}),
   };
 }
 
@@ -336,7 +336,7 @@ export function calculateCourierRemuneration(params: {
     return {
       calculatedAt: new Date().toISOString(),
       usedGeneralTariff: true,
-      courierId: params.courierId,
+      ...(params.courierId ? { courierId: params.courierId } : {}),
       grossDeliveryFeeFCFA: deliveryFeeFCFA,
       courierGrossEarningFCFA: courierGross,
       platformCommissionFCFA,
@@ -374,7 +374,7 @@ export function calculateCourierRemuneration(params: {
   return {
     calculatedAt: new Date().toISOString(),
     usedGeneralTariff: false,
-    courierId: params.courierId,
+    ...(params.courierId ? { courierId: params.courierId } : {}),
     grossDeliveryFeeFCFA: deliveryFeeFCFA,
     courierGrossEarningFCFA: baseCoursePay,
     platformCommissionFCFA: commissionCut,
@@ -382,7 +382,7 @@ export function calculateCourierRemuneration(params: {
     fixedBonusFCFA,
     bonusFCFA,
     malusFCFA,
-    malusReason: indiv.malusReason,
+    ...(indiv.malusReason ? { malusReason: indiv.malusReason } : {}),
     netCourierEarningFCFA: net,
   };
 }

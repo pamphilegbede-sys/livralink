@@ -26,6 +26,11 @@ import { computeVirtualWindow } from '../components/common/VirtualList';
 import { rateWebVital } from '../utils/webVitalsRum';
 import { resolvePreferredImageMimeType } from '../utils/fileCompressor';
 import { resilientFetch } from '../services/apiClient';
+import {
+  calculateDynamicDeliveryQuote,
+  calculateCourierRemuneration,
+} from '../utils/pricingCalculator';
+import { fetchAllCouriersFromFirestore } from '../server/dispatchService';
 
 async function startTestServer(): Promise<{ baseUrl: string; close: () => Promise<void> }> {
   const { app } = await import('../../server');
@@ -417,3 +422,126 @@ test('Static critical-render-path, persistent Firestore cache, composite indexes
   assert.ok(collectionsIndexed.has('deliveries'));
   assert.ok(collectionsIndexed.has('wallet_transactions'));
 });
+
+test('Firestore quota handling, undefined-free snapshots, and bounded courier reads', async (t) => {
+  const { baseUrl, close } = await startTestServer();
+  const serverMod = await import('../../server');
+
+  t.after(async () => {
+    serverMod.setTokenVerifierForTests(null);
+    serverMod.setFirestoreAdminForTests(null);
+    await close();
+  });
+
+  await t.test('isFirestoreQuotaExceededError detects code 8 / RESOURCE_EXHAUSTED and ignores IAM code 7', () => {
+    assert.equal(
+      serverMod.isFirestoreQuotaExceededError({ code: 8, message: '8 RESOURCE_EXHAUSTED: Quota exceeded.' }),
+      true
+    );
+    assert.equal(serverMod.isFirestoreQuotaExceededError(new Error('RESOURCE_EXHAUSTED')), true);
+    assert.equal(
+      serverMod.isFirestoreQuotaExceededError({ code: 7, message: '7 PERMISSION_DENIED: Missing permissions.' }),
+      false
+    );
+    assert.equal(serverMod.isFirestoreQuotaExceededError(null), false);
+  });
+
+  await t.test('calculateDynamicDeliveryQuote & calculateCourierRemuneration emit zero undefined values', () => {
+    const quote = calculateDynamicDeliveryQuote({ distanceKm: 5 }, undefined);
+    for (const [key, value] of Object.entries(quote)) {
+      assert.notEqual(value, undefined, `pricingSnapshot.${key} must never be undefined`);
+    }
+    assert.equal('promoCode' in quote, false);
+    assert.equal('configVersionUpdatedAt' in quote, false);
+
+    const remunGeneral = calculateCourierRemuneration({ deliveryFeeFCFA: 500, distanceKm: 5 });
+    for (const [key, value] of Object.entries(remunGeneral)) {
+      assert.notEqual(value, undefined, `remunerationSnapshot(general).${key} must never be undefined`);
+    }
+    assert.equal('courierId' in remunGeneral, false);
+
+    const remunCustom = calculateCourierRemuneration({
+      deliveryFeeFCFA: 800,
+      distanceKm: 6,
+      individualConfig: { useGeneralTariff: false },
+    });
+    for (const [key, value] of Object.entries(remunCustom)) {
+      assert.notEqual(value, undefined, `remunerationSnapshot(custom).${key} must never be undefined`);
+    }
+    assert.equal('malusReason' in remunCustom, false);
+  });
+
+  await t.test('fetchAllCouriersFromFirestore applies .limit(150) on courier query', async () => {
+    let capturedLimit: number | null = null;
+    const mockDb = {
+      collection: () => ({
+        where: () => ({
+          limit: (n: number) => {
+            capturedLimit = n;
+            return { get: async () => ({ docs: [] }) };
+          },
+        }),
+      }),
+    };
+    await fetchAllCouriersFromFirestore(mockDb);
+    assert.equal(capturedLimit, 150);
+  });
+
+  await t.test('HTTP routes surface HTTP 503 FIRESTORE_QUOTA_EXCEEDED or graceful defaults on code 8', async () => {
+    serverMod.setTokenVerifierForTests(async () => ({
+      uid: 'vendor_quota_1',
+      email: 'vendor.quota@livralink.bj',
+      email_verified: true,
+    }));
+
+    const quotaErr: any = new Error('8 RESOURCE_EXHAUSTED: Quota exceeded.');
+    quotaErr.code = 8;
+    const quotaDb = {
+      collection: () => ({
+        limit: () => ({
+          get: async () => {
+            throw quotaErr;
+          },
+        }),
+        get: async () => {
+          throw quotaErr;
+        },
+        doc: () => ({
+          get: async () => {
+            throw quotaErr;
+          },
+          set: async () => {
+            throw quotaErr;
+          },
+        }),
+      }),
+    };
+    serverMod.setFirestoreAdminForTests(quotaDb);
+
+    const cfgRes = await fetch(`${baseUrl}/api/public/config`);
+    assert.equal(cfgRes.status, 200);
+    const cfgBody = await cfgRes.json();
+    assert.equal(cfgBody.success, true);
+    assert.equal(cfgBody.source, 'defaults_quota_fallback');
+    assert.equal(cfgBody.quotaExceeded, true);
+
+    const createRes = await fetch(`${baseUrl}/api/deliveries`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer vendor-quota-tok',
+      },
+      body: JSON.stringify({
+        clientName: 'Client Quota',
+        clientPhone: '+22997001122',
+        pickupLocation: { lat: 6.37, lng: 2.39, commune: 'Cotonou', name: 'Boutique' },
+        dropoffLocation: { lat: 6.38, lng: 2.41, commune: 'Cotonou', name: 'Client' },
+      }),
+    });
+    assert.equal(createRes.status, 503);
+    const createBody = await createRes.json();
+    assert.equal(createBody.success, false);
+    assert.equal(createBody.code, 'FIRESTORE_QUOTA_EXCEEDED');
+  });
+});
+

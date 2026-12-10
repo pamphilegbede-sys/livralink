@@ -2249,7 +2249,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (isAdminAuthenticated) {
       try {
-        const snap = await getDocs(collection(db, 'deliveries'));
+        const snap = await getDocs(query(collection(db, 'deliveries'), limit(200)));
         const list = snap.docs.map((d) => mapFirestoreDeliveryToOrder(d.data(), d.id));
         setDeliveries(list);
         return list;
@@ -2922,14 +2922,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         collectedWarnings.push(`API Admin Sync inaccessible: ${apiErr?.message || 'Erreur réseau'}`);
       }
 
-      // 2. Query Firestore directly via authenticated Client SDK
-      if (auth.currentUser) {
+      // 2. Query Firestore directly via authenticated Client SDK only if server sync failed or reported Firestore/IAM warnings
+      const needsClientFallback =
+        !hasAnyRemoteSource ||
+        collectedWarnings.some((w) =>
+          /users:|deliveries:|priority_missions:|kyc:|IAM Backend|Firestore Admin|API Admin Sync/i.test(w)
+        );
+      if (auth.currentUser && needsClientFallback) {
         try {
           const [usersRes, deliveriesRes, missionsRes, kycRes] = await Promise.allSettled([
-            getDocs(collection(db, 'users')),
-            getDocs(collection(db, 'deliveries')),
-            getDocs(collection(db, 'priority_missions')),
-            getDocs(collection(db, 'kyc')),
+            getDocs(query(collection(db, 'users'), limit(200))),
+            getDocs(query(collection(db, 'deliveries'), limit(200))),
+            getDocs(query(collection(db, 'priority_missions'), limit(200))),
+            getDocs(query(collection(db, 'kyc'), limit(200))),
           ]);
 
           if (usersRes.status === 'fulfilled') {
@@ -3029,7 +3034,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     try {
       const unsubUsers = onSnapshot(
-        collection(db, 'users'),
+        query(collection(db, 'users'), limit(200)),
         (snapshot) => {
           const remoteUsers: FirestoreUserRecord[] = snapshot.docs.map((d) => ({
             id: d.id,
@@ -3046,7 +3051,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!isDirectorModeActive) {
       try {
         const unsubDeliveries = onSnapshot(
-          collection(db, 'deliveries'),
+          query(collection(db, 'deliveries'), limit(200)),
           (snapshot) => {
             if (isDirectorModeActive && currentRoleRef.current === 'vendeur') return;
             const remoteDeliveries = snapshot.docs.map((d) => mapFirestoreDeliveryToOrder(d.data(), d.id));
@@ -3059,7 +3064,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       try {
         const unsubMissions = onSnapshot(
-          collection(db, 'priority_missions'),
+          query(collection(db, 'priority_missions'), limit(200)),
           (snapshot) => {
             if (isDirectorModeActive && currentRoleRef.current === 'vendeur') return;
             const remoteMissions = snapshot.docs.map((d) => mapPriorityMissionToOrder(d.data(), d.id));
@@ -3083,7 +3088,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     try {
       const unsubKyc = onSnapshot(
-        collection(db, 'kyc'),
+        query(collection(db, 'kyc'), limit(200)),
         (snapshot) => {
           const remoteKyc = snapshot.docs.map((d) => mapFirestoreKycToRequest(d.data(), d.id));
           applyRemoteAdminSnapshot([], undefined, remoteKyc);
@@ -3237,8 +3242,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       (isAdminAuthenticated && currentView === 'admin_console');
     if (!shouldPollCouriers) return;
     const intervalId = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       void loadEligibleCouriers();
-    }, 20000);
+    }, 60000);
     return () => window.clearInterval(intervalId);
   }, [firebaseUser?.uid, firebaseUser?.emailVerified, isEmailVerified, userProfile?.role, isAdminAuthenticated, currentView, loadEligibleCouriers]);
 
