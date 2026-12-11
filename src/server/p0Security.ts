@@ -728,14 +728,15 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
             error: 'Statut invalide : le colis doit être récupéré ou en transit avant certification POD.',
           };
         }
+        const hasOptionalPhotoUrl = typeof photoUrl === 'string' && photoUrl.trim().length > 0;
         if (
-          !isTrustedFirebaseStorageUrl(photoUrl, cleanDocId) ||
-          !isTrustedFirebaseStorageUrl(signatureDataUrl, cleanDocId)
+          !isTrustedFirebaseStorageUrl(signatureDataUrl, cleanDocId) ||
+          (hasOptionalPhotoUrl && !isTrustedFirebaseStorageUrl(photoUrl, cleanDocId))
         ) {
           return {
             ok: false as const,
             status: 400,
-            error: 'Les preuves photo et signature doivent être téléchargées dans Firebase Storage avant validation finale.',
+            error: 'La signature tactile du client doit être téléchargée dans Firebase Storage avant validation finale.',
           };
         }
       }
@@ -895,7 +896,7 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
       const statusNote =
         isAdmin && !otpVerified
           ? `Livrée avec succès (Validation Administrative par ${callerEmail || callerUid})`
-          : `Livrée avec succès (Preuve Tri-Facteur certifiée • Signature de ${cleanSigner})`;
+          : `Livrée avec succès (Preuve OTP & Signature certifiée • ${cleanSigner})`;
 
       const podData = {
         type: isAdmin && !otpVerified ? 'admin_override' : 'complete_tri_factor',

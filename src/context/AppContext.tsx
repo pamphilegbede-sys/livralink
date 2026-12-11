@@ -100,7 +100,6 @@ import {
   FirestoreUserRecord,
 } from '../utils/adminReconciliation';
 import {
-  uploadPODPhoto,
   uploadPODSignature,
   uploadKYCDocument,
   cleanupOrphanKYCDocument,
@@ -270,7 +269,7 @@ interface AppContextType {
     methodOrData: 'otp' | 'photo' | 'signature' | 'complete_tri_factor' | {
       otpCode: string;
       podOtpToken?: string;
-      photoUrl: string;
+      photoUrl?: string;
       signatureDataUrl: string;
       signedByName: string;
     },
@@ -4596,7 +4595,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     methodOrData: 'otp' | 'photo' | 'signature' | 'complete_tri_factor' | {
       otpCode: string;
       podOtpToken?: string;
-      photoUrl: string;
+      photoUrl?: string;
       signatureDataUrl: string;
       signedByName: string;
     },
@@ -4630,14 +4629,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const isTriFactorObject = typeof methodOrData === 'object' && methodOrData !== null;
     const cleanDocId = orderId.replace(/[^a-zA-Z0-9_-]/g, '');
 
-    let finalPhotoUrl = isTriFactorObject ? methodOrData.photoUrl : '';
     let finalSigUrl = isTriFactorObject ? methodOrData.signatureDataUrl : '';
     let serverPodData: DeliveryOrder['podData'] | undefined;
     let resolvedStatusNote = isTriFactorObject
-      ? `Livrée avec succès (Preuve Tri-Facteur certifiée • Signature de ${methodOrData.signedByName})`
+      ? `Livrée avec succès (Preuve OTP & Signature certifiée • ${methodOrData.signedByName})`
       : `Livrée avec succès (Preuve ${String(methodOrData).toUpperCase()} validée)`;
 
-    // Real production submission: upload proofs to Firebase Storage (for couriers) and certify atomically via backend
+    // Real production submission: upload signature proof to Firebase Storage (for couriers) and certify atomically via backend
     if (!callerRoleOverride && isTriFactorObject) {
       const currentUser = auth.currentUser;
       if (!currentUser) {
@@ -4649,30 +4647,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const isAdminDirectOverride = isAdminAuthenticated && activeRole === 'admin';
 
       if (!isAdminDirectOverride) {
-        if (!finalPhotoUrl || !finalSigUrl || !methodOrData.signedByName?.trim()) {
-          const reason = 'Les 3 preuves (OTP vérifié, photo directe, signature tactile et nom) sont obligatoires.';
+        if (!finalSigUrl || !methodOrData.signedByName?.trim()) {
+          const reason = 'Les 2 preuves (code OTP vérifié, signature tactile et nom) sont obligatoires.';
           showToast(reason, 'error');
           return { success: false, reason };
         }
 
         try {
-          finalPhotoUrl = await uploadPODPhoto(cleanDocId, finalPhotoUrl);
           finalSigUrl = await uploadPODSignature(cleanDocId, finalSigUrl);
         } catch (uploadErr: any) {
-          const reason = uploadErr?.message || 'Échec du téléversement des preuves vers Firebase Storage.';
+          const reason = uploadErr?.message || 'Échec du téléversement de la signature vers Firebase Storage.';
           showToast(reason, 'error');
           return { success: false, reason };
         }
       } else {
         try {
-          if (finalPhotoUrl && (finalPhotoUrl.startsWith('data:') || finalPhotoUrl.startsWith('blob:'))) {
-            finalPhotoUrl = await uploadPODPhoto(cleanDocId, finalPhotoUrl);
-          }
           if (finalSigUrl && (finalSigUrl.startsWith('data:') || finalSigUrl.startsWith('blob:'))) {
             finalSigUrl = await uploadPODSignature(cleanDocId, finalSigUrl);
           }
         } catch (uploadErr: any) {
-          const reason = uploadErr?.message || 'Échec du téléversement des preuves vers Firebase Storage.';
+          const reason = uploadErr?.message || 'Échec du téléversement de la signature vers Firebase Storage.';
           showToast(reason, 'error');
           return { success: false, reason };
         }
@@ -4689,7 +4683,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           body: JSON.stringify({
             otpCode: methodOrData.otpCode,
             podOtpToken: methodOrData.podOtpToken,
-            photoUrl: finalPhotoUrl,
+            photoUrl: '',
             signatureDataUrl: finalSigUrl,
             signedByName: (methodOrData.signedByName || orderToUpdate?.clientName || 'Destinataire').trim(),
           }),
@@ -4717,7 +4711,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             type: 'complete_tri_factor',
             otpCode: methodOrData.otpCode ? '••••' : undefined,
             otpVerified: true,
-            photoUrl: finalPhotoUrl,
             signatureDataUrl: finalSigUrl,
             signedByName: methodOrData.signedByName,
             validatedAt: nowTime,
@@ -4737,9 +4730,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               return {
                 ...s,
                 status: 'completed' as const,
-                title: 'Livrée (POD Tri-Facteur certifiée)',
+                title: 'Livrée (POD OTP & Signature certifiée)',
                 description: isTriFactorObject
-                  ? `Certifiée à ${nowTime} : OTP vérifié, Photo & Signature (${methodOrData.signedByName})`
+                  ? `Certifiée à ${nowTime} : Code OTP vérifié & Signature (${methodOrData.signedByName})`
                   : `Validation effectuée à ${nowTime}`,
                 timestamp: nowTime
               };
@@ -4775,7 +4768,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'system',
       `Preuve de livraison certifiée ${orderId}`,
       isTriFactorObject
-        ? `Validation Tri-Facteur obligatoire (OTP vérifié, Photo directe sans visage, Signature de ${methodOrData.signedByName})`
+        ? `Validation POD obligatoire (Code OTP vérifié & Signature de ${methodOrData.signedByName})`
         : `Validation par ${methodOrData}`
     );
     addNotification({

@@ -85,7 +85,7 @@ export const VENDEUR_FAQ_DATA: FAQItem[] = [
     category: 'pod',
     categoryLabel: 'Preuve de Livraison (POD)',
     question: 'Qu\'est-ce que la Preuve de Livraison POD et comment garantit-elle mes colis ?',
-    answer: 'La Preuve de Livraison (POD) est un système d\'authentification tri-facteur. Lors de la remise du colis, le livreur saisit le code OTP confidentiel à 4 chiffres généré pour le client, prend une photo horodatée du colis et recueille la signature numérique du destinataire.',
+    answer: 'La Preuve de Livraison (POD) est un système d\'authentification à double preuve. Lors de la remise du colis, le livreur saisit le code OTP confidentiel à 4 chiffres généré pour le client et recueille la signature numérique du destinataire.',
     keyPoints: [
       'Code secret OTP envoyé par SMS / WhatsApp au client',
       'Horodatage certifié et coordonnées GPS au moment de la livraison',

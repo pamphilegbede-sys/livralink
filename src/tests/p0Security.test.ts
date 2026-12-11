@@ -383,6 +383,40 @@ test('P0-B Multi-Instance Delivery POD OTP & Single-Use POD Token', async (t) =>
       signedByName: 'Client Test',
     });
     assert.equal(ownOrderRes.ok, true);
+
+    // POD completion with OTP + Signature ONLY (without photoUrl) must succeed
+    await seedDelivery('LL-101C', 'en_cours', 'courier_1');
+    const vResC = await instanceA.verifyDeliveryPodOtp({
+      cleanDocId: 'LL-101C',
+      callerUid: 'courier_1',
+      isAdmin: false,
+      rawCode: '4829',
+    });
+    assert.equal(vResC.ok, true);
+    if (!vResC.ok) return;
+
+    const missingSigRes = await instanceA.completeDeliveryPod({
+      cleanDocId: 'LL-101C',
+      callerUid: 'courier_1',
+      isAdmin: false,
+      podOtpToken: vResC.podOtpToken,
+      photoUrl: '',
+      signatureDataUrl: '',
+      signedByName: 'Client Sans Signature',
+    });
+    assert.equal(missingSigRes.ok, false);
+    if (!missingSigRes.ok) assert.equal(missingSigRes.status, 400);
+
+    const otpAndSigOnlyRes = await instanceA.completeDeliveryPod({
+      cleanDocId: 'LL-101C',
+      callerUid: 'courier_1',
+      isAdmin: false,
+      podOtpToken: vResC.podOtpToken,
+      photoUrl: '',
+      signatureDataUrl: `/api/pod/media?path=${encodeURIComponent('pod/LL-101C/sig_1.png')}`,
+      signedByName: 'Client OTP Signature',
+    });
+    assert.equal(otpAndSigOnlyRes.ok, true);
   });
 
   await t.test('2. Unassigned courier, ineligible status, and 5 failed attempts across instances are blocked', async () => {

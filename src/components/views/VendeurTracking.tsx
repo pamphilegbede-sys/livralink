@@ -19,7 +19,6 @@ import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import {
   BadgeCheck,
   Bike,
-  Camera,
   Check,
   Copy,
   Crosshair,
@@ -494,7 +493,7 @@ export const VendeurTracking: React.FC = () => {
                 )}
               </div>
 
-              {/* Certificat de Livraison POD Tri-Facteur (affiché si la course est livrée) */}
+              {/* Certificat de Livraison POD (affiché si la course est livrée) */}
               {currentOrder.status === 'livree' && currentOrder.podData && (
                 <div className="p-5 rounded-3xl bg-gradient-to-r from-emerald-50 via-teal-50 to-blue-50 dark:from-emerald-950/40 dark:via-teal-950/30 dark:to-blue-950/30 border-2 border-emerald-300 dark:border-emerald-800/70 shadow-sm space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-emerald-200 dark:border-emerald-800/60">
@@ -504,9 +503,9 @@ export const VendeurTracking: React.FC = () => {
                       </span>
                       <div>
                         <h4 className="font-black text-slate-900 dark:text-white text-sm flex items-center gap-2 flex-wrap">
-                          <span>Certificat de Livraison Tri-Facteur Validé</span>
+                          <span>Certificat de Livraison POD Validé</span>
                           <span className="px-2 py-0.5 rounded-full bg-emerald-200 dark:bg-emerald-900/70 text-emerald-900 dark:text-emerald-200 text-[10px] font-extrabold">
-                            3/3 Preuves Conformes
+                            2/2 Preuves Conformes
                           </span>
                         </h4>
                         <p className="text-xs text-slate-600 dark:text-slate-300">
@@ -516,8 +515,8 @@ export const VendeurTracking: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* The 3 proofs displayed side by side */}
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {/* The 2 proofs displayed side by side */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {/* Proof 1: OTP */}
                     <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800/60 shadow-2xs space-y-2">
                       <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-100">
@@ -537,43 +536,13 @@ export const VendeurTracking: React.FC = () => {
                       </p>
                     </div>
 
-                    {/* Proof 2: Direct live photo without face */}
+                    {/* Proof 2: Tactile signature & Signer Name */}
                     <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800/60 shadow-2xs space-y-2">
                       <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-100">
                         <span className="w-5 h-5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 flex items-center justify-center">
                           <Check className="w-3 h-3" />
                         </span>
-                        <span>2. Photo Directe Colis</span>
-                      </div>
-                      <div className="h-24 rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 relative group">
-                        {currentOrder.podData.photoUrl ? (
-                          <AuthorizedMediaImage
-                            src={currentOrder.podData.photoUrl}
-                            alt="Photo certifiée du colis en direct"
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 text-xs">
-                            <Camera className="w-6 h-6 text-emerald-600 dark:text-emerald-400 mb-1" />
-                            <span>Photo prise en direct</span>
-                          </div>
-                        )}
-                        <span className="absolute bottom-1 right-1 bg-black/60 text-white text-[9px] px-1.5 py-0.5 rounded font-bold">
-                          Sans visage
-                        </span>
-                      </div>
-                      <p className="text-[10px] text-slate-500 dark:text-slate-400 text-center">
-                        Colis photographié en mains propres
-                      </p>
-                    </div>
-
-                    {/* Proof 3: Tactile signature & Signer Name */}
-                    <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800/60 shadow-2xs space-y-2">
-                      <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-100">
-                        <span className="w-5 h-5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 flex items-center justify-center">
-                          <Check className="w-3 h-3" />
-                        </span>
-                        <span>3. Signature &amp; Nom</span>
+                        <span>2. Signature &amp; Nom</span>
                       </div>
                       <div className="h-24 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex flex-col items-center justify-center p-2">
                         {currentOrder.podData.signatureDataUrl ? (

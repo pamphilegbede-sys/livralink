@@ -9,7 +9,6 @@ import {
   BadgeCheck,
   Banknote,
   BarChart3,
-  Camera,
   Check,
   CheckCircle2,
   Clock,
@@ -576,7 +575,7 @@ export const LivreurDeliveryHistory: React.FC<{
                 </div>
                 <div>
                   <h3 className="font-extrabold text-slate-900 dark:text-white text-base">
-                    Preuve de Livraison (POD Tri-Facteur)
+                    Preuve de Livraison (OTP &amp; Signature)
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">
                     Commande {inspectPodOrder.id}
@@ -604,23 +603,6 @@ export const LivreurDeliveryHistory: React.FC<{
                       : (inspectPodOrder.podData?.otpVerified ? '•••• (Certifié OTP)' : 'Non renseigné')}
                   </span>
                 </p>
-              </div>
-
-              {/* Photo Proof */}
-              <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800 space-y-1.5">
-                <p className="text-[10px] font-bold text-slate-400 uppercase">Photo Horodatée du Colis Remis</p>
-                {inspectPodOrder.podData?.photoUrl ? (
-                  <AuthorizedMediaImage
-                    src={inspectPodOrder.podData.photoUrl}
-                    alt="Preuve photo colis"
-                    className="w-full h-40 object-cover rounded-xl border border-slate-200 dark:border-slate-700"
-                  />
-                ) : (
-                  <div className="w-full h-32 rounded-xl bg-slate-200 dark:bg-slate-700 flex items-center justify-center gap-2 text-slate-500 font-medium">
-                    <Camera className="w-4 h-4" />
-                    <span>Photo horodatée certifiée en base de données</span>
-                  </div>
-                )}
               </div>
 
               {/* Signature Proof */}

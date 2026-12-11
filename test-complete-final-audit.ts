@@ -317,18 +317,18 @@ async function runFullAudit() {
     recordCheck('FNC-03', 'FUNCTIONAL', 'Partage WhatsApp', false, err.message);
   }
 
-  // 3.4 Preuve de Livraison (POD) Multi-Modes (Photo, Signature, OTP)
+  // 3.4 Preuve de Livraison (POD) Double Preuve (Code OTP & Signature)
   try {
     const podModal = fs.readFileSync(path.resolve(process.cwd(), 'src/components/modals/PODValidationModal.tsx'), 'utf8');
-    const hasPhoto = podModal.includes('photo');
+    const hasNoCameraCapture = !podModal.includes('Prendre la photo en direct');
     const hasSig = podModal.includes('signature');
     const hasOtp = podModal.includes('otp');
     recordCheck(
       'FNC-04',
       'FUNCTIONAL',
-      'Validation de Preuve de Livraison (POD) Multi-Garanties',
-      hasPhoto && hasSig && hasOtp,
-      'Prise en charge complète de la photo du colis, signature manuscrite sur canvas et code secret OTP.'
+      'Validation de Preuve de Livraison (POD) OTP & Signature',
+      hasNoCameraCapture && hasSig && hasOtp,
+      'Prise en charge de la signature manuscrite sur canvas et du code secret OTP (sans capture photo).'
     );
   } catch (err: any) {
     recordCheck('FNC-04', 'FUNCTIONAL', 'Preuve POD', false, err.message);

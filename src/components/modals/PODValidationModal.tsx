@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { auth } from '../../firebase/config';
 import { AuthorizedMediaImage } from '../common/AuthorizedMediaImage';
@@ -7,23 +7,19 @@ import {
   ArrowLeft,
   ArrowRight,
   BadgeCheck,
-  Camera,
   Check,
   CheckCircle2,
   Circle,
   Clock,
-  Hand,
   Hash,
   Info,
   Lock,
   PenLine,
   PenTool,
-  RotateCcw,
   ShieldCheck,
   Smartphone,
   Trash2,
   UserCog,
-  VideoOff,
   X,
 } from 'lucide-react';
 
@@ -46,11 +42,10 @@ export const PODValidationModal: React.FC = () => {
   const isSeller = !isAdminDirect && (currentRole === 'vendeur' || userProfile?.role === 'vendeur');
 
   const requireOtp = featureFlags?.requireOtpPOD ?? true;
-  const requirePhoto = featureFlags?.requireLivePhotoPOD ?? true;
   const requireSignature = featureFlags?.requireTactileSignaturePOD ?? true;
 
-  // Wizard state: 1 = OTP, 2 = Photo Directe, 3 = Signature Client & Nom
-  const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(1);
+  // Wizard state: 1 = OTP, 2 = Signature Client & Nom
+  const [currentStep, setCurrentStep] = useState<1 | 2>(1);
 
   // --- Step 1: Code OTP state ---
   const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '']);
@@ -65,16 +60,7 @@ export const PODValidationModal: React.FC = () => {
     useRef<HTMLInputElement>(null),
   ];
 
-  // --- Step 2: Live Camera Direct Photo state ---
-  const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
-  const [isCameraActive, setIsCameraActive] = useState(false);
-  const [cameraError, setCameraError] = useState<string | null>(null);
-  const [isCapturing, setIsCapturing] = useState(false);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const directFileInputRef = useRef<HTMLInputElement>(null);
-
-  // --- Step 3: Tactile Signature & Recipient Name state ---
+  // --- Step 2: Tactile Signature & Recipient Name state ---
   const [signerName, setSignerName] = useState(selectedDelivery?.clientName || '');
   const [hasSignaturePoints, setHasSignaturePoints] = useState(false);
   const [signatureDataUrl, setSignatureDataUrl] = useState<string | null>(null);
@@ -94,8 +80,6 @@ export const PODValidationModal: React.FC = () => {
       setIsVerifyingOtp(false);
       setPodOtpToken(null);
       setOtpError(null);
-      setPhotoDataUrl(null);
-      setCameraError(null);
       setSignerName(selectedDelivery.clientName || '');
       setHasSignaturePoints(false);
       setSignatureDataUrl(null);
@@ -103,130 +87,8 @@ export const PODValidationModal: React.FC = () => {
       if (isSeller) {
         void fetchOrderPrivateOtp(selectedDelivery.id);
       }
-    } else {
-      stopCameraStream();
     }
   }, [isPODModalOpen, selectedDelivery, isSeller, fetchOrderPrivateOtp]);
-
-  // Clean camera stream on unmount
-  useEffect(() => {
-    return () => {
-      stopCameraStream();
-    };
-  }, []);
-
-  const stopCameraStream = useCallback(() => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
-    }
-    setIsCameraActive(false);
-  }, []);
-
-  // Initialize camera when reaching Step 2
-  const startCamera = useCallback(async () => {
-    setCameraError(null);
-    try {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        throw new Error('getUserMedia non disponible');
-      }
-
-      let stream: MediaStream;
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' } },
-          audio: false,
-        });
-      } catch (firstErr) {
-        // Retry with basic video constraints
-        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-      }
-
-      streamRef.current = stream;
-      setIsCameraActive(true);
-
-      // Retry assigning srcObject to videoRef when DOM element renders
-      const bindVideo = (attemptsLeft: number) => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          videoRef.current.play().catch((playErr) => console.warn('Video play error:', playErr));
-        } else if (attemptsLeft > 0) {
-          setTimeout(() => bindVideo(attemptsLeft - 1), 100);
-        }
-      };
-      bindVideo(10);
-    } catch (err: unknown) {
-      console.warn('getUserMedia camera stream failed, enabling native mobile camera trigger:', err);
-      setIsCameraActive(false);
-      setCameraError('Caméra directe indisponible dans le navigateur. Utilisez le bouton "Caméra mobile" ci-dessous pour prendre une photo réelle du colis.');
-    }
-  }, []);
-
-  useEffect(() => {
-    if (currentStep === 2 && !photoDataUrl) {
-      startCamera();
-    } else {
-      stopCameraStream();
-    }
-  }, [currentStep, photoDataUrl, startCamera, stopCameraStream]);
-
-  // Handle direct snapshot capture from live video
-  const takeDirectSnapshot = () => {
-    if (!videoRef.current && !streamRef.current) {
-      setCameraError('Flux caméra inactif. Activez la caméra ou utilisez "Caméra mobile".');
-      return;
-    }
-    setIsCapturing(true);
-
-    try {
-      const video = videoRef.current;
-      const canvas = document.createElement('canvas');
-      canvas.width = video?.videoWidth || 640;
-      canvas.height = video?.videoHeight || 480;
-      const ctx = canvas.getContext('2d');
-
-      if (ctx && video && video.videoWidth > 0) {
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-
-        // Watermark: Timestamp + Live certification mark
-        const now = new Date().toLocaleString('fr-FR');
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
-        ctx.fillRect(0, canvas.height - 38, canvas.width, 38);
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 14px sans-serif';
-        ctx.fillText(`LIVRALINK POD • ${selectedDelivery?.id} • ${now} • SANS VISAGE`, 14, canvas.height - 14);
-
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-        setPhotoDataUrl(dataUrl);
-        stopCameraStream();
-        showToast('Photo du colis capturée en direct avec succès !', 'success');
-      } else {
-        setCameraError('Image vidéo indisponible. Utilisez "Caméra mobile" pour capturer la photo du colis.');
-      }
-    } catch (err) {
-      console.error('Snapshot failed:', err);
-      setCameraError('Échec de capture directe. Utilisez "Caméra mobile".');
-    } finally {
-      setIsCapturing(false);
-    }
-  };
-
-  // Fallback for native devices: direct camera capture only
-  const handleDirectCaptureFallback = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const dataUrl = event.target?.result as string;
-      if (dataUrl) {
-        setPhotoDataUrl(dataUrl);
-        setCameraError(null);
-        showToast('Photo directe enregistrée', 'success');
-      }
-    };
-    reader.readAsDataURL(file);
-  };
 
   // --- OTP Verification Logic ---
   const handleOtpChange = (index: number, value: string) => {
@@ -308,7 +170,7 @@ export const PODValidationModal: React.FC = () => {
 
   // --- High-Sensitivity Tactile Canvas Drawing ---
   useEffect(() => {
-    if (currentStep === 3) {
+    if (currentStep === 2) {
       // Setup canvas with high DPI for retina sharp handwriting
       const timer = setTimeout(() => {
         const canvas = canvasRef.current;
@@ -417,34 +279,27 @@ export const PODValidationModal: React.FC = () => {
       return;
     }
 
-    if (requirePhoto && !photoDataUrl) {
-      showToast('La photo du colis prise en direct est obligatoire.', 'error');
-      setCurrentStep(2);
-      return;
-    }
-
     const trimmedSigner = signerName.trim();
     if (requireSignature && !trimmedSigner) {
       showToast('Veuillez renseigner le nom et prénom du signataire.', 'error');
-      setCurrentStep(3);
+      setCurrentStep(2);
       return;
     }
 
     if (requireSignature && (!hasSignaturePoints || !signatureDataUrl)) {
       showToast('La signature tactile du destinataire est obligatoire.', 'error');
-      setCurrentStep(3);
+      setCurrentStep(2);
       return;
     }
 
     setIsSubmitting(true);
-    stopCameraStream();
 
     const fullCode = otpDigits.join('');
     try {
       const result = await validatePOD(selectedDelivery.id, {
         otpCode: fullCode,
         podOtpToken: podOtpToken || undefined,
-        photoUrl: photoDataUrl || '',
+        photoUrl: '',
         signatureDataUrl: signatureDataUrl || '',
         signedByName: trimmedSigner,
       });
@@ -478,10 +333,8 @@ export const PODValidationModal: React.FC = () => {
         : selectedDelivery.otpCode) ||
       (selectedDelivery.podData?.otpVerified ? '•••• (Certifié)' : '—');
     const isOtpRecorded = isDelivered || Boolean(selectedDelivery.podData?.otpVerified || selectedDelivery.podData?.otpCode);
-    const photoUrl = selectedDelivery.podData?.photoUrl;
     const signatureUrl = selectedDelivery.podData?.signatureDataUrl;
     const signedByName = selectedDelivery.podData?.signedByName || selectedDelivery.clientName;
-    const validatedAt = selectedDelivery.podData?.validatedAt || selectedDelivery.createdAt;
 
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-md animate-fade-in overflow-y-auto font-['Plus_Jakarta_Sans']">
@@ -523,12 +376,12 @@ export const PODValidationModal: React.FC = () => {
             <div>
               <strong className="block font-bold">Contrôle de conformité Vendeur (Lecture seule) :</strong>
               <p className="text-[11px] text-blue-800 dark:text-blue-300 mt-0.5 leading-relaxed">
-                Vous pouvez vérifier si le code OTP a été correctement enregistré par le client, si le livreur a pris la photo du colis et si le client a signé le certificat. Aucune modification ne peut être effectuée par le vendeur.
+                Vous pouvez vérifier si le code OTP a été correctement enregistré par le client et si le client a signé le certificat. Aucune modification ne peut être effectuée par le vendeur.
               </p>
             </div>
           </div>
 
-          {/* 3 Proof Verification Items */}
+          {/* 2 Proof Verification Items */}
           <div className="space-y-4">
             
             {/* 1. Code OTP Verification */}
@@ -568,54 +421,11 @@ export const PODValidationModal: React.FC = () => {
               )}
             </div>
 
-            {/* 2. Photo Verification */}
+            {/* 2. Client Signature Verification */}
             <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 font-bold text-xs text-slate-900 dark:text-white">
                   <span className="w-6 h-6 rounded-full bg-blue-100 dark:bg-blue-900/80 text-blue-700 dark:text-blue-300 flex items-center justify-center text-[11px]">2</span>
-                  <span>Photo du colis prise par le livreur</span>
-                </div>
-                <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold inline-flex items-center gap-1 ${
-                  photoUrl || isDelivered
-                    ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
-                    : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800'
-                }`}>
-                  {photoUrl || isDelivered ? <CheckCircle2 className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
-                  <span>{photoUrl || isDelivered ? 'Photo Enregistrée' : 'En attente photo'}</span>
-                </span>
-              </div>
-
-              {photoUrl ? (
-                <div className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 max-h-48 bg-slate-900 flex items-center justify-center">
-                  <AuthorizedMediaImage src={photoUrl} alt="Photo preuve colis" className="w-full max-h-48 object-cover" />
-                  <div className="absolute bottom-0 inset-x-0 p-2 bg-gradient-to-t from-black/80 via-black/40 to-transparent text-[10px] text-white font-mono flex items-center justify-between">
-                    <span>LIVRALINK POD • {selectedDelivery.id}</span>
-                    <span>CERTIFIÉ EN DIRECT</span>
-                  </div>
-                </div>
-              ) : isDelivered ? (
-                <div className="p-3 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 space-y-1">
-                  <div className="font-bold flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
-                    <Camera className="w-4 h-4" />
-                    <span>Photo du colis enregistrée par le livreur</span>
-                  </div>
-                  <p className="text-[11px] text-slate-500">
-                    Prise de vue du colis en direct enregistrée avec succès lors de la remise au destinataire.
-                  </p>
-                </div>
-              ) : (
-                <div className="p-3.5 bg-white dark:bg-slate-900 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-center text-xs text-slate-500">
-                  <Camera className="w-6 h-6 text-slate-400 mx-auto mb-1" />
-                  <span>La photo du colis sera prise en direct par le livreur lors de la livraison.</span>
-                </div>
-              )}
-            </div>
-
-            {/* 3. Client Signature Verification */}
-            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 font-bold text-xs text-slate-900 dark:text-white">
-                  <span className="w-6 h-6 rounded-full bg-blue-100 dark:bg-blue-900/80 text-blue-700 dark:text-blue-300 flex items-center justify-center text-[11px]">3</span>
                   <span>Signature tactile du client</span>
                 </div>
                 <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold inline-flex items-center gap-1 ${
@@ -704,7 +514,7 @@ export const PODValidationModal: React.FC = () => {
           selectedDelivery.id,
           {
             otpCode: '',
-            photoUrl: selectedDelivery.podData?.photoUrl || '',
+            photoUrl: '',
             signatureDataUrl: selectedDelivery.podData?.signatureDataUrl || '',
             signedByName: signerName.trim() || selectedDelivery.clientName || 'Destinataire',
           },
@@ -793,7 +603,6 @@ export const PODValidationModal: React.FC = () => {
 
   const isAllComplete =
     (!requireOtp || isOtpVerified) &&
-    (!requirePhoto || Boolean(photoDataUrl)) &&
     (!requireSignature || (hasSignaturePoints && Boolean(signerName.trim())));
 
   return (
@@ -816,10 +625,7 @@ export const PODValidationModal: React.FC = () => {
             </div>
           </div>
           <button
-            onClick={() => {
-              stopCameraStream();
-              setIsPODModalOpen(false);
-            }}
+            onClick={() => setIsPODModalOpen(false)}
             className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl transition-colors cursor-pointer"
             title="Fermer la fenêtre"
           >
@@ -827,16 +633,16 @@ export const PODValidationModal: React.FC = () => {
           </button>
         </div>
 
-        {/* 3 Mandatory Steps Navigation Bar */}
+        {/* 2 Mandatory Steps Navigation Bar */}
         <div className="space-y-2">
           <div className="flex items-center justify-between text-xs font-bold text-slate-600 dark:text-slate-300">
-            <span>3 Preuves Obligatoires de Remise</span>
+            <span>2 Preuves Obligatoires de Remise</span>
             <span className="text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800">
-              {Number(isOtpVerified) + Number(Boolean(photoDataUrl)) + Number(hasSignaturePoints && Boolean(signerName.trim()))}/3 validées
+              {Number(isOtpVerified) + Number(hasSignaturePoints && Boolean(signerName.trim()))}/2 validées
             </span>
           </div>
 
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-2">
             {/* Step 1 Tab Button */}
             <button
               type="button"
@@ -865,27 +671,6 @@ export const PODValidationModal: React.FC = () => {
               className={`py-2 px-2.5 rounded-xl text-xs font-bold flex flex-col items-center justify-center gap-1 transition-all border cursor-pointer ${
                 currentStep === 2
                   ? 'bg-blue-600 text-white border-blue-600 shadow-md ring-2 ring-blue-200 dark:ring-blue-900/50'
-                  : photoDataUrl
-                  ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              <div className="flex items-center gap-1">
-                {photoDataUrl ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Camera className="w-3.5 h-3.5" />}
-                <span>2. Photo Directe</span>
-              </div>
-              <span className="text-[10px] font-medium opacity-90">
-                {photoDataUrl ? 'Capturée' : 'Sans visage'}
-              </span>
-            </button>
-
-            {/* Step 3 Tab Button */}
-            <button
-              type="button"
-              onClick={() => setCurrentStep(3)}
-              className={`py-2 px-2.5 rounded-xl text-xs font-bold flex flex-col items-center justify-center gap-1 transition-all border cursor-pointer ${
-                currentStep === 3
-                  ? 'bg-blue-600 text-white border-blue-600 shadow-md ring-2 ring-blue-200 dark:ring-blue-900/50'
                   : hasSignaturePoints && signerName.trim()
                   ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700'
@@ -893,7 +678,7 @@ export const PODValidationModal: React.FC = () => {
             >
               <div className="flex items-center gap-1">
                 {hasSignaturePoints && signerName.trim() ? <CheckCircle2 className="w-3.5 h-3.5" /> : <PenTool className="w-3.5 h-3.5" />}
-                <span>3. Signature</span>
+                <span>2. Signature</span>
               </div>
               <span className="text-[10px] font-medium opacity-90">
                 {hasSignaturePoints ? 'Signé' : 'Tactile & Nom'}
@@ -982,174 +767,15 @@ export const PODValidationModal: React.FC = () => {
                 onClick={() => setCurrentStep(2)}
                 className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm active:scale-95"
               >
-                <span>Continuer vers Étape 2 (Photo Directe)</span>
+                <span>Continuer vers Étape 2 (Signature)</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
         )}
 
-        {/* STEP 2: Live Direct Camera Photo Panel */}
+        {/* STEP 2: Tactile Sensitive Signature & Recipient Name */}
         {currentStep === 2 && (
-          <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-b from-slate-900 to-slate-950 text-white space-y-4 shadow-inner">
-            <div className="flex items-start justify-between gap-2">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-ping"></span>
-                  <h4 className="font-extrabold text-white text-sm">
-                    Étape 2 : Photo Directe du Colis (Sans Visage)
-                  </h4>
-                </div>
-                <p className="text-xs text-slate-300">
-                  Prenez la photo directement en cadrant le colis avec le client, <strong>sans son visage</strong>.
-                </p>
-              </div>
-
-              {photoDataUrl && (
-                <span className="px-2.5 py-1 bg-emerald-500/20 text-emerald-400 border border-emerald-500/50 rounded-full text-[10px] font-bold shrink-0 inline-flex items-center gap-1">
-                  <Check className="w-3 h-3" />
-                  <span>Photo validée</span>
-                </span>
-              )}
-            </div>
-
-            {/* Camera Viewport or Captured Preview */}
-            <div className="relative rounded-2xl overflow-hidden bg-black aspect-video max-h-[260px] flex items-center justify-center border-2 border-slate-700">
-              {photoDataUrl ? (
-                // Captured Photo View
-                <div className="relative w-full h-full">
-                  <img
-                    src={photoDataUrl}
-                    alt="Photo directe du colis certifié"
-                    loading="lazy"
-                    decoding="async"
-                    className="w-full h-full object-cover"
-                  />
-                  <div className="absolute top-2 left-2 bg-emerald-600/90 text-white px-2.5 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 shadow-md">
-                    <BadgeCheck className="w-3.5 h-3.5" />
-                    <span>Photo certifiée horodatée</span>
-                  </div>
-                </div>
-              ) : isCameraActive ? (
-                // Live Stream Video
-                <div className="relative w-full h-full flex items-center justify-center">
-                  <video
-                    ref={videoRef}
-                    autoPlay
-                    playsInline
-                    muted
-                    className="w-full h-full object-cover"
-                  />
-                  {/* Viewfinder Overlay Guide */}
-                  <div className="absolute inset-4 border-2 border-dashed border-white/60 rounded-xl pointer-events-none flex flex-col justify-between p-2">
-                    <div className="text-center bg-black/60 text-amber-300 font-bold text-[10px] py-1 px-2 rounded-md self-center backdrop-blur-xs inline-flex items-center gap-1">
-                      <Hand className="w-3 h-3 shrink-0" />
-                      <span>Cadrez le colis entre les mains du client • PAS DE VISAGE</span>
-                    </div>
-                    <div className="text-center bg-black/60 text-white/80 text-[9px] py-0.5 px-2 rounded-md self-center">
-                      Capture directe live obligatoire (Aucun import galerie permis)
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                // Camera Inactive / Error Fallback
-                <div className="p-6 text-center space-y-3">
-                  <VideoOff className="w-9 h-9 text-amber-400 mx-auto" />
-                  <p className="text-xs text-slate-300">
-                    {cameraError || 'La caméra directe n\'est pas encore active.'}
-                  </p>
-                  <div className="flex items-center justify-center gap-2 flex-wrap">
-                    <button
-                      type="button"
-                      onClick={startCamera}
-                      className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-all cursor-pointer"
-                    >
-                      Activer la caméra
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => directFileInputRef.current?.click()}
-                      className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all cursor-pointer"
-                    >
-                      Ouvrir la caméra mobile
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Direct Camera Actions */}
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-1">
-              {photoDataUrl ? (
-                <div className="flex items-center gap-2 w-full">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPhotoDataUrl(null);
-                      startCamera();
-                    }}
-                    className="flex-1 py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-all border border-slate-700"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Reprendre la photo</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCurrentStep(3)}
-                    className="flex-1 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-all shadow-md active:scale-95"
-                  >
-                    <span>Valider &amp; Passer à l'Étape 3</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ) : (
-                <div className="flex items-center justify-between gap-2 w-full">
-                  <button
-                    type="button"
-                    onClick={() => setCurrentStep(1)}
-                    className="py-2 px-3 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold flex items-center gap-1 hover:text-white"
-                  >
-                    <ArrowLeft className="w-3.5 h-3.5" />
-                    <span>Étape 1</span>
-                  </button>
-
-                  {/* Main Shutter Button */}
-                  <button
-                    type="button"
-                    disabled={isCapturing || !isCameraActive}
-                    onClick={takeDirectSnapshot}
-                    className="py-2.5 px-5 rounded-full bg-red-600 hover:bg-red-700 active:scale-95 text-white text-xs font-black flex items-center gap-2 shadow-lg shadow-red-600/40 transition-all disabled:opacity-50"
-                  >
-                    <span className="w-3.5 h-3.5 rounded-full bg-white animate-pulse"></span>
-                    <span>Prendre la photo en direct</span>
-                  </button>
-
-                  {/* Fallback Native Direct Camera Trigger */}
-                  <input
-                    ref={directFileInputRef}
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    className="hidden"
-                    onChange={handleDirectCaptureFallback}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => directFileInputRef.current?.click()}
-                    className="py-2 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-[11px] font-bold flex items-center gap-1"
-                    title="Déclencher directement l'appareil photo du smartphone"
-                  >
-                    <Camera className="w-3.5 h-3.5" />
-                    <span>Caméra mobile</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* STEP 3: Tactile Sensitive Signature & Recipient Name */}
-        {currentStep === 3 && (
           <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-b from-indigo-50/50 to-slate-50 dark:from-slate-800/80 dark:to-slate-900/80 border border-indigo-200 dark:border-slate-700 space-y-4">
             <div className="flex items-start gap-3">
               <span className="w-8 h-8 rounded-2xl bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 flex items-center justify-center shrink-0">
@@ -1158,7 +784,7 @@ export const PODValidationModal: React.FC = () => {
               <div className="space-y-1">
                 <div className="flex items-center gap-2 flex-wrap">
                   <h4 className="font-extrabold text-slate-900 dark:text-white text-sm">
-                    Étape 3 : Signature Tactile &amp; Nom du Destinataire
+                    Étape 2 : Signature Tactile &amp; Nom du Destinataire
                   </h4>
                   <span className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 text-[10px] font-bold inline-flex items-center gap-1 border border-amber-200/70 dark:border-amber-800/60">
                     <Smartphone className="w-3 h-3" />
@@ -1229,15 +855,25 @@ export const PODValidationModal: React.FC = () => {
                 <span>Signature tactile enregistrée</span>
               </div>
             )}
+            <div className="flex justify-start pt-1">
+              <button
+                type="button"
+                onClick={() => setCurrentStep(1)}
+                className="py-2 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold flex items-center gap-1 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Étape 1</span>
+              </button>
+            </div>
           </div>
         )}
 
-        {/* Global Summary Badge of the 3 Options */}
+        {/* Global Summary Badge of the 2 Options */}
         <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-200 dark:border-slate-700 text-xs space-y-1.5">
           <div className="font-bold text-slate-700 dark:text-slate-300 text-[11px] uppercase tracking-wider">
-            Statut des 3 composantes obligatoires :
+            Statut des 2 composantes obligatoires :
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
             <div className={`p-2 rounded-xl flex items-center gap-1.5 font-bold ${
               isOtpVerified ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300' : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
             }`}>
@@ -1246,17 +882,10 @@ export const PODValidationModal: React.FC = () => {
             </div>
 
             <div className={`p-2 rounded-xl flex items-center gap-1.5 font-bold ${
-              photoDataUrl ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300' : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
-            }`}>
-              {photoDataUrl ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Circle className="w-3.5 h-3.5" />}
-              <span>2. Photo directe</span>
-            </div>
-
-            <div className={`p-2 rounded-xl flex items-center gap-1.5 font-bold ${
               hasSignaturePoints && signerName.trim() ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300' : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
             }`}>
               {hasSignaturePoints && signerName.trim() ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Circle className="w-3.5 h-3.5" />}
-              <span>3. Signature</span>
+              <span>2. Signature</span>
             </div>
           </div>
         </div>
@@ -1266,10 +895,7 @@ export const PODValidationModal: React.FC = () => {
           <button
             type="button"
             disabled={isSubmitting}
-            onClick={() => {
-              stopCameraStream();
-              setIsPODModalOpen(false);
-            }}
+            onClick={() => setIsPODModalOpen(false)}
             className="py-3 px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs hover:bg-slate-50 dark:hover:bg-slate-800 active:scale-95 disabled:opacity-50 transition-all cursor-pointer"
           >
             Fermer
@@ -1293,7 +919,7 @@ export const PODValidationModal: React.FC = () => {
             ) : (
               <>
                 <CheckCircle2 className="w-4 h-4" />
-                <span>Certifier la livraison (3/3)</span>
+                <span>Certifier la livraison (2/2)</span>
               </>
             )}
           </button>

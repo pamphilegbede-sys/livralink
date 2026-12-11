@@ -81,11 +81,10 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({
               2. Preuve de Livraison (POD) &amp; Horodatage
             </h4>
             <p>
-              Afin de prévenir tout litige lors de la remise des marchandises, le système utilise un mécanisme de preuve tri-facteur horodaté comprenant :
+              Afin de prévenir tout litige lors de la remise des marchandises, le système utilise un mécanisme de preuve horodaté comprenant :
             </p>
             <ul className="list-disc pl-5 space-y-1 text-slate-700 dark:text-slate-300">
               <li>Code OTP confidentiel communiqué par le client final au livreur.</li>
-              <li>Photo horodatée du colis remis sur le lieu de livraison.</li>
               <li>Signature manuscrite tactile du réceptionnaire.</li>
             </ul>
           </section>

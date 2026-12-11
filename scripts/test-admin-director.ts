@@ -28,7 +28,7 @@ function runDirectorAndValidationTests() {
   assert(DEFAULT_PLATFORM_FEATURE_FLAGS.vendeurSpaceEnabled === true, 'vendeurSpaceEnabled est activé par défaut');
   assert(DEFAULT_PLATFORM_FEATURE_FLAGS.livreurSpaceEnabled === true, 'livreurSpaceEnabled est activé par défaut');
   assert(DEFAULT_PLATFORM_FEATURE_FLAGS.requireOtpPOD === true, 'requireOtpPOD obligatoire par défaut');
-  assert(DEFAULT_PLATFORM_FEATURE_FLAGS.requireLivePhotoPOD === true, 'requireLivePhotoPOD obligatoire par défaut');
+  assert(DEFAULT_PLATFORM_FEATURE_FLAGS.requireLivePhotoPOD === false, 'requireLivePhotoPOD désactivé (OTP + Signature uniquement)');
   assert(DEFAULT_PLATFORM_FEATURE_FLAGS.requireTactileSignaturePOD === true, 'requireTactileSignaturePOD obligatoire par défaut');
   assert(DEFAULT_PLATFORM_FEATURE_FLAGS.allowExpressCreation === true, 'allowExpressCreation est actif par défaut');
   assert(DEFAULT_PLATFORM_FEATURE_FLAGS.allowMissionRefusal === true, 'allowMissionRefusal est actif par défaut');

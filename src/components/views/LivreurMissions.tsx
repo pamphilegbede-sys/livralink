@@ -207,7 +207,7 @@ export const LivreurMissions: React.FC = () => {
                 </span>
                 <div>
                   <h1 className="text-lg font-bold text-slate-900 dark:text-white">Mes Courses du Jour</h1>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Validation par OTP, photo et signature</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Validation par code OTP et signature</p>
                 </div>
               </div>
             </div>

@@ -97,8 +97,8 @@ function createSandboxDeliveryStateMachine() {
     if (role === 'livreur' && providedOtp !== sandboxOrder.otpCode) {
       return { success: false, reason: 'Code OTP invalide.' };
     }
-    if (!data?.photoUrl || !data?.signatureDataUrl || !data?.signedByName) {
-      return { success: false, reason: 'Preuve tri-facteur incomplète.' };
+    if (!data?.signatureDataUrl || !data?.signedByName) {
+      return { success: false, reason: 'Preuve OTP & signature incomplète.' };
     }
     sandboxOrder.podValidated = true;
     sandboxOrder.status = 'livree';
@@ -147,7 +147,6 @@ export const runDeliveryStepValidationTestSuite = async (
     sandboxOrderId,
     {
       otpCode: '8492',
-      photoUrl: '/api/pod/media?path=pod%2FSANDBOX-LL-4190%2Fphoto.jpg',
       signatureDataUrl: '/api/pod/media?path=pod%2FSANDBOX-LL-4190%2Fsig.png',
       signedByName: 'Client Sandbox',
     },
@@ -156,14 +155,14 @@ export const runDeliveryStepValidationTestSuite = async (
   );
   results.push({
     testId: 'TEST-02',
-    name: 'Certification POD Tri-Facteur par le Livreur (Sandbox)',
+    name: 'Certification POD (Code OTP & Signature) par le Livreur (Sandbox)',
     category: 'step_validation',
     expectedOutcome: 'SUCCESS',
     actualOutcome: resT2.success ? 'SUCCESS' : 'REJECTED',
     passed: resT2.success === true,
     durationMs: Math.round(performance.now() - startT2),
     message: resT2.success
-      ? 'Certificat POD sandbox (OTP + Photo + Signature) validé en mémoire.'
+      ? 'Certificat POD sandbox (Code OTP + Signature) validé en mémoire.'
       : `Échec inattendu : ${resT2.reason || 'Erreur inconnue'}`,
   });
 
@@ -187,7 +186,6 @@ export const runDeliveryStepValidationTestSuite = async (
     sandboxOrderId,
     {
       otpCode: '8492',
-      photoUrl: '/api/pod/media?path=pod%2FSANDBOX-LL-4190%2Fphoto.jpg',
       signatureDataUrl: '/api/pod/media?path=pod%2FSANDBOX-LL-4190%2Fsig.png',
       signedByName: 'Vendeur Unauthorized',
     },

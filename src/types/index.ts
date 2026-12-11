@@ -816,7 +816,7 @@ export const DEFAULT_PLATFORM_FEATURE_FLAGS: PlatformFeatureFlags = {
 
   allowInstantWithdrawal: true,
   allowMissionRefusal: true,
-  requireLivePhotoPOD: true,
+  requireLivePhotoPOD: false,
   requireTactileSignaturePOD: true,
   requireOtpPOD: true,
   allowDirectCallClient: true,

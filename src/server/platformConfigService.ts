@@ -170,7 +170,7 @@ export function getDefaultEmailTemplates(): Record<EmailTemplateId, EmailTemplat
       subject: '{{appName}} — Livraison {{orderId}} certifiée (POD)',
       title: 'Colis remis avec preuve POD',
       bodyHtml:
-        '<p>Bonjour <strong>{{recipientName}}</strong>,</p><p>La course <strong>{{orderId}}</strong> a été livrée et validée par Preuve de Livraison tri-facteur le {{deliveredAt}}.</p>',
+        '<p>Bonjour <strong>{{recipientName}}</strong>,</p><p>La course <strong>{{orderId}}</strong> a été livrée et validée par Preuve de Livraison (code OTP & signature) le {{deliveredAt}}.</p>',
       bodyText: 'La course {{orderId}} a été livrée et certifiée POD le {{deliveredAt}}.',
       variables: ['appName', 'recipientName', 'orderId', 'deliveredAt', 'deliveryFee'],
     },

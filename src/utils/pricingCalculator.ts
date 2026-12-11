@@ -78,7 +78,7 @@ export const DEFAULT_PLATFORM_GENERAL_CONFIG: PlatformGeneralConfig = {
   logoUrl: '',
   faviconUrl: '',
   description:
-    'Plateforme logistique urbaine connectée reliant vendeurs e-commerce, livreurs vérifiés KYC et clients finaux avec suivi GPS temps réel et Preuve de Livraison (POD) tri-facteur.',
+    'Plateforme logistique urbaine connectée reliant vendeurs e-commerce, livreurs vérifiés KYC et clients finaux avec suivi GPS temps réel et Preuve de Livraison (POD) certifiée.',
   officialAddress: 'Haie Vive, Cotonou, République du Bénin',
   country: 'Bénin',
   currency: 'FCFA',
@@ -87,7 +87,7 @@ export const DEFAULT_PLATFORM_GENERAL_CONFIG: PlatformGeneralConfig = {
   operatingHours: '07:00 - 22:00 (7j/7)',
   legalNotice: 'LivraLink Technologies — Plateforme logistique conforme à la Loi n° 2017-20 portant Code du Numérique en République du Bénin.',
   cguText:
-    'Les expéditions effectuées via LivraLink font l’objet d’un suivi géolocalisé et d’une validation POD tri-facteur (OTP + photo + signature). Toute fraude ou fausse déclaration entraîne la suspension immédiate du compte.',
+    'Les expéditions effectuées via LivraLink font l’objet d’un suivi géolocalisé et d’une validation POD (code OTP + signature client). Toute fraude ou fausse déclaration entraîne la suspension immédiate du compte.',
   privacyPolicyText:
     'Conformément au Code du Numérique en République du Bénin (Loi n° 2017-20), LivraLink protège les données personnelles des vendeurs, livreurs et destinataires et ne les cède jamais à des tiers commerciaux.',
   vendorTermsText:

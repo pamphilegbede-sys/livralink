@@ -23,7 +23,6 @@ import {
   Ban,
   BarChart3,
   Bike,
-  Camera,
   Check,
   CheckCircle2,
   Clock,
@@ -3080,7 +3079,7 @@ export const AdminConsole: React.FC = () => {
                     </div>
                   </div>
                   <span className="text-xs font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 px-2.5 py-1 rounded-full border border-indigo-200 dark:border-indigo-800">
-                    7 Modules Livreur
+                    6 Modules Livreur
                   </span>
                 </div>
 
@@ -3089,7 +3088,6 @@ export const AdminConsole: React.FC = () => {
                     { key: 'allowInstantWithdrawal' as const, title: 'Retraits d\'argent MoMo / Celtiis', desc: 'Permet les demandes de transfert de gains du portefeuille', icon: Wallet },
                     { key: 'allowMissionRefusal' as const, title: 'Droit de Refuser une Course', desc: 'Permet au coursier de rejeter une proposition de mission', icon: XCircle },
                     { key: 'requireOtpPOD' as const, title: 'Obligation Code Secret OTP', desc: 'Force la saisie du code transmis au client', icon: Hash },
-                    { key: 'requireLivePhotoPOD' as const, title: 'Obligation Photo Directe Colis', desc: 'Force la prise directe de photo sans visage', icon: Camera },
                     { key: 'requireTactileSignaturePOD' as const, title: 'Obligation Signature Tactile', desc: 'Force le client à signer avec son nom sur smartphone', icon: PenTool },
                     { key: 'allowDirectCallClient' as const, title: 'Appel Téléphonique Direct', desc: 'Permet au livreur de contacter directement le destinataire', icon: Phone },
                     { key: 'showVendorStoreDetails' as const, title: 'Coordonnées Complètes Boutique', desc: 'Affiche l\'adresse précise et contacts gérant de la boutique', icon: Store },

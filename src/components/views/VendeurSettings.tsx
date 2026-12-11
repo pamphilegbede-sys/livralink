@@ -839,7 +839,7 @@ export const VendeurSettings: React.FC = () => {
                   <div className="p-3.5 bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-slate-200 dark:border-slate-700 flex items-center justify-between">
                     <div>
                       <span className="font-bold text-slate-900 dark:text-white block">Livraison terminée avec preuve (POD)</span>
-                      <span className="text-slate-500 text-[11px]">Code OTP &amp; photo</span>
+                      <span className="text-slate-500 text-[11px]">Code OTP &amp; signature</span>
                     </div>
                     <input
                       type="checkbox"

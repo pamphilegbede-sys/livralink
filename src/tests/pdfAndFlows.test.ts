@@ -131,8 +131,8 @@ test('Space access guards enforce role separation and verified email unless veri
   );
 });
 
-test('MVP defaults: POD tri-factor flags are enabled by default', () => {
+test('MVP defaults: POD OTP and signature flags are enabled by default without photo requirement', () => {
   assert.equal(DEFAULT_PLATFORM_FEATURE_FLAGS.requireOtpPOD, true);
-  assert.equal(DEFAULT_PLATFORM_FEATURE_FLAGS.requireLivePhotoPOD, true);
+  assert.equal(DEFAULT_PLATFORM_FEATURE_FLAGS.requireLivePhotoPOD, false);
   assert.equal(DEFAULT_PLATFORM_FEATURE_FLAGS.requireTactileSignaturePOD, true);
 });

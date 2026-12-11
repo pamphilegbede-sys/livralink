@@ -328,7 +328,7 @@ export const LandingPage: React.FC = () => {
               </div>
               <h3 className="font-bold text-slate-900 text-base">Preuve sécurisée (POD)</h3>
               <p className="text-xs text-slate-600 leading-relaxed">
-                Validation par photo du colis, code secret OTP et signature client.
+                Validation par code secret OTP et signature tactile du client.
               </p>
             </div>
           </div>
@@ -393,7 +393,7 @@ export const LandingPage: React.FC = () => {
               <span className="w-3 h-3 rounded-full bg-emerald-600"></span>
               <h3 className="font-bold text-emerald-900 text-sm">6. Livrée (POD validée)</h3>
             </div>
-            <p className="text-xs text-emerald-800">Remise validée par OTP, photo et signature.</p>
+            <p className="text-xs text-emerald-800">Remise validée par code OTP et signature client.</p>
           </div>
 
           <div className="p-4 bg-red-50/60 border border-red-200 rounded-2xl space-y-1.5 shadow-xs">
@@ -479,7 +479,7 @@ export const LandingPage: React.FC = () => {
                 </li>
                 <li className="flex items-start gap-2.5">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <span><strong>Fini les litiges non payés :</strong> La preuve photo vous protège immédiatement en cas de contestation.</span>
+                  <span><strong>Fini les litiges non payés :</strong> Le code secret OTP et la signature client vous protègent immédiatement en cas de contestation.</span>
                 </li>
               </ul>
               <button
@@ -512,7 +512,7 @@ export const LandingPage: React.FC = () => {
             <div className="space-y-2 pt-4 md:pt-0 px-4">
               <div className="text-5xl font-extrabold text-emerald-600 tracking-tight">99.2%</div>
               <h3 className="font-bold text-slate-900 text-base">De litiges résolus sur-le-champ</h3>
-              <p className="text-xs text-slate-500">Grâce à l'historique d'audit horodaté et la photo de preuve POD.</p>
+              <p className="text-xs text-slate-500">Grâce à l'historique d'audit horodaté, au code OTP et à la signature client.</p>
             </div>
             <div className="space-y-2 pt-4 md:pt-0 px-4">
               <div className="text-5xl font-extrabold text-blue-700 tracking-tight">+40%</div>
@@ -558,7 +558,7 @@ export const LandingPage: React.FC = () => {
                 ))}
               </div>
               <p className="text-sm text-slate-700 italic leading-relaxed">
-                « Avec la preuve photo et le code secret, aucun client ne peut dire qu'il n'a pas reçu son colis. Les adresses sont claires, je fais plus de livraisons par jour sans stress. »
+                « Avec le code secret OTP et la signature du client, aucun destinataire ne peut dire qu'il n'a pas reçu son colis. Les adresses sont claires, je fais plus de livraisons par jour sans stress. »
               </p>
               <div className="flex items-center gap-3 pt-2 border-t border-slate-200">
                 <div className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-700 font-bold flex items-center justify-center text-xs">
