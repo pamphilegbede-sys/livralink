@@ -56,13 +56,13 @@ export const AdminGeneralSettingsPanel: React.FC = () => {
 
   return (
     <form onSubmit={handleSave} className="space-y-6 animate-in fade-in duration-200">
-      <div className="bg-white p-5 sm:p-6 rounded-3xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-            <Settings className="w-4 h-4 text-slate-800" />
+          <h2 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+            <Settings className="w-4 h-4 text-slate-800 dark:text-slate-200" />
             <span>Paramètres Généraux de l’Application</span>
           </h2>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             Identité officielle, localisation, mentions légales, conditions d’utilisation et interrupteurs globaux de la plateforme
           </p>
         </div>
@@ -70,7 +70,7 @@ export const AdminGeneralSettingsPanel: React.FC = () => {
           <button
             type="submit"
             disabled={saving}
-            className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-amber-300 font-extrabold rounded-xl text-xs shadow-sm cursor-pointer disabled:opacity-50"
+            className="px-5 py-2.5 bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 dark:hover:bg-blue-700 text-amber-300 dark:text-white font-extrabold rounded-xl text-xs shadow-sm cursor-pointer disabled:opacity-50"
           >
             {saving ? 'Sauvegarde...' : 'Enregistrer les paramètres'}
           </button>
@@ -78,101 +78,101 @@ export const AdminGeneralSettingsPanel: React.FC = () => {
       </div>
 
       {/* Identity & Localization */}
-      <div className="bg-white p-5 sm:p-6 rounded-3xl border border-slate-200 shadow-2xs space-y-4 text-xs">
-        <h3 className="text-sm font-extrabold text-slate-900 border-b border-slate-100 pb-2">
+      <div className="bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-4 text-xs">
+        <h3 className="text-sm font-extrabold text-slate-900 dark:text-white border-b border-slate-100 dark:border-slate-800 pb-2">
           1. Identité, Localisation &amp; Horaires
         </h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           <div>
-            <label className="font-bold text-slate-700 block mb-1">Nom de l’application</label>
+            <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Nom de l’application</label>
             <input
               required
               value={general.appName}
               onChange={(e) => setGeneral({ ...general, appName: e.target.value })}
-              className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold"
+              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl font-bold outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
           <div>
-            <label className="font-bold text-slate-700 block mb-1">Slogan / Tagline</label>
+            <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Slogan / Tagline</label>
             <input
               value={general.tagline}
               onChange={(e) => setGeneral({ ...general, tagline: e.target.value })}
-              className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
           <div>
-            <label className="font-bold text-slate-700 block mb-1">Adresse officielle</label>
+            <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Adresse officielle</label>
             <input
               value={general.officialAddress}
               onChange={(e) => setGeneral({ ...general, officialAddress: e.target.value })}
-              className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
           <div>
-            <label className="font-bold text-slate-700 block mb-1">Pays</label>
+            <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Pays</label>
             <input
               value={general.country}
               onChange={(e) => setGeneral({ ...general, country: e.target.value })}
-              className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
           <div>
-            <label className="font-bold text-slate-700 block mb-1">Devise</label>
+            <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Devise</label>
             <input
               value={general.currency}
               onChange={(e) => setGeneral({ ...general, currency: e.target.value })}
-              className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold"
+              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl font-bold outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
           <div>
-            <label className="font-bold text-slate-700 block mb-1">Fuseau horaire</label>
+            <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Fuseau horaire</label>
             <input
               value={general.timezone}
               onChange={(e) => setGeneral({ ...general, timezone: e.target.value })}
-              className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
           <div>
-            <label className="font-bold text-slate-700 block mb-1">Horaires d’ouverture</label>
+            <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Horaires d’ouverture</label>
             <input
               value={general.operatingHours}
               onChange={(e) => setGeneral({ ...general, operatingHours: e.target.value })}
-              className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
           <div>
-            <label className="font-bold text-slate-700 block mb-1">URL Logo personnalisé</label>
+            <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">URL Logo personnalisé</label>
             <input
               value={general.logoUrl}
               onChange={(e) => setGeneral({ ...general, logoUrl: e.target.value })}
               placeholder="https://... (optionnel)"
-              className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded-xl outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
           <div>
-            <label className="font-bold text-slate-700 block mb-1">URL Favicon</label>
+            <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">URL Favicon</label>
             <input
               value={general.faviconUrl}
               onChange={(e) => setGeneral({ ...general, faviconUrl: e.target.value })}
               placeholder="https://... (optionnel)"
-              className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded-xl outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
         </div>
         <div>
-          <label className="font-bold text-slate-700 block mb-1">Description officielle</label>
+          <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Description officielle</label>
           <textarea
             rows={2}
             value={general.description}
             onChange={(e) => setGeneral({ ...general, description: e.target.value })}
-            className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+            className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl outline-none focus:ring-2 focus:ring-blue-500"
           />
         </div>
       </div>
 
       {/* Global Feature Toggles */}
-      <div className="bg-white p-5 sm:p-6 rounded-3xl border border-slate-200 shadow-2xs space-y-4 text-xs">
-        <h3 className="text-sm font-extrabold text-slate-900 border-b border-slate-100 pb-2">
+      <div className="bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-4 text-xs">
+        <h3 className="text-sm font-extrabold text-slate-900 dark:text-white border-b border-slate-100 dark:border-slate-800 pb-2">
           2. Activation &amp; Contrôle Global des Opérations
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -182,12 +182,14 @@ export const AdminGeneralSettingsPanel: React.FC = () => {
               <div
                 key={String(item.key)}
                 className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 ${
-                  active ? 'bg-emerald-50/40 border-emerald-200' : 'bg-red-50/40 border-red-200'
+                  active
+                    ? 'bg-emerald-50/40 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800'
+                    : 'bg-red-50/40 dark:bg-red-950/30 border-red-200 dark:border-red-800'
                 }`}
               >
                 <div>
-                  <p className="font-extrabold text-slate-900">{item.label}</p>
-                  <p className="text-[11px] text-slate-500">{item.desc}</p>
+                  <p className="font-extrabold text-slate-900 dark:text-white">{item.label}</p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">{item.desc}</p>
                 </div>
                 <button
                   type="button"
@@ -205,54 +207,54 @@ export const AdminGeneralSettingsPanel: React.FC = () => {
       </div>
 
       {/* Legal Texts */}
-      <div className="bg-white p-5 sm:p-6 rounded-3xl border border-slate-200 shadow-2xs space-y-4 text-xs">
-        <h3 className="text-sm font-extrabold text-slate-900 border-b border-slate-100 pb-2">
+      <div className="bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-4 text-xs">
+        <h3 className="text-sm font-extrabold text-slate-900 dark:text-white border-b border-slate-100 dark:border-slate-800 pb-2">
           3. Textes Légaux, CGU &amp; Conditions Partenaires
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="font-bold text-slate-700 block mb-1">Mentions légales</label>
+            <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Mentions légales</label>
             <textarea
               rows={3}
               value={general.legalNotice}
               onChange={(e) => setGeneral({ ...general, legalNotice: e.target.value })}
-              className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
           <div>
-            <label className="font-bold text-slate-700 block mb-1">Conditions Générales d’Utilisation (CGU)</label>
+            <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Conditions Générales d’Utilisation (CGU)</label>
             <textarea
               rows={3}
               value={general.cguText}
               onChange={(e) => setGeneral({ ...general, cguText: e.target.value })}
-              className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
           <div>
-            <label className="font-bold text-slate-700 block mb-1">Politique de confidentialité</label>
+            <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Politique de confidentialité</label>
             <textarea
               rows={3}
               value={general.privacyPolicyText}
               onChange={(e) => setGeneral({ ...general, privacyPolicyText: e.target.value })}
-              className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
           <div>
-            <label className="font-bold text-slate-700 block mb-1">Conditions spécifiques Vendeurs</label>
+            <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Conditions spécifiques Vendeurs</label>
             <textarea
               rows={3}
               value={general.vendorTermsText}
               onChange={(e) => setGeneral({ ...general, vendorTermsText: e.target.value })}
-              className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
           <div className="md:col-span-2">
-            <label className="font-bold text-slate-700 block mb-1">Conditions spécifiques Livreurs</label>
+            <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Conditions spécifiques Livreurs</label>
             <textarea
               rows={2}
               value={general.courierTermsText}
               onChange={(e) => setGeneral({ ...general, courierTermsText: e.target.value })}
-              className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
         </div>

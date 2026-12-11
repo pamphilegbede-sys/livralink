@@ -181,26 +181,26 @@ export const ResetUserAccessModal: React.FC<ResetUserAccessModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/70 backdrop-blur-sm animate-in fade-in duration-150 overflow-y-auto">
-      <div className="bg-white rounded-3xl p-5 sm:p-7 max-w-lg w-full shadow-2xl border border-slate-200 space-y-5 my-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/70 dark:bg-slate-950/80 backdrop-blur-sm animate-in fade-in duration-150 overflow-y-auto">
+      <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-7 max-w-lg w-full shadow-2xl border border-slate-200 dark:border-slate-800 space-y-5 my-auto">
         {/* Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
+        <div className="flex items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200/80 text-amber-700 flex items-center justify-center shrink-0">
+            <div className="w-12 h-12 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
               <KeyRound className="w-6 h-6" />
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="font-black text-base sm:text-lg text-slate-900">
+                <h3 className="font-black text-base sm:text-lg text-slate-900 dark:text-white">
                   Gestion des Accès &amp; Sécurité
                 </h3>
                 <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-md ${
-                  user.role === 'livreur' ? 'bg-blue-100 text-blue-800' : 'bg-emerald-100 text-emerald-800'
+                  user.role === 'livreur' ? 'bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300' : 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
                 }`}>
                   {user.role}
                 </span>
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Contrôle administrateur des identifiants et du statut de connexion
               </p>
             </div>
@@ -209,7 +209,7 @@ export const ResetUserAccessModal: React.FC<ResetUserAccessModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+            className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
             title="Fermer"
           >
             <X className="w-5 h-5" />
@@ -217,36 +217,36 @@ export const ResetUserAccessModal: React.FC<ResetUserAccessModalProps> = ({
         </div>
 
         {/* User Card Summary */}
-        <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-2 text-xs">
+        <div className="p-3.5 bg-slate-50 dark:bg-slate-800/70 rounded-2xl border border-slate-200/80 dark:border-slate-700 space-y-2 text-xs">
           <div className="flex items-center justify-between">
-            <span className="font-bold text-slate-900 text-sm">{user.name}</span>
+            <span className="font-bold text-slate-900 dark:text-white text-sm">{user.name}</span>
             <span className={`px-2 py-0.5 rounded-full font-bold text-[10px] inline-flex items-center gap-1.5 ${
-              isSuspended ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'
+              isSuspended ? 'bg-red-100 dark:bg-red-950/60 text-red-700 dark:text-red-300' : 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
             }`}>
               <span className={`w-1.5 h-1.5 rounded-full ${isSuspended ? 'bg-red-500' : 'bg-emerald-500'}`} />
               <span>{isSuspended ? 'Compte Suspendu' : 'Compte Actif'}</span>
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 text-slate-600 pt-1 border-t border-slate-200/60 text-[11px]">
+          <div className="grid grid-cols-2 gap-2 text-slate-600 dark:text-slate-300 pt-1 border-t border-slate-200/60 dark:border-slate-700 text-[11px]">
             <div>
               <span className="text-slate-400 block">E-mail de connexion :</span>
-              <span className="font-mono font-semibold text-slate-900 truncate block">{user.email}</span>
+              <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 truncate block">{user.email}</span>
             </div>
             <div>
               <span className="text-slate-400 block">Téléphone / WhatsApp :</span>
-              <span className="font-semibold text-slate-900 block">{user.phone}</span>
+              <span className="font-semibold text-slate-900 dark:text-slate-100 block">{user.phone}</span>
             </div>
           </div>
         </div>
 
         {/* Action Toggle Tab */}
-        <div className="flex items-center p-1 bg-slate-100 rounded-xl text-xs font-bold">
+        <div className="flex items-center p-1 bg-slate-100 dark:bg-slate-800 rounded-xl text-xs font-bold">
           <button
             type="button"
             onClick={() => { setActiveTab('direct'); setSuccessResult(null); }}
             className={`flex-1 py-2 text-center rounded-lg transition-all inline-flex items-center justify-center gap-1.5 ${
-              activeTab === 'direct' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'
+              activeTab === 'direct' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
             }`}
           >
             <KeyRound className="w-3.5 h-3.5" />
@@ -256,7 +256,7 @@ export const ResetUserAccessModal: React.FC<ResetUserAccessModalProps> = ({
             type="button"
             onClick={() => { setActiveTab('email'); setSuccessResult(null); }}
             className={`flex-1 py-2 text-center rounded-lg transition-all inline-flex items-center justify-center gap-1.5 ${
-              activeTab === 'email' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'
+              activeTab === 'email' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
             }`}
           >
             <Mail className="w-3.5 h-3.5" />
@@ -269,13 +269,13 @@ export const ResetUserAccessModal: React.FC<ResetUserAccessModalProps> = ({
           <form onSubmit={handleDirectReset} className="space-y-4">
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-bold text-slate-700">
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
                   Nouveau mot de passe temporaire :
                 </label>
                 <button
                   type="button"
                   onClick={generateStrongPassword}
-                  className="text-[11px] text-blue-600 hover:underline font-bold flex items-center gap-1"
+                  className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline font-bold flex items-center gap-1"
                 >
                   <RefreshCw className="w-3 h-3" />
                   <span>Générer un mot de passe</span>
@@ -288,13 +288,13 @@ export const ResetUserAccessModal: React.FC<ResetUserAccessModalProps> = ({
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="Min. 6 caractères"
-                  className="w-full pl-3.5 pr-10 py-2.5 bg-white border border-slate-300 rounded-xl text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-transparent"
+                  className="w-full pl-3.5 pr-10 py-2.5 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-transparent"
                   required
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -303,14 +303,14 @@ export const ResetUserAccessModal: React.FC<ResetUserAccessModalProps> = ({
 
             {/* Auto Reactivate Checkbox */}
             {isSuspended && (
-              <label className="flex items-center gap-2 p-2.5 bg-amber-50/80 border border-amber-200/80 rounded-xl cursor-pointer">
+              <label className="flex items-center gap-2 p-2.5 bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800 rounded-xl cursor-pointer">
                 <input
                   type="checkbox"
                   checked={autoReactivate}
                   onChange={(e) => setAutoReactivate(e.target.checked)}
                   className="w-4 h-4 text-amber-600 rounded focus:ring-amber-500 cursor-pointer"
                 />
-                <span className="text-xs font-bold text-amber-900">
+                <span className="text-xs font-bold text-amber-900 dark:text-amber-200">
                   Débloquer et réactiver le compte automatiquement lors de la réinitialisation
                 </span>
               </label>
@@ -318,15 +318,15 @@ export const ResetUserAccessModal: React.FC<ResetUserAccessModalProps> = ({
 
             {/* Success state box */}
             {successResult && (
-              <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-2xl space-y-2 text-xs">
-                <div className="flex items-center gap-2 text-emerald-800 font-bold">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <div className="p-3.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-2xl space-y-2 text-xs">
+                <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300 font-bold">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   <span>{successResult.message}</span>
                 </div>
-                <div className="flex items-center justify-between bg-white p-2.5 rounded-xl border border-emerald-200">
+                <div className="flex items-center justify-between bg-white dark:bg-slate-800 p-2.5 rounded-xl border border-emerald-200 dark:border-emerald-800">
                   <div>
                     <span className="text-[10px] text-slate-400 block">Nouveau mot de passe :</span>
-                    <span className="font-mono font-black text-slate-900 text-sm">
+                    <span className="font-mono font-black text-slate-900 dark:text-white text-sm">
                       {successResult.temporaryPassword}
                     </span>
                   </div>
@@ -355,7 +355,7 @@ export const ResetUserAccessModal: React.FC<ResetUserAccessModalProps> = ({
               <button
                 type="button"
                 onClick={handleCopyCredentials}
-                className="px-3 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition-all active:scale-95 flex items-center gap-1 cursor-pointer"
+                className="px-3 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-xl text-xs transition-all active:scale-95 flex items-center gap-1 cursor-pointer"
                 title="Copier les identifiants pour transmission"
               >
                 <Copy className="w-3.5 h-3.5" />
@@ -368,17 +368,17 @@ export const ResetUserAccessModal: React.FC<ResetUserAccessModalProps> = ({
         {/* Tab 2: Email Reset Link */}
         {activeTab === 'email' && (
           <div className="space-y-4 text-xs">
-            <p className="text-slate-600">
+            <p className="text-slate-600 dark:text-slate-300">
               Un e-mail officiel contenant un code de réinitialisation sécurisé à 6 chiffres et un lien d'action sera transmis directement à l'adresse e-mail vérifiée de l'utilisateur.
             </p>
 
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl font-mono text-slate-800">
+            <div className="p-3 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl font-mono text-slate-800 dark:text-slate-100">
               Destinataire : <strong>{user.email}</strong>
             </div>
 
             {successResult && (
-              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 font-bold flex items-center gap-2">
-                <Mail className="w-4 h-4 text-emerald-600 shrink-0" />
+              <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl text-emerald-800 dark:text-emerald-300 font-bold flex items-center gap-2">
+                <Mail className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 <span>{successResult.message}</span>
               </div>
             )}
@@ -396,10 +396,10 @@ export const ResetUserAccessModal: React.FC<ResetUserAccessModalProps> = ({
         )}
 
         {/* Bottom Suspension Status Control */}
-        <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3 text-xs">
+        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3 text-xs">
           <div>
-            <span className="text-slate-500">Statut du compte : </span>
-            <span className={`font-bold ${isSuspended ? 'text-red-600' : 'text-emerald-700'}`}>
+            <span className="text-slate-500 dark:text-slate-400">Statut du compte : </span>
+            <span className={`font-bold ${isSuspended ? 'text-red-600 dark:text-red-400' : 'text-emerald-700 dark:text-emerald-400'}`}>
               {isSuspended ? 'Suspendu / Bloqué' : 'Opérationnel / Actif'}
             </span>
           </div>
@@ -409,8 +409,8 @@ export const ResetUserAccessModal: React.FC<ResetUserAccessModalProps> = ({
             onClick={handleToggleSuspension}
             className={`px-3 py-1.5 rounded-xl font-bold transition-all active:scale-95 flex items-center gap-1 cursor-pointer ${
               isSuspended
-                ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200'
-                : 'bg-red-50 text-red-700 hover:bg-red-100 border border-red-200'
+                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-800'
+                : 'bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/60 border border-red-200 dark:border-red-800'
             }`}
           >
             {isSuspended ? <Unlock className="w-3.5 h-3.5" /> : <Ban className="w-3.5 h-3.5" />}

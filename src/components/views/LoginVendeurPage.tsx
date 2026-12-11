@@ -149,9 +149,9 @@ export const LoginVendeurPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-full flex-1 flex flex-col justify-between bg-slate-50 text-slate-800 antialiased font-['Plus_Jakarta_Sans']">
+    <div className="min-h-full flex-1 flex flex-col justify-between bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 antialiased font-['Plus_Jakarta_Sans']">
       {/* Top Bar - Mobile Optimized */}
-      <header className="w-full bg-white/95 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-40 px-3.5 sm:px-6 py-3 sm:py-4 shadow-2xs">
+      <header className="w-full bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 sticky top-0 z-40 px-3.5 sm:px-6 py-3 sm:py-4 shadow-2xs">
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 sm:gap-3">
             <BackButton />
@@ -166,13 +166,13 @@ export const LoginVendeurPage: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 text-xs">
-            <span className="text-slate-500 hidden md:inline">Pas encore inscrit ?</span>
+            <span className="text-slate-500 dark:text-slate-400 hidden md:inline">Pas encore inscrit ?</span>
             <button
               onClick={() => {
                 setCurrentRole('vendeur');
                 setCurrentView('register');
               }}
-              className="min-h-[40px] px-3 sm:px-3.5 py-1.5 rounded-xl border border-slate-300 font-semibold text-slate-700 hover:bg-slate-100 active:scale-95 transition-all text-xs whitespace-nowrap shrink-0 flex items-center gap-1.5"
+              className="min-h-[40px] px-3 sm:px-3.5 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition-all text-xs whitespace-nowrap shrink-0 flex items-center gap-1.5"
             >
               <UserPlus className="w-3.5 h-3.5 sm:hidden" />
               <span>Créer un compte</span>
@@ -186,25 +186,25 @@ export const LoginVendeurPage: React.FC = () => {
         <div className="max-w-md w-full mx-auto">
           {/* Form Card */}
           <div className="w-full">
-            <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-7 border border-slate-200/90 shadow-sm space-y-4 sm:space-y-5">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl p-4 sm:p-7 border border-slate-200/90 dark:border-slate-800 shadow-sm space-y-4 sm:space-y-5">
               
               {/* Back Shortcut & Card Category */}
               <div className="flex items-center justify-between pb-1">
                 <BackButton variant="subtle" />
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                   Espace Vendeur
                 </span>
               </div>
 
               {/* Role Toggle Selector */}
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-1.5">
                   Type de compte
                 </label>
-                <div className="grid grid-cols-2 p-1 bg-slate-100 rounded-xl text-xs font-semibold gap-1">
+                <div className="grid grid-cols-2 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl text-xs font-semibold gap-1">
                   <button
                     type="button"
-                    className="min-h-[42px] py-2 px-2.5 rounded-lg bg-white text-blue-700 shadow-2xs font-bold flex items-center justify-center gap-1.5 transition-all"
+                    className="min-h-[42px] py-2 px-2.5 rounded-lg bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-400 shadow-2xs font-bold flex items-center justify-center gap-1.5 transition-all"
                   >
                     <Store className="w-4 h-4" />
                     <span className="truncate">Vendeur</span>
@@ -215,7 +215,7 @@ export const LoginVendeurPage: React.FC = () => {
                       setCurrentRole('livreur');
                       setCurrentView('login_livreur');
                     }}
-                    className="min-h-[42px] py-2 px-2.5 rounded-lg text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5 transition-colors active:scale-95"
+                    className="min-h-[42px] py-2 px-2.5 rounded-lg text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white flex items-center justify-center gap-1.5 transition-colors active:scale-95"
                   >
                     <Bike className="w-4 h-4" />
                     <span className="truncate">Livreur</span>
@@ -225,10 +225,10 @@ export const LoginVendeurPage: React.FC = () => {
 
               {/* Form Header */}
               <div>
-                <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
+                <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">
                   Connexion Espace Vendeur
                 </h1>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   Pilotez vos livraisons et suivez vos encaissements COD.
                 </p>
               </div>
@@ -239,7 +239,7 @@ export const LoginVendeurPage: React.FC = () => {
                   type="button"
                   disabled={isLoading}
                   onClick={handleGoogleLogin}
-                  className="w-full min-h-[44px] py-2.5 px-3 bg-white hover:bg-slate-50 border border-slate-300 hover:border-slate-400 rounded-xl text-xs font-bold text-slate-800 shadow-2xs transition-all active:scale-[0.99] flex items-center justify-center gap-2"
+                  className="w-full min-h-[44px] py-2.5 px-3 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/80 border border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-600 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-100 shadow-2xs transition-all active:scale-[0.99] flex items-center justify-center gap-2"
                 >
                   <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
                     <path
@@ -265,8 +265,8 @@ export const LoginVendeurPage: React.FC = () => {
 
               {/* Quiet Divider */}
               <div className="relative py-1 flex items-center justify-center">
-                <div className="border-t border-slate-200 w-full"></div>
-                <span className="bg-white px-2.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider absolute">
+                <div className="border-t border-slate-200 dark:border-slate-800 w-full"></div>
+                <span className="bg-white dark:bg-slate-900 px-2.5 text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider absolute">
                   ou avec votre e-mail
                 </span>
               </div>
@@ -275,14 +275,14 @@ export const LoginVendeurPage: React.FC = () => {
               {/* Form */}
               <form onSubmit={handleLogin} className="space-y-3.5">
                 {errorMessage && (
-                  <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium flex items-center gap-2 animate-in fade-in">
-                    <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
+                  <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-xs font-medium flex items-center gap-2 animate-in fade-in">
+                    <AlertCircle className="w-4 h-4 text-red-500 dark:text-red-400 shrink-0" />
                     <span className="leading-snug">{errorMessage}</span>
                   </div>
                 )}
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="identifier">
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1" htmlFor="identifier">
                     Adresse e-mail
                   </label>
                   <div className="relative">
@@ -296,20 +296,20 @@ export const LoginVendeurPage: React.FC = () => {
                       onChange={(e) => setIdentifier(e.target.value)}
                       required
                       placeholder="sarah.glamchic@gmail.com"
-                      className="w-full min-h-[44px] pl-8 pr-3 py-2 text-xs text-slate-900 bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none transition-all"
+                      className="w-full min-h-[44px] pl-8 pr-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none transition-all"
                     />
                   </div>
                 </div>
 
                 <div>
                   <div className="flex justify-between items-center mb-1">
-                    <label className="text-xs font-bold text-slate-700" htmlFor="password">
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-200" htmlFor="password">
                       Mot de passe
                     </label>
                     <button
                       type="button"
                       onClick={() => setIsForgotModalOpen(true)}
-                      className="text-xs font-semibold text-blue-600 hover:underline min-h-[32px] flex items-center"
+                      className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline min-h-[32px] flex items-center"
                     >
                       Oublié ?
                     </button>
@@ -325,12 +325,12 @@ export const LoginVendeurPage: React.FC = () => {
                       onChange={(e) => setPassword(e.target.value)}
                       required
                       placeholder="••••••••"
-                      className="w-full min-h-[44px] pl-8 pr-10 py-2 text-xs text-slate-900 bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none transition-all"
+                      className="w-full min-h-[44px] pl-8 pr-10 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none transition-all"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
-                      className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 min-w-[40px] justify-center"
+                      className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 min-w-[40px] justify-center"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -338,16 +338,16 @@ export const LoginVendeurPage: React.FC = () => {
                 </div>
 
                 <div className="flex items-center justify-between pt-0.5">
-                  <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700 select-none min-h-[36px]">
+                  <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700 dark:text-slate-300 select-none min-h-[36px]">
                     <input
                       type="checkbox"
                       checked={rememberMe}
                       onChange={(e) => setRememberMe(e.target.checked)}
-                      className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                      className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-500"
                     />
                     <span>Se souvenir de moi</span>
                   </label>
-                  <span className="text-[11px] text-slate-400">Session active</span>
+                  <span className="text-[11px] text-slate-400 dark:text-slate-500">Session active</span>
                 </div>
 
                 <button
@@ -369,15 +369,15 @@ export const LoginVendeurPage: React.FC = () => {
                 </button>
               </form>
 
-              <div className="pt-2 border-t border-slate-100 text-center">
-                <p className="text-xs text-slate-600">
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 text-center">
+                <p className="text-xs text-slate-600 dark:text-slate-400">
                   Nouveau sur LivraLink ?{' '}
                   <button
                     onClick={() => {
                       setCurrentRole('vendeur');
                       setCurrentView('register');
                     }}
-                    className="font-bold text-blue-600 hover:underline min-h-[36px] inline-flex items-center"
+                    className="font-bold text-blue-600 dark:text-blue-400 hover:underline min-h-[36px] inline-flex items-center"
                   >
                     Créer mon compte
                   </button>

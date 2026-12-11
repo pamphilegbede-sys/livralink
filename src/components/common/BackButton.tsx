@@ -35,16 +35,16 @@ export const BackButton: React.FC<BackButtonProps> = ({
   const getVariantClasses = () => {
     switch (variant) {
       case 'subtle':
-        return 'border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 hover:text-slate-900';
+        return 'border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white';
       case 'light':
-        return 'border border-slate-200 bg-white/95 hover:bg-white text-slate-800 hover:text-blue-600 shadow-2xs';
+        return 'border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 hover:bg-white dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 hover:text-blue-600 dark:hover:text-blue-400 shadow-2xs';
       case 'dark':
         return 'border border-slate-700 bg-slate-900/90 hover:bg-slate-800 text-slate-200 hover:text-amber-300 shadow-xs';
       case 'compact':
-        return 'border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 hover:text-blue-600 p-1.5 sm:px-2.5 sm:py-1.5';
+        return 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 p-1.5 sm:px-2.5 sm:py-1.5';
       case 'default':
       default:
-        return 'border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 hover:text-blue-600 shadow-2xs';
+        return 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 hover:text-blue-600 dark:hover:text-blue-400 shadow-2xs';
     }
   };
 

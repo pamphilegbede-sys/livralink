@@ -1730,16 +1730,16 @@ export const AdminConsole: React.FC = () => {
         {/* Scrollable Content Area */}
         <main className="flex-1 overflow-y-auto custom-scrollbar p-4 md:p-8 space-y-6 pb-28 md:pb-8">
           {/* Header Title & Tab Navigation */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-2 border-b border-slate-200">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-2 border-b border-slate-200 dark:border-slate-800">
             <div className="flex items-center gap-3">
               <BackButton />
               <div>
-                <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 font-semibold mb-1">
-                  <span className="text-blue-600 font-bold">{platformConfig.general.appName}</span>
+                <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 font-semibold mb-1">
+                  <span className="text-blue-600 dark:text-blue-400 font-bold">{platformConfig.general.appName}</span>
                   <span>›</span>
                   <span>Console Administrateur</span>
                   <span>›</span>
-                  <span className="font-bold text-slate-900 truncate max-w-[200px] sm:max-w-none">
+                  <span className="font-bold text-slate-900 dark:text-white truncate max-w-[200px] sm:max-w-none">
                   {activeViewTab === 'overview' && 'Tableau de Bord & Vue d\'ensemble'}
                   {activeViewTab === 'deliveries' && 'Supervision des Courses'}
                   {activeViewTab === 'users' && 'Annuaire Utilisateurs'}
@@ -1762,7 +1762,7 @@ export const AdminConsole: React.FC = () => {
                   {activeViewTab === 'security' && 'Whitelist & Sécurité'}
                 </span>
               </div>
-              <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2 flex-wrap">
+              <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center gap-2 flex-wrap">
                 {(() => {
                   const tabIconMap: Record<string, string> = {
                     deliveries: 'local_shipping',
@@ -1852,36 +1852,36 @@ export const AdminConsole: React.FC = () => {
               TAB: GESTION DE TOUS LES UTILISATEURS (Livreurs + Vendeurs Réunis)
              ========================================================================= */}
           {activeViewTab === 'users' && (
-            <div className="space-y-4 bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-sm animate-in fade-in duration-200">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+            <div className="space-y-4 bg-white dark:bg-slate-900 p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm animate-in fade-in duration-200">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
                 <div>
-                  <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                    <UserCog className="w-5 h-5 text-blue-600" />
+                  <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <UserCog className="w-5 h-5 text-blue-600 dark:text-blue-400" />
                     <span>Tableau de Gestion des Utilisateurs &amp; Accès ({couriers.length + merchants.length})</span>
                   </h2>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     Contrôle des comptes vendeurs et livreurs : suspension/déblocage instantané et réinitialisation des mots de passe
                   </p>
                 </div>
 
                 <div className="flex items-center gap-2 flex-wrap">
-                  <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl text-xs font-bold">
+                  <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl text-xs font-bold">
                     <button
                       onClick={() => setUserTypeFilter('all')}
-                      className={`px-2.5 py-1 rounded-lg transition-all ${userTypeFilter === 'all' ? 'bg-white text-blue-700 shadow-2xs font-extrabold' : 'text-slate-600'}`}
+                      className={`px-2.5 py-1 rounded-lg transition-all ${userTypeFilter === 'all' ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-400 shadow-2xs font-extrabold' : 'text-slate-600 dark:text-slate-300'}`}
                     >
                       Tous ({couriers.length + merchants.length})
                     </button>
                     <button
                       onClick={() => setUserTypeFilter('livreur')}
-                      className={`px-2.5 py-1 rounded-lg transition-all inline-flex items-center gap-1 ${userTypeFilter === 'livreur' ? 'bg-white text-blue-700 shadow-2xs font-extrabold' : 'text-slate-600'}`}
+                      className={`px-2.5 py-1 rounded-lg transition-all inline-flex items-center gap-1 ${userTypeFilter === 'livreur' ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-400 shadow-2xs font-extrabold' : 'text-slate-600 dark:text-slate-300'}`}
                     >
                       <Bike className="w-3.5 h-3.5" />
                       <span>Livreurs ({couriers.length})</span>
                     </button>
                     <button
                       onClick={() => setUserTypeFilter('vendeur')}
-                      className={`px-2.5 py-1 rounded-lg transition-all inline-flex items-center gap-1 ${userTypeFilter === 'vendeur' ? 'bg-white text-emerald-700 shadow-2xs font-extrabold' : 'text-slate-600'}`}
+                      className={`px-2.5 py-1 rounded-lg transition-all inline-flex items-center gap-1 ${userTypeFilter === 'vendeur' ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-2xs font-extrabold' : 'text-slate-600 dark:text-slate-300'}`}
                     >
                       <Store className="w-3.5 h-3.5" />
                       <span>Vendeurs ({merchants.length})</span>
@@ -1910,17 +1910,17 @@ export const AdminConsole: React.FC = () => {
                 {/* Couriers Mobile Cards */}
                 {(userTypeFilter === 'all' || userTypeFilter === 'livreur') &&
                   filteredCouriers.map((c) => (
-                    <article key={'m_c_' + c.id} className="p-3.5 bg-slate-50/80 rounded-2xl border border-slate-200 space-y-2.5">
+                    <article key={'m_c_' + c.id} className="p-3.5 bg-slate-50/80 dark:bg-slate-800/70 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2.5">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
                           <div className="w-8 h-8 rounded-xl bg-blue-600 text-white font-bold flex items-center justify-center text-xs">
                             {c.avatarInitials}
                           </div>
                           <div>
-                            <div className="font-bold text-slate-900 text-xs flex items-center gap-1">
+                            <div className="font-bold text-slate-900 dark:text-white text-xs flex items-center gap-1">
                               <span>{c.name}</span>
                               {c.badge && (
-                                <span className="text-[9px] bg-blue-100 text-blue-800 px-1.5 py-0.2 rounded-full font-bold">
+                                <span className="text-[9px] bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 px-1.5 py-0.2 rounded-full font-bold">
                                   {c.badge}
                                 </span>
                               )}
@@ -1929,36 +1929,36 @@ export const AdminConsole: React.FC = () => {
                           </div>
                         </div>
                         <div>
-                          {c.status === 'en_ligne' && <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-600" /><span>En ligne</span></span>}
-                          {c.status === 'en_course' && <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[10px] font-bold inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-blue-600" /><span>En course</span></span>}
-                          {c.status === 'suspendu' && <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-800 text-[10px] font-bold inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-red-600" /><span>Suspendu</span></span>}
+                          {c.status === 'en_ligne' && <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-600" /><span>En ligne</span></span>}
+                          {c.status === 'en_course' && <span className="px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 text-[10px] font-bold inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-blue-600" /><span>En course</span></span>}
+                          {c.status === 'suspendu' && <span className="px-2 py-0.5 rounded-full bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300 text-[10px] font-bold inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-red-600" /><span>Suspendu</span></span>}
                         </div>
                       </div>
 
-                      <div className="space-y-1 text-xs pt-1 border-t border-slate-200/60">
-                        <div className="flex justify-between text-slate-600">
+                      <div className="space-y-1 text-xs pt-1 border-t border-slate-200/60 dark:border-slate-700/60">
+                        <div className="flex justify-between text-slate-600 dark:text-slate-300">
                           <span className="text-slate-400">Rôle:</span>
-                          <span className="font-bold text-blue-700">LIVREUR ({c.vehicle})</span>
+                          <span className="font-bold text-blue-700 dark:text-blue-400">LIVREUR ({c.vehicle})</span>
                         </div>
-                        <div className="flex justify-between text-slate-600">
+                        <div className="flex justify-between text-slate-600 dark:text-slate-300">
                           <span className="text-slate-400">Contact:</span>
                           <span className="font-mono font-semibold">{c.phone}</span>
                         </div>
-                        <div className="flex justify-between text-slate-600">
+                        <div className="flex justify-between text-slate-600 dark:text-slate-300">
                           <span className="text-slate-400">E-mail:</span>
-                          <span className="font-mono text-[11px] text-slate-700">{c.email || 'N/A'}</span>
+                          <span className="font-mono text-[11px] text-slate-700 dark:text-slate-200">{c.email || 'N/A'}</span>
                         </div>
-                        <div className="flex justify-between text-slate-600">
+                        <div className="flex justify-between text-slate-600 dark:text-slate-300">
                           <span className="text-slate-400">Zone:</span>
                           <span>{c.zone}</span>
                         </div>
-                        <div className="flex justify-between text-slate-600">
+                        <div className="flex justify-between text-slate-600 dark:text-slate-300">
                           <span className="text-slate-400">Solde caution:</span>
-                          <span className="font-mono font-bold text-blue-700">{(c.walletBalanceFCFA || 0).toLocaleString('fr-FR')} FCFA</span>
+                          <span className="font-mono font-bold text-blue-700 dark:text-blue-400">{(c.walletBalanceFCFA || 0).toLocaleString('fr-FR')} FCFA</span>
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-slate-200/60 flex-wrap">
+                      <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex-wrap">
                         {/* Réinitialiser Accès Button */}
                         <button
                           type="button"
@@ -1981,7 +1981,7 @@ export const AdminConsole: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setWalletModalCourier(c)}
-                          className="px-2.5 py-1 bg-blue-50 text-blue-700 rounded-lg text-xs font-bold active:scale-95"
+                          className="px-2.5 py-1 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 rounded-lg text-xs font-bold active:scale-95"
                         >
                           Portefeuille
                         </button>
@@ -1998,7 +1998,7 @@ export const AdminConsole: React.FC = () => {
                             vehicle: c.vehicle,
                             plate: c.vehiclePlate
                           })}
-                          className="px-2.5 py-1 bg-white border border-slate-200 text-slate-700 rounded-lg text-xs font-semibold active:scale-95"
+                          className="px-2.5 py-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-lg text-xs font-semibold active:scale-95"
                         >
                           Modifier
                         </button>
@@ -2006,7 +2006,7 @@ export const AdminConsole: React.FC = () => {
                           type="button"
                           onClick={() => toggleCourierStatus(c.id)}
                           className={`px-2.5 py-1 rounded-lg text-xs font-bold active:scale-95 ${
-                            c.status === 'suspendu' ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'bg-red-50 text-red-700 hover:bg-red-100'
+                            c.status === 'suspendu' ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100' : 'bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 hover:bg-red-100'
                           }`}
                         >
                           {c.status === 'suspendu' ? 'Débloquer' : 'Suspendre'}
@@ -2014,7 +2014,7 @@ export const AdminConsole: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setDeletingUser({ id: c.id, name: c.name, role: 'livreur' })}
-                          className="p-1 text-red-600 hover:bg-red-50 rounded-lg transition-colors active:scale-95"
+                          className="p-1 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/60 rounded-lg transition-colors active:scale-95"
                           title="Supprimer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -2026,14 +2026,14 @@ export const AdminConsole: React.FC = () => {
                 {/* Merchants Mobile Cards */}
                 {(userTypeFilter === 'all' || userTypeFilter === 'vendeur') &&
                   filteredMerchants.map((m) => (
-                    <article key={'m_m_' + m.id} className="p-3.5 bg-slate-50/80 rounded-2xl border border-slate-200 space-y-2.5">
+                    <article key={'m_m_' + m.id} className="p-3.5 bg-slate-50/80 dark:bg-slate-800/70 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2.5">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
                           <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white font-bold flex items-center justify-center text-xs">
                             <Store className="w-4 h-4" />
                           </div>
                           <div>
-                            <div className="font-bold text-slate-900 text-xs flex items-center gap-1">
+                            <div className="font-bold text-slate-900 dark:text-white text-xs flex items-center gap-1">
                               <span>{m.storeName}</span>
                               {m.isVerified && (
                                 <BadgeCheck className="w-3.5 h-3.5 text-blue-500" />
@@ -2043,35 +2043,35 @@ export const AdminConsole: React.FC = () => {
                           </div>
                         </div>
                         <div>
-                          {m.status === 'actif' && <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-600" /><span>Actif</span></span>}
-                          {m.status === 'suspendu' && <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-800 text-[10px] font-bold inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-red-600" /><span>Bloqué</span></span>}
+                          {m.status === 'actif' && <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-600" /><span>Actif</span></span>}
+                          {m.status === 'suspendu' && <span className="px-2 py-0.5 rounded-full bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300 text-[10px] font-bold inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-red-600" /><span>Bloqué</span></span>}
                         </div>
                       </div>
 
-                      <div className="space-y-1 text-xs pt-1 border-t border-slate-200/60">
-                        <div className="flex justify-between text-slate-600">
+                      <div className="space-y-1 text-xs pt-1 border-t border-slate-200/60 dark:border-slate-700/60">
+                        <div className="flex justify-between text-slate-600 dark:text-slate-300">
                           <span className="text-slate-400">Canal:</span>
-                          <span className="font-bold text-purple-700">VENDEUR ({m.channel})</span>
+                          <span className="font-bold text-purple-700 dark:text-purple-400">VENDEUR ({m.channel})</span>
                         </div>
-                        <div className="flex justify-between text-slate-600">
+                        <div className="flex justify-between text-slate-600 dark:text-slate-300">
                           <span className="text-slate-400">Téléphone:</span>
                           <span className="font-mono font-semibold">{m.phone}</span>
                         </div>
-                        <div className="flex justify-between text-slate-600">
+                        <div className="flex justify-between text-slate-600 dark:text-slate-300">
                           <span className="text-slate-400">E-mail:</span>
-                          <span className="font-mono text-[11px] text-slate-700">{m.email || 'N/A'}</span>
+                          <span className="font-mono text-[11px] text-slate-700 dark:text-slate-200">{m.email || 'N/A'}</span>
                         </div>
-                        <div className="flex justify-between text-slate-600">
+                        <div className="flex justify-between text-slate-600 dark:text-slate-300">
                           <span className="text-slate-400">Commune:</span>
                           <span>{m.commune}</span>
                         </div>
-                        <div className="flex justify-between text-slate-600">
+                        <div className="flex justify-between text-slate-600 dark:text-slate-300">
                           <span className="text-slate-400">Activité:</span>
-                          <span className="font-bold text-slate-900">{m.totalOrders} courses • {(m.totalVolumeFCFA || 0).toLocaleString('fr-FR')} F</span>
+                          <span className="font-bold text-slate-900 dark:text-white">{m.totalOrders} courses • {(m.totalVolumeFCFA || 0).toLocaleString('fr-FR')} F</span>
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-slate-200/60 flex-wrap">
+                      <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex-wrap">
                         {/* Réinitialiser Accès Button */}
                         <button
                           type="button"
@@ -2094,7 +2094,7 @@ export const AdminConsole: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => toggleMerchantVerification(m.id)}
-                          className="px-2.5 py-1 bg-blue-50 text-blue-700 rounded-lg text-xs font-bold active:scale-95 inline-flex items-center gap-1"
+                          className="px-2.5 py-1 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 rounded-lg text-xs font-bold active:scale-95 inline-flex items-center gap-1"
                         >
                           {m.isVerified ? (
                             <><Check className="w-3 h-3" /><span>Badge</span></>
@@ -2113,7 +2113,7 @@ export const AdminConsole: React.FC = () => {
                             channel: m.channel,
                             isVerified: m.isVerified
                           })}
-                          className="px-2.5 py-1 bg-white border border-slate-200 text-slate-700 rounded-lg text-xs font-semibold active:scale-95"
+                          className="px-2.5 py-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-lg text-xs font-semibold active:scale-95"
                         >
                           Modifier
                         </button>
@@ -2121,7 +2121,7 @@ export const AdminConsole: React.FC = () => {
                           type="button"
                           onClick={() => toggleMerchantStatus(m.id)}
                           className={`px-2.5 py-1 rounded-lg text-xs font-bold active:scale-95 ${
-                            m.status === 'suspendu' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-600'
+                            m.status === 'suspendu' ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300' : 'bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-300'
                           }`}
                         >
                           {m.status === 'suspendu' ? 'Débloquer' : 'Bloquer'}
@@ -2129,7 +2129,7 @@ export const AdminConsole: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setDeletingUser({ id: m.id, name: m.storeName, role: 'vendeur' })}
-                          className="p-1 text-red-600 hover:bg-red-50 rounded-lg transition-colors active:scale-95"
+                          className="p-1 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/60 rounded-lg transition-colors active:scale-95"
                           title="Supprimer la boutique"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -2143,7 +2143,7 @@ export const AdminConsole: React.FC = () => {
               <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs min-w-[850px]">
                   <thead>
-                    <tr className="bg-slate-50 text-[11px] font-bold text-slate-500 uppercase border-b border-slate-200">
+                    <tr className="bg-slate-50 dark:bg-slate-800/80 text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase border-b border-slate-200 dark:border-slate-700">
                       <th className="py-3 px-3">Utilisateur</th>
                       <th className="py-3 px-3">Rôle &amp; Type</th>
                       <th className="py-3 px-3">Coordonnées (Tél &amp; E-mail)</th>
@@ -2153,21 +2153,21 @@ export const AdminConsole: React.FC = () => {
                       <th className="py-3 px-3 text-right">Actions (Suspendre &amp; Réinitialiser)</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {/* Couriers */}
                     {(userTypeFilter === 'all' || userTypeFilter === 'livreur') &&
                       filteredCouriers.map(c => (
-                        <tr key={'c_' + c.id} className="hover:bg-slate-50 transition-colors">
+                        <tr key={'c_' + c.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
                           <td className="py-3 px-3">
                             <div className="flex items-center gap-2.5">
                               <div className="w-8 h-8 rounded-xl bg-blue-600 text-white font-bold flex items-center justify-center text-xs">
                                 {c.avatarInitials}
                               </div>
                               <div>
-                                <div className="font-bold text-slate-900 flex items-center gap-1">
+                                <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1">
                                   <span>{c.name}</span>
                                   {c.badge && (
-                                    <span className="text-[9px] bg-blue-100 text-blue-800 px-1.5 py-0.2 rounded-full font-bold">
+                                    <span className="text-[9px] bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 px-1.5 py-0.2 rounded-full font-bold">
                                       {c.badge}
                                     </span>
                                   )}
@@ -2177,43 +2177,43 @@ export const AdminConsole: React.FC = () => {
                             </div>
                           </td>
                           <td className="py-3 px-3">
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 flex items-center gap-1 w-fit">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 flex items-center gap-1 w-fit">
                               <Bike className="w-3.5 h-3.5" />
                               <span>LIVREUR ({c.vehicle})</span>
                             </span>
                           </td>
                           <td className="py-3 px-3">
-                            <div className="font-semibold text-slate-900">{c.phone}</div>
-                            <span className="text-[10px] font-mono text-slate-500 block">{c.email || 'N/A'}</span>
+                            <div className="font-semibold text-slate-900 dark:text-white">{c.phone}</div>
+                            <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400 block">{c.email || 'N/A'}</span>
                           </td>
-                          <td className="py-3 px-3 text-slate-700">{c.zone}</td>
+                          <td className="py-3 px-3 text-slate-700 dark:text-slate-300">{c.zone}</td>
                           <td className="py-3 px-3">
-                            <div className="font-mono font-bold text-blue-700">
+                            <div className="font-mono font-bold text-blue-700 dark:text-blue-400">
                               {(c.walletBalanceFCFA || 0).toLocaleString('fr-FR')} FCFA
                             </div>
                             <span className="text-[10px] text-slate-400">Solde caution</span>
                           </td>
                           <td className="py-3 px-3">
                             {c.status === 'en_ligne' && (
-                              <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold inline-flex items-center gap-1.5">
+                              <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold inline-flex items-center gap-1.5">
                                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
                                 <span>En ligne</span>
                               </span>
                             )}
                             {c.status === 'en_course' && (
-                              <span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[10px] font-bold inline-flex items-center gap-1.5">
+                              <span className="px-2.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 text-[10px] font-bold inline-flex items-center gap-1.5">
                                 <span className="w-1.5 h-1.5 rounded-full bg-blue-600" />
                                 <span>En course</span>
                               </span>
                             )}
                             {c.status === 'suspendu' && (
-                              <span className="px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 text-[10px] font-bold inline-flex items-center gap-1.5">
+                              <span className="px-2.5 py-0.5 rounded-full bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300 text-[10px] font-bold inline-flex items-center gap-1.5">
                                 <span className="w-1.5 h-1.5 rounded-full bg-red-600" />
                                 <span>Suspendu</span>
                               </span>
                             )}
                             {c.status === 'hors_ligne' && (
-                              <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold inline-flex items-center gap-1.5">
+                              <span className="px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[10px] font-bold inline-flex items-center gap-1.5">
                                 <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
                                 <span>Hors ligne</span>
                               </span>
@@ -2244,8 +2244,8 @@ export const AdminConsole: React.FC = () => {
                                 onClick={() => toggleCourierStatus(c.id)}
                                 className={`px-2.5 py-1 rounded-lg text-xs font-bold active:scale-95 transition-all cursor-pointer ${
                                   c.status === 'suspendu'
-                                    ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200'
-                                    : 'bg-red-50 text-red-700 hover:bg-red-100 border border-red-200'
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 border border-emerald-200 dark:border-emerald-800'
+                                    : 'bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 hover:bg-red-100 border border-red-200 dark:border-red-800'
                                 }`}
                                 title={c.status === 'suspendu' ? 'Réactiver le compte' : 'Suspendre le compte'}
                               >
@@ -2255,7 +2255,7 @@ export const AdminConsole: React.FC = () => {
                               {/* 3. Portefeuille */}
                               <button
                                 onClick={() => setWalletModalCourier(c)}
-                                className="px-2.5 py-1 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-xs font-bold cursor-pointer"
+                                className="px-2.5 py-1 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60 rounded-lg text-xs font-bold cursor-pointer"
                                 title="Recharger ou débiter la caution"
                               >
                                 Portefeuille
@@ -2274,7 +2274,7 @@ export const AdminConsole: React.FC = () => {
                                   vehicle: c.vehicle,
                                   plate: c.vehiclePlate
                                 })}
-                                className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold cursor-pointer"
+                                className="px-2.5 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg text-xs font-semibold cursor-pointer"
                                 title="Modifier les coordonnées du livreur"
                               >
                                 Modifier
@@ -2283,7 +2283,7 @@ export const AdminConsole: React.FC = () => {
                               {/* 5. Supprimer */}
                               <button
                                 onClick={() => setDeletingUser({ id: c.id, name: c.name, role: 'livreur' })}
-                                className="p-1 text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                                className="p-1 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/60 rounded-lg transition-colors cursor-pointer"
                                 title="Supprimer définitivement"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
@@ -2296,14 +2296,14 @@ export const AdminConsole: React.FC = () => {
                     {/* Merchants */}
                     {(userTypeFilter === 'all' || userTypeFilter === 'vendeur') &&
                       filteredMerchants.map(m => (
-                        <tr key={'m_' + m.id} className="hover:bg-slate-50 transition-colors">
+                        <tr key={'m_' + m.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
                           <td className="py-3 px-3">
                             <div className="flex items-center gap-2.5">
                               <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white font-bold flex items-center justify-center text-xs">
                                 <Store className="w-4 h-4" />
                               </div>
                               <div>
-                                <div className="font-bold text-slate-900 flex items-center gap-1">
+                                <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1">
                                   <span>{m.storeName}</span>
                                   {m.isVerified && (
                                     <BadgeCheck className="w-3.5 h-3.5 text-blue-500" />
@@ -2314,35 +2314,35 @@ export const AdminConsole: React.FC = () => {
                             </div>
                           </td>
                           <td className="py-3 px-3">
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200 flex items-center gap-1 w-fit">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800 flex items-center gap-1 w-fit">
                               <Store className="w-3.5 h-3.5" />
                               <span>VENDEUR ({m.channel})</span>
                             </span>
                           </td>
                           <td className="py-3 px-3">
-                            <div className="font-semibold text-slate-900">{m.phone}</div>
-                            <span className="text-[10px] font-mono text-slate-500 block">{m.email || 'N/A'}</span>
+                            <div className="font-semibold text-slate-900 dark:text-white">{m.phone}</div>
+                            <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400 block">{m.email || 'N/A'}</span>
                           </td>
-                          <td className="py-3 px-3 text-slate-700">{m.commune}</td>
+                          <td className="py-3 px-3 text-slate-700 dark:text-slate-300">{m.commune}</td>
                           <td className="py-3 px-3">
-                            <div className="font-mono font-bold text-slate-900">{m.totalOrders} courses</div>
-                            <span className="text-[10px] text-emerald-600 font-bold">{(m.totalVolumeFCFA || 0).toLocaleString('fr-FR')} F</span>
+                            <div className="font-mono font-bold text-slate-900 dark:text-white">{m.totalOrders} courses</div>
+                            <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold">{(m.totalVolumeFCFA || 0).toLocaleString('fr-FR')} F</span>
                           </td>
                           <td className="py-3 px-3">
                             {m.status === 'actif' && (
-                              <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold inline-flex items-center gap-1.5">
+                              <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold inline-flex items-center gap-1.5">
                                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
                                 <span>Actif</span>
                               </span>
                             )}
                             {m.status === 'suspendu' && (
-                              <span className="px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 text-[10px] font-bold inline-flex items-center gap-1.5">
+                              <span className="px-2.5 py-0.5 rounded-full bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300 text-[10px] font-bold inline-flex items-center gap-1.5">
                                 <span className="w-1.5 h-1.5 rounded-full bg-red-600" />
                                 <span>Bloqué / Suspendu</span>
                               </span>
                             )}
                             {m.status === 'en_attente_kyc' && (
-                              <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold inline-flex items-center gap-1.5">
+                              <span className="px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[10px] font-bold inline-flex items-center gap-1.5">
                                 <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
                                 <span>En attente KYC</span>
                               </span>
@@ -2373,8 +2373,8 @@ export const AdminConsole: React.FC = () => {
                                 onClick={() => toggleMerchantStatus(m.id)}
                                 className={`px-2.5 py-1 rounded-lg text-xs font-bold active:scale-95 transition-all cursor-pointer ${
                                   m.status === 'suspendu'
-                                    ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200'
-                                    : 'bg-red-50 text-red-700 hover:bg-red-100 border border-red-200'
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 border border-emerald-200 dark:border-emerald-800'
+                                    : 'bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 hover:bg-red-100 border border-red-200 dark:border-red-800'
                                 }`}
                                 title={m.status === 'suspendu' ? 'Débloquer la boutique' : 'Suspendre la boutique'}
                               >
@@ -2384,7 +2384,7 @@ export const AdminConsole: React.FC = () => {
                               {/* 3. Badge */}
                               <button
                                 onClick={() => toggleMerchantVerification(m.id)}
-                                className="px-2.5 py-1 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-xs font-bold cursor-pointer inline-flex items-center gap-1"
+                                className="px-2.5 py-1 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60 rounded-lg text-xs font-bold cursor-pointer inline-flex items-center gap-1"
                                 title="Accorder ou révoquer le badge"
                               >
                                 {m.isVerified ? (
@@ -2405,7 +2405,7 @@ export const AdminConsole: React.FC = () => {
                                   channel: m.channel,
                                   isVerified: m.isVerified
                                 })}
-                                className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold cursor-pointer"
+                                className="px-2.5 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg text-xs font-semibold cursor-pointer"
                                 title="Modifier la boutique"
                               >
                                 Modifier
@@ -2414,7 +2414,7 @@ export const AdminConsole: React.FC = () => {
                               {/* 5. Supprimer */}
                               <button
                                 onClick={() => setDeletingUser({ id: m.id, name: m.storeName, role: 'vendeur' })}
-                                className="p-1 text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                                className="p-1 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/60 rounded-lg transition-colors cursor-pointer"
                                 title="Supprimer la boutique"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
@@ -2433,42 +2433,42 @@ export const AdminConsole: React.FC = () => {
               TAB: VÉRIFICATIONS KYC (Centre de validation des pièces d'identité)
              ========================================================================= */}
           {activeViewTab === 'kyc' && (
-            <div className="space-y-4 bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-sm animate-in fade-in duration-200">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+            <div className="space-y-4 bg-white dark:bg-slate-900 p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm animate-in fade-in duration-200">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
                 <div>
-                  <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                    <ShieldCheck className="w-5 h-5 text-amber-600" />
+                  <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <ShieldCheck className="w-5 h-5 text-amber-600 dark:text-amber-400" />
                     <span>Centre d&apos;Accréditation et Validation KYC ({kycRequests.length})</span>
                   </h2>
-                  <p className="text-xs text-slate-500">Contrôle des pièces justificatives et certification des livreurs</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Contrôle des pièces justificatives et certification des livreurs</p>
                 </div>
 
-                <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl text-xs font-bold flex-wrap">
+                <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl text-xs font-bold flex-wrap">
                   <button
                     onClick={() => setKycStatusFilter('all')}
-                    className={`px-2.5 py-1 rounded-lg ${kycStatusFilter === 'all' ? 'bg-white text-blue-700 shadow-2xs' : 'text-slate-600'}`}
+                    className={`px-2.5 py-1 rounded-lg ${kycStatusFilter === 'all' ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-400 shadow-2xs' : 'text-slate-600 dark:text-slate-300'}`}
                   >
                     Toutes ({kycRequests.length})
                   </button>
                   <button
                     onClick={() => setKycStatusFilter('en_attente')}
-                    className={`px-2.5 py-1 rounded-lg inline-flex items-center gap-1 ${kycStatusFilter === 'en_attente' ? 'bg-white text-amber-700 shadow-2xs' : 'text-slate-600'}`}
+                    className={`px-2.5 py-1 rounded-lg inline-flex items-center gap-1 ${kycStatusFilter === 'en_attente' ? 'bg-white dark:bg-slate-900 text-amber-700 dark:text-amber-400 shadow-2xs' : 'text-slate-600 dark:text-slate-300'}`}
                   >
-                    <Clock className="w-3.5 h-3.5 text-amber-600" />
+                    <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                     <span>En attente ({kycRequests.filter(k => k.status === 'en_attente').length})</span>
                   </button>
                   <button
                     onClick={() => setKycStatusFilter('valide')}
-                    className={`px-2.5 py-1 rounded-lg inline-flex items-center gap-1 ${kycStatusFilter === 'valide' ? 'bg-white text-emerald-700 shadow-2xs' : 'text-slate-600'}`}
+                    className={`px-2.5 py-1 rounded-lg inline-flex items-center gap-1 ${kycStatusFilter === 'valide' ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-2xs' : 'text-slate-600 dark:text-slate-300'}`}
                   >
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                     <span>Validées ({kycRequests.filter(k => k.status === 'valide').length})</span>
                   </button>
                   <button
                     onClick={() => setKycStatusFilter('refuse')}
-                    className={`px-2.5 py-1 rounded-lg inline-flex items-center gap-1 ${kycStatusFilter === 'refuse' ? 'bg-white text-red-700 shadow-2xs' : 'text-slate-600'}`}
+                    className={`px-2.5 py-1 rounded-lg inline-flex items-center gap-1 ${kycStatusFilter === 'refuse' ? 'bg-white dark:bg-slate-900 text-red-700 dark:text-red-400 shadow-2xs' : 'text-slate-600 dark:text-slate-300'}`}
                   >
-                    <XCircle className="w-3.5 h-3.5 text-red-600" />
+                    <XCircle className="w-3.5 h-3.5 text-red-600 dark:text-red-400" />
                     <span>Refusées ({kycRequests.filter(k => k.status === 'refuse').length})</span>
                   </button>
                 </div>
@@ -2476,17 +2476,17 @@ export const AdminConsole: React.FC = () => {
 
               {/* KYC Requests Grid */}
               {kycRequests.filter(k => kycStatusFilter === 'all' || k.status === kycStatusFilter).length === 0 ? (
-                <div className="p-8 rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 text-center space-y-2">
+                <div className="p-8 rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 text-center space-y-2">
                   <ShieldCheck className="w-8 h-8 text-slate-400 mx-auto" />
-                  <p className="text-sm font-bold text-slate-700">Aucun dossier KYC dans cette catégorie</p>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-sm font-bold text-slate-700 dark:text-slate-200">Aucun dossier KYC dans cette catégorie</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     Les dossiers soumis par les livreurs apparaissent ici automatiquement en temps réel.
                   </p>
                   <button
                     type="button"
                     onClick={() => void refreshAdminData(true)}
                     disabled={isSyncingAdminData}
-                    className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer disabled:opacity-50"
+                    className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer disabled:opacity-50"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${isSyncingAdminData ? 'animate-spin' : ''}`} />
                     <span>Actualiser les dossiers</span>
@@ -2501,23 +2501,23 @@ export const AdminConsole: React.FC = () => {
                       key={kyc.id}
                       className={`p-5 rounded-2xl border transition-all ${
                         kyc.status === 'en_attente'
-                          ? 'bg-amber-50/40 border-amber-200 shadow-2xs'
-                          : 'bg-white border-slate-200'
+                          ? 'bg-amber-50/40 dark:bg-amber-950/25 border-amber-200 dark:border-amber-800/60 shadow-2xs'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-3 mb-3">
                         <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-700 font-bold flex items-center justify-center border border-amber-300/40 shrink-0">
+                          <div className="w-10 h-10 rounded-xl bg-amber-500/10 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 font-bold flex items-center justify-center border border-amber-300/40 dark:border-amber-700/50 shrink-0">
                             <BadgeCheck className="w-5 h-5" />
                           </div>
                           <div className="min-w-0">
-                            <h3 className="font-bold text-sm text-slate-900 flex items-center gap-1.5 flex-wrap">
+                            <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
                               <span className="truncate">{kyc.fullName}</span>
-                              <span className="text-[10px] font-mono text-slate-500 font-semibold">
+                              <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400 font-semibold">
                                 ({kyc.idType || 'CIP'}{kyc.vehiclePlate ? ` • ${kyc.vehiclePlate}` : ''})
                               </span>
                             </h3>
-                            <p className="text-xs text-slate-500 truncate flex items-center gap-2 flex-wrap mt-0.5">
+                            <p className="text-xs text-slate-500 dark:text-slate-400 truncate flex items-center gap-2 flex-wrap mt-0.5">
                               {kyc.phone && (
                                 <span className="inline-flex items-center gap-1">
                                   <Phone className="w-3 h-3" />
@@ -2539,8 +2539,8 @@ export const AdminConsole: React.FC = () => {
                         </div>
 
                         <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 inline-flex items-center gap-1 ${
-                          kyc.status === 'en_attente' ? 'bg-amber-100 text-amber-800' :
-                          kyc.status === 'valide' ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'
+                          kyc.status === 'en_attente' ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300' :
+                          kyc.status === 'valide' ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300' : 'bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300'
                         }`}>
                           {kyc.status === 'en_attente' ? (
                             <><Clock className="w-3 h-3" /><span>En attente</span></>
@@ -2553,21 +2553,21 @@ export const AdminConsole: React.FC = () => {
                       </div>
 
                       {/* Documents Preview Badges */}
-                      <div className="space-y-2 p-3 bg-white rounded-xl border border-slate-200 text-xs mb-3">
+                      <div className="space-y-2 p-3 bg-white dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700 text-xs mb-3">
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           {getKycDocumentSlots(kyc).map((slot) => (
                             <div
                               key={slot.slotKey}
-                              className="flex items-center justify-between gap-2 p-2 rounded-lg bg-slate-50 min-w-0"
+                              className="flex items-center justify-between gap-2 p-2 rounded-lg bg-slate-50 dark:bg-slate-800 min-w-0"
                             >
-                              <span className="font-semibold text-slate-700 truncate">{slot.shortLabel}</span>
+                              <span className="font-semibold text-slate-700 dark:text-slate-200 truncate">{slot.shortLabel}</span>
                               <span
                                 className={`text-[10px] font-bold px-2 py-0.5 rounded shrink-0 inline-flex items-center gap-1 ${
                                   slot.uploaded
-                                    ? 'bg-emerald-100 text-emerald-800'
+                                    ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
                                     : slot.optional
-                                    ? 'bg-slate-200 text-slate-700'
-                                    : 'bg-red-100 text-red-800'
+                                    ? 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
+                                    : 'bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300'
                                 }`}
                               >
                                 {slot.uploaded ? (
@@ -2583,7 +2583,7 @@ export const AdminConsole: React.FC = () => {
                         </div>
                         {getKycDocumentSlots(kyc).every((s) => !s.uploaded) &&
                           (kyc.documentStoragePath || kyc.documentPhotoUrl) && (
-                            <div className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-[10px] text-amber-800 font-semibold">
+                            <div className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-[10px] text-amber-800 dark:text-amber-300 font-semibold">
                               <span>Dossier hérité (ancien format mono-document)</span>
                               <span className="font-bold">1 pièce archivée</span>
                             </div>
@@ -2626,18 +2626,18 @@ export const AdminConsole: React.FC = () => {
                                   setIsSubmittingKycDecision(false);
                                 }
                               }}
-                              className="py-2.5 px-3 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
+                              className="py-2.5 px-3 bg-red-50 dark:bg-red-950/60 hover:bg-red-100 dark:hover:bg-red-900/60 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
                               title="Refuser directement"
                             >
                               <X className="w-4 h-4" />
                             </button>
                           </>
                         ) : (
-                          <span className="text-[11px] font-bold text-slate-500 self-center inline-flex items-center gap-1">
+                          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 self-center inline-flex items-center gap-1">
                             {kyc.status === 'valide' ? (
-                              <><Check className="w-3.5 h-3.5 text-emerald-600" /><span>Validé</span></>
+                              <><Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /><span>Validé</span></>
                             ) : (
-                              <><X className="w-3.5 h-3.5 text-red-600" /><span>Refusé</span></>
+                              <><X className="w-3.5 h-3.5 text-red-600 dark:text-red-400" /><span>Refusé</span></>
                             )}
                           </span>
                         )}
@@ -2720,11 +2720,11 @@ export const AdminConsole: React.FC = () => {
               </React.Suspense>
 
               {/* Réconciliation Retraits en Attente / Incertains */}
-              <div className="p-5 rounded-3xl bg-white border border-slate-200 shadow-xs space-y-3">
+              <div className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Wallet className="w-4 h-4 text-indigo-600" />
-                    <h3 className="font-bold text-xs text-slate-900 uppercase tracking-wider">
+                    <Wallet className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                    <h3 className="font-bold text-xs text-slate-900 dark:text-white uppercase tracking-wider">
                       Réconciliation Retraits en Attente / Incertains ({pendingPayouts.length})
                     </h3>
                   </div>
@@ -2732,7 +2732,7 @@ export const AdminConsole: React.FC = () => {
                     type="button"
                     disabled={isLoadingPendingPayouts}
                     onClick={() => void loadPendingPayouts()}
-                    className="px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    className="px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${isLoadingPendingPayouts ? 'animate-spin' : ''}`} />
                     <span>Actualiser</span>
@@ -2740,7 +2740,7 @@ export const AdminConsole: React.FC = () => {
                 </div>
 
                 {pendingPayouts.length === 0 ? (
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     Aucun retrait bloqué en statut « processing » ou « uncertain ».
                   </p>
                 ) : (
@@ -2749,19 +2749,19 @@ export const AdminConsole: React.FC = () => {
                       const key = String(item.idempotencyKey || '');
                       const busy = reconcilingPayoutKey === key;
                       return (
-                        <div key={key} className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                        <div key={key} className="p-3 bg-slate-50 dark:bg-slate-800/70 rounded-xl border border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                           <div className="space-y-0.5 min-w-0">
-                            <div className="font-bold text-slate-900 flex items-center gap-2 flex-wrap">
+                            <div className="font-bold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
                               <span className="font-mono text-[11px] truncate">{key}</span>
                               <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                item.status === 'uncertain' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800'
+                                item.status === 'uncertain' ? 'bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300' : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
                               }`}>
                                 {String(item.status || 'processing').toUpperCase()}
                                 {item.leaseExpired ? ' (Bail expiré)' : ''}
                               </span>
                             </div>
-                            <p className="text-[11px] text-slate-500">
-                              UID: <span className="font-mono">{item.uid || item.userId}</span> • Montant: <strong>{Number(item.amount || 0).toLocaleString('fr-FR')} FCFA</strong>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              UID: <span className="font-mono">{item.uid || item.userId}</span> • Montant: <strong className="text-slate-900 dark:text-slate-200">{Number(item.amount || 0).toLocaleString('fr-FR')} FCFA</strong>
                             </p>
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
@@ -2874,15 +2874,15 @@ export const AdminConsole: React.FC = () => {
               </div>
 
               {/* 1. Global Platform Controls: Maintenance & Emergency Broadcast */}
-              <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-5">
-                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-5">
+                <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
                   <div className="flex items-center gap-2">
-                    <span className="w-8 h-8 rounded-xl bg-red-100 text-red-700 flex items-center justify-center font-bold">
+                    <span className="w-8 h-8 rounded-xl bg-red-100 dark:bg-red-950/60 text-red-700 dark:text-red-400 flex items-center justify-center font-bold">
                       <ShieldCheck className="w-4 h-4" />
                     </span>
                     <div>
-                      <h3 className="font-extrabold text-slate-900 text-sm">1. Contrôle Global &amp; Verrouillage d'Espaces</h3>
-                      <p className="text-xs text-slate-500">Activez ou coupez temporairement l'accès aux pages vendeurs ou livreurs</p>
+                      <h3 className="font-extrabold text-slate-900 dark:text-white text-sm">1. Contrôle Global &amp; Verrouillage d'Espaces</h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">Activez ou coupez temporairement l'accès aux pages vendeurs ou livreurs</p>
                     </div>
                   </div>
                 </div>
@@ -2890,18 +2890,18 @@ export const AdminConsole: React.FC = () => {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {/* Vendor Space Switch */}
                   <div className={`p-4 rounded-2xl border transition-all space-y-3 ${
-                    featureFlags.vendeurSpaceEnabled ? 'bg-slate-50 border-slate-200' : 'bg-amber-50/80 border-amber-300'
+                    featureFlags.vendeurSpaceEnabled ? 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700' : 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-300 dark:border-amber-800'
                   }`}>
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
-                        <Store className="w-4 h-4 text-blue-600" />
-                        <span className="font-bold text-xs text-slate-900">Espace Vendeurs</span>
+                        <Store className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                        <span className="font-bold text-xs text-slate-900 dark:text-white">Espace Vendeurs</span>
                       </div>
                       <button
                         type="button"
                         onClick={() => updateFeatureFlag('vendeurSpaceEnabled', !featureFlags.vendeurSpaceEnabled)}
                         className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
-                          featureFlags.vendeurSpaceEnabled ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' : 'bg-red-100 text-red-800 border border-red-300'
+                          featureFlags.vendeurSpaceEnabled ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800' : 'bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300 border border-red-300 dark:border-red-800'
                         }`}
                       >
                         <span className={`w-2 h-2 rounded-full ${featureFlags.vendeurSpaceEnabled ? 'bg-emerald-600' : 'bg-red-600'}`} />
@@ -2910,12 +2910,12 @@ export const AdminConsole: React.FC = () => {
                     </div>
                     {!featureFlags.vendeurSpaceEnabled && (
                       <div className="space-y-1">
-                        <label className="text-[11px] font-bold text-slate-700 block">Message affiché aux vendeurs :</label>
+                        <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block">Message affiché aux vendeurs :</label>
                         <input
                           type="text"
                           value={featureFlags.vendeurMaintenanceNotice}
                           onChange={(e) => updateFeatureFlag('vendeurMaintenanceNotice', e.target.value)}
-                          className="w-full text-xs p-2 bg-white rounded-lg border border-amber-300 text-slate-800 font-medium focus:outline-none"
+                          className="w-full text-xs p-2 bg-white dark:bg-slate-800 rounded-lg border border-amber-300 dark:border-amber-700 text-slate-800 dark:text-slate-100 font-medium focus:outline-none"
                         />
                       </div>
                     )}
@@ -2923,18 +2923,18 @@ export const AdminConsole: React.FC = () => {
 
                   {/* Courier Space Switch */}
                   <div className={`p-4 rounded-2xl border transition-all space-y-3 ${
-                    featureFlags.livreurSpaceEnabled ? 'bg-slate-50 border-slate-200' : 'bg-amber-50/80 border-amber-300'
+                    featureFlags.livreurSpaceEnabled ? 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700' : 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-300 dark:border-amber-800'
                   }`}>
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
-                        <Bike className="w-4 h-4 text-indigo-600" />
-                        <span className="font-bold text-xs text-slate-900">Espace Livreurs</span>
+                        <Bike className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                        <span className="font-bold text-xs text-slate-900 dark:text-white">Espace Livreurs</span>
                       </div>
                       <button
                         type="button"
                         onClick={() => updateFeatureFlag('livreurSpaceEnabled', !featureFlags.livreurSpaceEnabled)}
                         className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
-                          featureFlags.livreurSpaceEnabled ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' : 'bg-red-100 text-red-800 border border-red-300'
+                          featureFlags.livreurSpaceEnabled ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800' : 'bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300 border border-red-300 dark:border-red-800'
                         }`}
                       >
                         <span className={`w-2 h-2 rounded-full ${featureFlags.livreurSpaceEnabled ? 'bg-emerald-600' : 'bg-red-600'}`} />
@@ -2943,12 +2943,12 @@ export const AdminConsole: React.FC = () => {
                     </div>
                     {!featureFlags.livreurSpaceEnabled && (
                       <div className="space-y-1">
-                        <label className="text-[11px] font-bold text-slate-700 block">Message affiché aux livreurs :</label>
+                        <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block">Message affiché aux livreurs :</label>
                         <input
                           type="text"
                           value={featureFlags.livreurMaintenanceNotice}
                           onChange={(e) => updateFeatureFlag('livreurMaintenanceNotice', e.target.value)}
-                          className="w-full text-xs p-2 bg-white rounded-lg border border-amber-300 text-slate-800 font-medium focus:outline-none"
+                          className="w-full text-xs p-2 bg-white dark:bg-slate-800 rounded-lg border border-amber-300 dark:border-amber-700 text-slate-800 dark:text-slate-100 font-medium focus:outline-none"
                         />
                       </div>
                     )}
@@ -2956,17 +2956,17 @@ export const AdminConsole: React.FC = () => {
                 </div>
 
                 {/* Emergency Broadcast Announcement Bar */}
-                <div className="p-4 rounded-2xl bg-gradient-to-r from-orange-50 to-amber-50 border-2 border-orange-200 space-y-3">
+                <div className="p-4 rounded-2xl bg-gradient-to-r from-orange-50 to-amber-50 dark:from-orange-950/40 dark:to-amber-950/30 border-2 border-orange-200 dark:border-orange-800/70 space-y-3">
                   <div className="flex items-center justify-between flex-wrap gap-2">
-                    <div className="flex items-center gap-2 text-xs font-bold text-orange-900">
-                      <Megaphone className="w-4 h-4 text-orange-600" />
+                    <div className="flex items-center gap-2 text-xs font-bold text-orange-900 dark:text-orange-200">
+                      <Megaphone className="w-4 h-4 text-orange-600 dark:text-orange-400" />
                       <span>Bandeau d'Alerte / Annonce Officielle de Direction</span>
                     </div>
                     <button
                       type="button"
                       onClick={() => updateFeatureFlag('emergencyBroadcastActive', !featureFlags.emergencyBroadcastActive)}
                       className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1 ${
-                        featureFlags.emergencyBroadcastActive ? 'bg-orange-600 text-white shadow-xs' : 'bg-slate-200 text-slate-700'
+                        featureFlags.emergencyBroadcastActive ? 'bg-orange-600 text-white shadow-xs' : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
                       }`}
                     >
                       {featureFlags.emergencyBroadcastActive ? (
@@ -2977,14 +2977,14 @@ export const AdminConsole: React.FC = () => {
                     </button>
                   </div>
                   <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-slate-700 block">Texte de l'annonce diffusée au sommet de toutes les pages :</label>
+                    <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block">Texte de l'annonce diffusée au sommet de toutes les pages :</label>
                     <div className="flex gap-2">
                       <input
                         type="text"
                         value={featureFlags.emergencyBroadcastMessage}
                         onChange={(e) => updateFeatureFlag('emergencyBroadcastMessage', e.target.value)}
                         placeholder="Ex : Alerte fortes pluies sur Cotonou • Délais de livraison rallongés de 15 min"
-                        className="flex-1 text-xs p-2.5 bg-white rounded-xl border border-orange-300 text-slate-900 font-medium focus:outline-none shadow-2xs"
+                        className="flex-1 text-xs p-2.5 bg-white dark:bg-slate-800 rounded-xl border border-orange-300 dark:border-orange-700 text-slate-900 dark:text-slate-100 font-medium focus:outline-none shadow-2xs"
                       />
                       <button
                         type="button"
@@ -3002,18 +3002,18 @@ export const AdminConsole: React.FC = () => {
               </div>
 
               {/* 2. Vendor Pages Features Controls */}
-              <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-4">
-                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
                   <div className="flex items-center gap-2">
-                    <span className="w-8 h-8 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center font-bold">
+                    <span className="w-8 h-8 rounded-xl bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-400 flex items-center justify-center font-bold">
                       <Store className="w-4 h-4" />
                     </span>
                     <div>
-                      <h3 className="font-extrabold text-slate-900 text-sm">2. Fonctionnalités de la Page Vendeur</h3>
-                      <p className="text-xs text-slate-500">Ajoutez ou supprimez des options pour les boutiques en direct</p>
+                      <h3 className="font-extrabold text-slate-900 dark:text-white text-sm">2. Fonctionnalités de la Page Vendeur</h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">Ajoutez ou supprimez des options pour les boutiques en direct</p>
                     </div>
                   </div>
-                  <span className="text-xs font-bold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-full border border-blue-200">
+                  <span className="text-xs font-bold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 px-2.5 py-1 rounded-full border border-blue-200 dark:border-blue-800">
                     7 Modules Vendeur
                   </span>
                 </div>
@@ -3034,19 +3034,19 @@ export const AdminConsole: React.FC = () => {
                       <div
                         key={feat.key}
                         className={`p-3.5 rounded-2xl border transition-all flex flex-col justify-between gap-3 ${
-                          isEnabled ? 'bg-slate-50 border-slate-200' : 'bg-red-50/50 border-red-200 opacity-80'
+                          isEnabled ? 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700' : 'bg-red-50/50 dark:bg-red-950/30 border-red-200 dark:border-red-800/60 opacity-80'
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-2">
-                            <FeatIcon className="w-4 h-4 text-blue-600 shrink-0" />
-                            <span className="font-extrabold text-xs text-slate-900">{feat.title}</span>
+                            <FeatIcon className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                            <span className="font-extrabold text-xs text-slate-900 dark:text-white">{feat.title}</span>
                           </div>
                           <button
                             type="button"
                             onClick={() => updateFeatureFlag(feat.key, !isEnabled)}
                             className={`w-10 h-6 flex items-center rounded-full p-1 transition-colors cursor-pointer shrink-0 ${
-                              isEnabled ? 'bg-blue-600' : 'bg-slate-300'
+                              isEnabled ? 'bg-blue-600' : 'bg-slate-300 dark:bg-slate-600'
                             }`}
                           >
                             <div className={`bg-white w-4 h-4 rounded-full shadow-md transform transition-transform ${
@@ -3054,9 +3054,9 @@ export const AdminConsole: React.FC = () => {
                             }`} />
                           </button>
                         </div>
-                        <p className="text-[11px] text-slate-500 leading-relaxed">{feat.desc}</p>
-                        <div className="text-[10px] font-bold pt-1 border-t border-slate-100 flex items-center justify-between">
-                          <span className={`inline-flex items-center gap-1 ${isEnabled ? 'text-emerald-700' : 'text-red-700'}`}>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">{feat.desc}</p>
+                        <div className="text-[10px] font-bold pt-1 border-t border-slate-100 dark:border-slate-700 flex items-center justify-between">
+                          <span className={`inline-flex items-center gap-1 ${isEnabled ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'}`}>
                             {isEnabled ? <Check className="w-3 h-3" /> : <X className="w-3 h-3" />}
                             <span>{isEnabled ? 'Activée sur page vendeur' : 'Supprimée / Désactivée'}</span>
                           </span>
@@ -3068,18 +3068,18 @@ export const AdminConsole: React.FC = () => {
               </div>
 
               {/* 3. Courier Pages Features Controls */}
-              <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-4">
-                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
                   <div className="flex items-center gap-2">
-                    <span className="w-8 h-8 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold">
+                    <span className="w-8 h-8 rounded-xl bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-400 flex items-center justify-center font-bold">
                       <Bike className="w-4 h-4" />
                     </span>
                     <div>
-                      <h3 className="font-extrabold text-slate-900 text-sm">3. Fonctionnalités de la Page Livreur</h3>
-                      <p className="text-xs text-slate-500">Ajoutez ou supprimez des options pour les coursiers en direct</p>
+                      <h3 className="font-extrabold text-slate-900 dark:text-white text-sm">3. Fonctionnalités de la Page Livreur</h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">Ajoutez ou supprimez des options pour les coursiers en direct</p>
                     </div>
                   </div>
-                  <span className="text-xs font-bold text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-full border border-indigo-200">
+                  <span className="text-xs font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 px-2.5 py-1 rounded-full border border-indigo-200 dark:border-indigo-800">
                     7 Modules Livreur
                   </span>
                 </div>
@@ -3100,19 +3100,19 @@ export const AdminConsole: React.FC = () => {
                       <div
                         key={feat.key}
                         className={`p-3.5 rounded-2xl border transition-all flex flex-col justify-between gap-3 ${
-                          isEnabled ? 'bg-slate-50 border-slate-200' : 'bg-red-50/50 border-red-200 opacity-80'
+                          isEnabled ? 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700' : 'bg-red-50/50 dark:bg-red-950/30 border-red-200 dark:border-red-800/60 opacity-80'
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-2">
-                            <FeatIcon className="w-4 h-4 text-indigo-600 shrink-0" />
-                            <span className="font-extrabold text-xs text-slate-900">{feat.title}</span>
+                            <FeatIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                            <span className="font-extrabold text-xs text-slate-900 dark:text-white">{feat.title}</span>
                           </div>
                           <button
                             type="button"
                             onClick={() => updateFeatureFlag(feat.key, !isEnabled)}
                             className={`w-10 h-6 flex items-center rounded-full p-1 transition-colors cursor-pointer shrink-0 ${
-                              isEnabled ? 'bg-indigo-600' : 'bg-slate-300'
+                              isEnabled ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-600'
                             }`}
                           >
                             <div className={`bg-white w-4 h-4 rounded-full shadow-md transform transition-transform ${
@@ -3120,9 +3120,9 @@ export const AdminConsole: React.FC = () => {
                             }`} />
                           </button>
                         </div>
-                        <p className="text-[11px] text-slate-500 leading-relaxed">{feat.desc}</p>
-                        <div className="text-[10px] font-bold pt-1 border-t border-slate-100 flex items-center justify-between">
-                          <span className={`inline-flex items-center gap-1 ${isEnabled ? 'text-emerald-700' : 'text-red-700'}`}>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">{feat.desc}</p>
+                        <div className="text-[10px] font-bold pt-1 border-t border-slate-100 dark:border-slate-700 flex items-center justify-between">
+                          <span className={`inline-flex items-center gap-1 ${isEnabled ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'}`}>
                             {isEnabled ? <Check className="w-3 h-3" /> : <X className="w-3 h-3" />}
                             <span>{isEnabled ? 'Activée sur page livreur' : 'Supprimée / Désactivée'}</span>
                           </span>
@@ -3139,14 +3139,14 @@ export const AdminConsole: React.FC = () => {
               TAB 7: SUITE DE TESTS & VALIDATIONS ADMINISTRATEUR
              ========================================================================= */}
           {activeViewTab === 'tests' && (
-            <div className="space-y-6 bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-sm animate-in fade-in duration-200">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+            <div className="space-y-6 bg-white dark:bg-slate-900 p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm animate-in fade-in duration-200">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
                 <div>
-                  <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                    <ListChecks className="w-5 h-5 text-indigo-600" />
+                  <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <ListChecks className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
                     <span>Suite de Tests &amp; Validations Administrateur (8 Pôles Complets)</span>
                   </h2>
-                  <p className="text-xs text-slate-500">Exécution automatisée et certification de conformité de la console</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Exécution automatisée et certification de conformité de la console</p>
                 </div>
 
                 <button
@@ -3170,14 +3170,14 @@ export const AdminConsole: React.FC = () => {
 
               {testResults ? (
                 <div className="space-y-3">
-                  <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs text-emerald-900 flex items-center justify-between">
+                  <div className="p-4 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 rounded-2xl text-xs text-emerald-900 dark:text-emerald-200 flex items-center justify-between">
                     <span className="font-bold flex items-center gap-2">
-                      <BadgeCheck className="w-4 h-4 text-emerald-600" />
+                      <BadgeCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                       <span>
                         Rapport de Validation : {testResults.filter(t => t.status === 'SUCCESS').length}/{testResults.length} Tests Réussis avec Succès
                       </span>
                     </span>
-                    <span className="font-mono font-bold text-[11px] bg-emerald-100 px-2 py-0.5 rounded-lg text-emerald-800">
+                    <span className="font-mono font-bold text-[11px] bg-emerald-100 dark:bg-emerald-900 px-2 py-0.5 rounded-lg text-emerald-800 dark:text-emerald-200">
                       100% OPÉRATIONNEL
                     </span>
                   </div>
@@ -3185,29 +3185,29 @@ export const AdminConsole: React.FC = () => {
                   {testResults.map(test => (
                     <div
                       key={test.id}
-                      className="p-4 rounded-2xl border border-slate-200 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs hover:border-indigo-300 transition-colors"
+                      className="p-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs hover:border-indigo-300 dark:hover:border-indigo-700 transition-colors"
                     >
                       <div className="space-y-1">
                         <div className="flex items-center gap-2">
                           <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                          <span className="font-bold text-slate-900">{test.name}</span>
-                          <span className="text-[10px] bg-white border border-slate-200 text-slate-600 font-mono px-1.5 py-0.2 rounded">
+                          <span className="font-bold text-slate-900 dark:text-white">{test.name}</span>
+                          <span className="text-[10px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-mono px-1.5 py-0.2 rounded">
                             {test.durationMs}ms
                           </span>
                         </div>
-                        <p className="text-slate-600 text-[11px]">{test.message}</p>
+                        <p className="text-slate-600 dark:text-slate-300 text-[11px]">{test.message}</p>
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
                         <button
                           onClick={() => handleRunSingleTest(test.id)}
-                          className="px-2.5 py-1 text-[11px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg border border-indigo-200 flex items-center gap-1 transition-colors"
+                          className="px-2.5 py-1 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 rounded-lg border border-indigo-200 dark:border-indigo-800 flex items-center gap-1 transition-colors"
                           title="Re-tester ce module unitairement"
                         >
                           <RefreshCw className="w-3 h-3" />
                           <span>Re-tester</span>
                         </button>
-                        <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px] flex items-center gap-1">
+                        <span className="px-3 py-1 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 font-bold text-[10px] flex items-center gap-1">
                           <CheckCircle2 className="w-3 h-3" />
                           <span>SUCCÈS</span>
                         </span>
@@ -3216,11 +3216,11 @@ export const AdminConsole: React.FC = () => {
                   ))}
                 </div>
               ) : (
-                <div className="p-8 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-200 text-xs text-slate-500 space-y-4">
-                  <FlaskConical className="w-9 h-9 text-indigo-500 mx-auto" />
+                <div className="p-8 text-center bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400 space-y-4">
+                  <FlaskConical className="w-9 h-9 text-indigo-500 dark:text-indigo-400 mx-auto" />
                   <div>
-                    <p className="font-bold text-slate-800 text-sm">Prêt pour la validation intégrale du SaaS</p>
-                    <p className="text-slate-500 mt-1">Supervision courses, flotteurs/livreurs, boutiques/vendeurs, annuaire, KYC, moteur tarifaire ({platformConfig.pricing.pricePerKmFCFA} F/km), sécurité et Google Auth Multi-Comptes.</p>
+                    <p className="font-bold text-slate-800 dark:text-white text-sm">Prêt pour la validation intégrale du SaaS</p>
+                    <p className="text-slate-500 dark:text-slate-400 mt-1">Supervision courses, flotteurs/livreurs, boutiques/vendeurs, annuaire, KYC, moteur tarifaire ({platformConfig.pricing.pricePerKmFCFA} F/km), sécurité et Google Auth Multi-Comptes.</p>
                   </div>
                   <button
                     onClick={handleRunValidationSuite}
@@ -3302,14 +3302,14 @@ export const AdminConsole: React.FC = () => {
               {/* Whitelist Management Grid */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 {/* Left Column: Authorized Emails List (8 cols) */}
-                <div className="lg:col-span-7 bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs space-y-4">
-                  <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                <div className="lg:col-span-7 bg-white dark:bg-slate-900 p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
+                  <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
                     <div>
-                      <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                        <ListChecks className="w-4 h-4 text-blue-600" />
+                      <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+                        <ListChecks className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                         <span>Adresses Google Whitelistées ({authorizedAdminEmails.length})</span>
                       </h3>
-                      <p className="text-[11px] text-slate-500">Seules ces adresses peuvent ouvrir la console administrateur</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">Seules ces adresses peuvent ouvrir la console administrateur</p>
                     </div>
                   </div>
 
@@ -3322,13 +3322,13 @@ export const AdminConsole: React.FC = () => {
                           key={idx}
                           className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 ${
                             isMaster
-                              ? 'bg-amber-50/70 border-amber-200/80 text-amber-950'
-                              : 'bg-slate-50 border-slate-200 text-slate-800'
+                              ? 'bg-amber-50/70 dark:bg-amber-950/40 border-amber-200/80 dark:border-amber-800/70 text-amber-950 dark:text-amber-100'
+                              : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100'
                           }`}
                         >
                           <div className="flex items-center gap-3 min-w-0">
                             <div className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 ${
-                              isMaster ? 'bg-amber-500 text-slate-950' : 'bg-slate-200 text-slate-700'
+                              isMaster ? 'bg-amber-500 text-slate-950' : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
                             }`}>
                               {isMaster ? <Crown className="w-4 h-4" /> : idx + 1}
                             </div>
@@ -3336,12 +3336,12 @@ export const AdminConsole: React.FC = () => {
                               <div className="flex items-center gap-2">
                                 <p className="text-xs font-bold font-mono truncate">{email}</p>
                                 {isMaster && (
-                                  <span className="px-1.5 py-0.2 rounded text-[9px] font-extrabold bg-amber-200 text-amber-900 border border-amber-300">
+                                  <span className="px-1.5 py-0.2 rounded text-[9px] font-extrabold bg-amber-200 dark:bg-amber-900 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700">
                                     PROPRIÉTAIRE PRINCIPAL
                                   </span>
                                 )}
                               </div>
-                              <p className="text-[10px] text-slate-500 mt-0.5">
+                              <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
                                 {isMaster ? 'Super-Administrateur racine • Privilèges complets' : 'Co-Administrateur autorisé'}
                               </p>
                             </div>
@@ -3355,12 +3355,12 @@ export const AdminConsole: React.FC = () => {
                                   removeAuthorizedAdminEmail(email);
                                 }
                               }}
-                              className="px-2.5 py-1 text-[11px] font-bold text-red-600 bg-red-50 hover:bg-red-100 rounded-lg border border-red-200 transition-colors shrink-0"
+                              className="px-2.5 py-1 text-[11px] font-bold text-red-600 dark:text-red-300 bg-red-50 dark:bg-red-950/60 hover:bg-red-100 dark:hover:bg-red-900/60 rounded-lg border border-red-200 dark:border-red-800 transition-colors shrink-0"
                             >
                               Révoquer
                             </button>
                           ) : (
-                            <span className="text-[10px] text-amber-700 font-bold px-2 py-0.5 rounded bg-amber-100 shrink-0">
+                            <span className="text-[10px] text-amber-700 dark:text-amber-300 font-bold px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-900/60 shrink-0">
                               Protégé
                             </span>
                           )}
@@ -3381,9 +3381,9 @@ export const AdminConsole: React.FC = () => {
                         showToast(res.message, 'error');
                       }
                     }}
-                    className="pt-4 border-t border-slate-100 space-y-3"
+                    className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3"
                   >
-                    <label className="block text-xs font-bold text-slate-800">
+                    <label className="block text-xs font-bold text-slate-800 dark:text-slate-200">
                       Autoriser une nouvelle adresse Google Admin
                     </label>
                     <div className="flex gap-2">
@@ -3397,12 +3397,12 @@ export const AdminConsole: React.FC = () => {
                           value={newAdminEmailInput}
                           onChange={(e) => setNewAdminEmailInput(e.target.value)}
                           placeholder="nouveau.gestionnaire@gmail.com"
-                          className="w-full pl-8 pr-3 py-2 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-amber-500 outline-none font-mono"
+                          className="w-full pl-8 pr-3 py-2 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-amber-500 outline-none font-mono"
                         />
                       </div>
                       <button
                         type="submit"
-                        className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-amber-300 font-bold text-xs rounded-xl shadow-xs transition-all flex items-center gap-1.5 shrink-0"
+                        className="px-4 py-2 bg-slate-900 dark:bg-amber-500 hover:bg-slate-800 dark:hover:bg-amber-400 text-amber-300 dark:text-slate-950 font-bold text-xs rounded-xl shadow-xs transition-all flex items-center gap-1.5 shrink-0"
                       >
                         <UserPlus className="w-3.5 h-3.5" />
                         <span>Ajouter à la Whitelist</span>
@@ -3414,27 +3414,27 @@ export const AdminConsole: React.FC = () => {
                 {/* Right Column: Security Verification & Attack Simulator (5 cols) */}
                 <div className="lg:col-span-5 space-y-4">
                   {/* Security Sandbox Test */}
-                  <div className="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs space-y-4">
+                  <div className="bg-white dark:bg-slate-900 p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
                     <div className="flex items-center gap-2">
-                      <FlaskConical className="w-4 h-4 text-amber-600" />
-                      <h3 className="font-bold text-xs text-slate-900 uppercase tracking-wider">
+                      <FlaskConical className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                      <h3 className="font-bold text-xs text-slate-900 dark:text-white uppercase tracking-wider">
                         Simulateur de Test d'Intrusion
                       </h3>
                     </div>
-                    <p className="text-xs text-slate-600 leading-relaxed">
+                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                       Testez ce qu'il se passe si une personne lambda tente d'accéder à l'administration avec un compte non autorisé.
                     </p>
 
-                    <div className="space-y-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+                    <div className="space-y-3 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
                       <div>
-                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                        <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                           Adresse e-mail de test non autorisée :
                         </label>
                         <input
                           type="email"
                           value={testUnauthorizedEmail}
                           onChange={(e) => setTestUnauthorizedEmail(e.target.value)}
-                          className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg font-mono bg-white"
+                          className="w-full px-3 py-1.5 text-xs border border-slate-300 dark:border-slate-700 rounded-lg font-mono bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                         />
                       </div>
 
@@ -3449,7 +3449,7 @@ export const AdminConsole: React.FC = () => {
                             showToast(`Simulation intrusion bloquée : ${testUnauthorizedEmail}`, 'info');
                           }
                         }}
-                        className="w-full py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold transition-all shadow-xs"
+                        className="w-full py-2 bg-slate-800 hover:bg-slate-900 dark:bg-slate-700 dark:hover:bg-slate-600 text-white rounded-xl text-xs font-bold transition-all shadow-xs"
                       >
                         Simuler Tentative d'Intrusion
                       </button>
@@ -3581,7 +3581,7 @@ export const AdminConsole: React.FC = () => {
                         value={smtpFrom}
                         onChange={(e) => setSmtpFrom(e.target.value)}
                         placeholder="LivraLink <livralink.benin@gmail.com>"
-                        className="w-full px-3.5 py-2.5 text-xs bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none font-medium"
+                        className="w-full px-3.5 py-2.5 text-xs bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none font-medium"
                         required
                       />
                       <p className="text-[11px] text-slate-400 mt-1">
@@ -3600,7 +3600,7 @@ export const AdminConsole: React.FC = () => {
                           value={smtpHost}
                           onChange={(e) => setSmtpHost(e.target.value)}
                           placeholder="smtp.gmail.com"
-                          className="w-full px-3.5 py-2.5 text-xs bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none font-mono"
+                          className="w-full px-3.5 py-2.5 text-xs bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none font-mono"
                           required
                         />
                       </div>
@@ -3614,7 +3614,7 @@ export const AdminConsole: React.FC = () => {
                           value={smtpPort}
                           onChange={(e) => setSmtpPort(e.target.value)}
                           placeholder="587"
-                          className="w-full px-3.5 py-2.5 text-xs bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none font-mono"
+                          className="w-full px-3.5 py-2.5 text-xs bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none font-mono"
                           required
                         />
                         <p className="text-[10px] text-slate-400 mt-1">587 (STARTTLS) ou 465 (SSL)</p>
@@ -3631,7 +3631,7 @@ export const AdminConsole: React.FC = () => {
                         value={smtpUser}
                         onChange={(e) => setSmtpUser(e.target.value)}
                         placeholder="livralink.benin@gmail.com"
-                        className="w-full px-3.5 py-2.5 text-xs bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none font-mono"
+                        className="w-full px-3.5 py-2.5 text-xs bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none font-mono"
                         required
                       />
                     </div>
@@ -3654,7 +3654,7 @@ export const AdminConsole: React.FC = () => {
                         value={smtpPass}
                         onChange={(e) => setSmtpPass(e.target.value)}
                         placeholder="•••• •••• •••• •••• (16 caractères Google App Password)"
-                        className="w-full px-3.5 py-2.5 text-xs bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none font-mono"
+                        className="w-full px-3.5 py-2.5 text-xs bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none font-mono"
                       />
                       <p className="text-[11px] text-slate-400 mt-1">
                         Utilisez un mot de passe d'application généré dans votre compte Google (Sécurité › Mots de passe d'application).
@@ -3707,7 +3707,7 @@ export const AdminConsole: React.FC = () => {
                           value={testTargetEmail}
                           onChange={(e) => setTestTargetEmail(e.target.value)}
                           placeholder="livralink.benin@gmail.com"
-                          className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none font-mono"
+                          className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none font-mono"
                         />
                       </div>
 
@@ -3991,16 +3991,16 @@ export const AdminConsole: React.FC = () => {
 
       {/* 1. Modal Ajouter Livreur */}
       {isAddCourierModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
-              <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                <UserPlus className="w-4 h-4 text-blue-600" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 dark:bg-slate-950/75 backdrop-blur-xs animate-in fade-in">
+          <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden text-slate-800 dark:text-slate-100">
+            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-900/80">
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+                <UserPlus className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                 <span>Ajouter un Nouveau Livreur</span>
               </h3>
               <button
                 onClick={() => setIsAddCourierModalOpen(false)}
-                className="w-8 h-8 rounded-full hover:bg-slate-200 flex items-center justify-center text-slate-400"
+                className="w-8 h-8 rounded-full hover:bg-slate-200 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400 dark:text-slate-300"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -4008,60 +4008,60 @@ export const AdminConsole: React.FC = () => {
 
             <form onSubmit={handleCreateCourierSubmit} className="p-6 space-y-4 text-xs">
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Nom Complet du Coursier *</label>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Nom Complet du Coursier *</label>
                 <input
                   type="text"
                   required
                   value={newCourierName}
                   onChange={(e) => setNewCourierName(e.target.value)}
                   placeholder="ex: Jean-Eudes Bamba"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
+                  className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
                 />
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Numéro de Téléphone WhatsApp *</label>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Numéro de Téléphone WhatsApp *</label>
                 <input
                   type="text"
                   required
                   value={newCourierPhone}
                   onChange={(e) => setNewCourierPhone(e.target.value)}
                   placeholder="ex: +229 97 48 00 11"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
+                  className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Véhicule</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Véhicule</label>
                   <input
                     type="text"
                     value={newCourierVehicle}
                     onChange={(e) => setNewCourierVehicle(e.target.value)}
                     placeholder="Yamaha 125"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Plaque d'Immatriculation</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Plaque d'Immatriculation</label>
                   <input
                     type="text"
                     value={newCourierPlate}
                     onChange={(e) => setNewCourierPlate(e.target.value)}
                     placeholder="BJ-8492-RB"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Zone Opérationnelle</label>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Zone Opérationnelle</label>
                 <input
                   type="text"
                   value={newCourierZone}
                   onChange={(e) => setNewCourierZone(e.target.value)}
                   placeholder="Cotonou / Calavi / Akpakpa"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
+                  className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
                 />
               </div>
 
@@ -4069,7 +4069,7 @@ export const AdminConsole: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setIsAddCourierModalOpen(false)}
-                  className="flex-1 py-2.5 rounded-xl border border-slate-300 font-bold text-slate-700 hover:bg-slate-50"
+                  className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   Annuler
                 </button>
@@ -4087,16 +4087,16 @@ export const AdminConsole: React.FC = () => {
 
       {/* 2. Modal Ajouter Boutique / Vendeur */}
       {isAddMerchantModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
-              <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                <Store className="w-4 h-4 text-emerald-600" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 dark:bg-slate-950/75 backdrop-blur-xs animate-in fade-in">
+          <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden text-slate-800 dark:text-slate-100">
+            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-900/80">
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+                <Store className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                 <span>Ajouter un Vendeur / Marchand</span>
               </h3>
               <button
                 onClick={() => setIsAddMerchantModalOpen(false)}
-                className="w-8 h-8 rounded-full hover:bg-slate-200 flex items-center justify-center text-slate-400"
+                className="w-8 h-8 rounded-full hover:bg-slate-200 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400 dark:text-slate-300"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -4104,47 +4104,47 @@ export const AdminConsole: React.FC = () => {
 
             <form onSubmit={handleCreateMerchantSubmit} className="p-6 space-y-4 text-xs">
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Nom de la Boutique *</label>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Nom de la Boutique *</label>
                 <input
                   type="text"
                   required
                   value={newMerchantStore}
                   onChange={(e) => setNewMerchantStore(e.target.value)}
                   placeholder="ex: Cotonou Chic VIP"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
+                  className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
                 />
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Nom du Gérant</label>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Nom du Gérant</label>
                 <input
                   type="text"
                   value={newMerchantManager}
                   onChange={(e) => setNewMerchantManager(e.target.value)}
                   placeholder="ex: Awa Coulibaly"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
+                  className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
                 />
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Numéro Téléphone / WhatsApp *</label>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Numéro Téléphone / WhatsApp *</label>
                 <input
                   type="text"
                   required
                   value={newMerchantPhone}
                   onChange={(e) => setNewMerchantPhone(e.target.value)}
                   placeholder="ex: +229 95 88 99 00"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
+                  className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Commune</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Commune</label>
                   <select
                     value={newMerchantCommune}
                     onChange={(e) => setNewMerchantCommune(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none bg-white"
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                   >
                     <option value="Cotonou - Haie Vive">Cotonou - Haie Vive</option>
                     <option value="Cotonou - Cadjehoun">Cotonou - Cadjehoun</option>
@@ -4155,11 +4155,11 @@ export const AdminConsole: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Canal Principal</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Canal Principal</label>
                   <select
                     value={newMerchantChannel}
                     onChange={(e) => setNewMerchantChannel(e.target.value as any)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none bg-white"
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                   >
                     <option value="WhatsApp">WhatsApp</option>
                     <option value="Instagram">Instagram</option>
@@ -4173,7 +4173,7 @@ export const AdminConsole: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setIsAddMerchantModalOpen(false)}
-                  className="flex-1 py-2.5 rounded-xl border border-slate-300 font-bold text-slate-700 hover:bg-slate-50"
+                  className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   Annuler
                 </button>
@@ -4191,34 +4191,34 @@ export const AdminConsole: React.FC = () => {
 
       {/* 3. Modal Recharger / Débiter Portefeuille Livreur */}
       {walletModalCourier && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="w-full max-w-sm bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
-              <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                <Wallet className="w-4 h-4 text-blue-600" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 dark:bg-slate-950/75 backdrop-blur-xs animate-in fade-in">
+          <div className="w-full max-w-sm bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden text-slate-800 dark:text-slate-100">
+            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-900/80">
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+                <Wallet className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                 <span>Gestion Portefeuille Livreur</span>
               </h3>
               <button
                 onClick={() => setWalletModalCourier(null)}
-                className="w-8 h-8 rounded-full hover:bg-slate-200 flex items-center justify-center text-slate-400"
+                className="w-8 h-8 rounded-full hover:bg-slate-200 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400 dark:text-slate-300"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <form onSubmit={handleWalletRechargeSubmit} className="p-6 space-y-4 text-xs">
-              <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100">
-                <p className="text-slate-600">Livreur : <strong>{walletModalCourier.name}</strong></p>
-                <p className="text-slate-600 mt-0.5">Solde actuel : <strong className="font-mono text-blue-700 font-black">{(walletModalCourier.walletBalanceFCFA || 0).toLocaleString('fr-FR')} FCFA</strong></p>
+              <div className="p-3 bg-slate-50 dark:bg-slate-800/70 rounded-2xl border border-slate-100 dark:border-slate-700">
+                <p className="text-slate-600 dark:text-slate-300">Livreur : <strong className="text-slate-900 dark:text-white">{walletModalCourier.name}</strong></p>
+                <p className="text-slate-600 dark:text-slate-300 mt-0.5">Solde actuel : <strong className="font-mono text-blue-700 dark:text-blue-400 font-black">{(walletModalCourier.walletBalanceFCFA || 0).toLocaleString('fr-FR')} FCFA</strong></p>
               </div>
 
               {/* Type d'opération : Créditer vs Débiter */}
-              <div className="flex gap-2 p-1 bg-slate-100 rounded-xl">
+              <div className="flex gap-2 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
                 <button
                   type="button"
                   onClick={() => setWalletModalType('credit')}
                   className={`flex-1 py-1.5 rounded-lg font-bold text-xs flex items-center justify-center gap-1 transition-all ${
-                    walletModalType === 'credit' ? 'bg-emerald-600 text-white shadow-2xs' : 'text-slate-600'
+                    walletModalType === 'credit' ? 'bg-emerald-600 text-white shadow-2xs' : 'text-slate-600 dark:text-slate-300'
                   }`}
                 >
                   <PlusCircle className="w-3.5 h-3.5" />
@@ -4228,7 +4228,7 @@ export const AdminConsole: React.FC = () => {
                   type="button"
                   onClick={() => setWalletModalType('debit')}
                   className={`flex-1 py-1.5 rounded-lg font-bold text-xs flex items-center justify-center gap-1 transition-all ${
-                    walletModalType === 'debit' ? 'bg-red-600 text-white shadow-2xs' : 'text-slate-600'
+                    walletModalType === 'debit' ? 'bg-red-600 text-white shadow-2xs' : 'text-slate-600 dark:text-slate-300'
                   }`}
                 >
                   <MinusCircle className="w-3.5 h-3.5" />
@@ -4237,7 +4237,7 @@ export const AdminConsole: React.FC = () => {
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                   Montant à {walletModalType === 'credit' ? 'créditer' : 'déduire'} (FCFA) *
                 </label>
                 <input
@@ -4247,18 +4247,18 @@ export const AdminConsole: React.FC = () => {
                   min="100"
                   value={walletAmount}
                   onChange={(e) => setWalletAmount(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none font-mono text-sm font-bold"
+                  className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none font-mono text-sm font-bold"
                 />
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Motif / Justificatif (Optionnel)</label>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Motif / Justificatif (Optionnel)</label>
                 <input
                   type="text"
                   value={walletNote}
                   onChange={(e) => setWalletNote(e.target.value)}
                   placeholder="ex: Rechargement caution, régularisation course..."
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
+                  className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
                 />
               </div>
 
@@ -4266,7 +4266,7 @@ export const AdminConsole: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setWalletModalCourier(null)}
-                  className="flex-1 py-2.5 rounded-xl border border-slate-300 font-bold text-slate-700 hover:bg-slate-50"
+                  className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   Annuler
                 </button>
@@ -4286,35 +4286,35 @@ export const AdminConsole: React.FC = () => {
 
       {/* 4. Modal Assigner Course à un Livreur */}
       {assigningOrder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
-              <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                <Bike className="w-4 h-4 text-blue-600" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 dark:bg-slate-950/75 backdrop-blur-xs animate-in fade-in">
+          <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden text-slate-800 dark:text-slate-100">
+            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-900/80">
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+                <Bike className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                 <span>Assigner la Course {assigningOrder.id}</span>
               </h3>
               <button
                 onClick={() => setAssigningOrder(null)}
-                className="w-8 h-8 rounded-full hover:bg-slate-200 flex items-center justify-center text-slate-400"
+                className="w-8 h-8 rounded-full hover:bg-slate-200 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400 dark:text-slate-300"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <form onSubmit={handleConfirmAssignment} className="p-6 space-y-4 text-xs">
-              <div className="p-3 bg-slate-50 rounded-2xl space-y-1">
+              <div className="p-3 bg-slate-50 dark:bg-slate-800/70 rounded-2xl space-y-1 border border-slate-100 dark:border-slate-700">
                 <p><strong>De :</strong> {assigningOrder.pickupLocation.name} ({assigningOrder.pickupLocation.commune})</p>
                 <p><strong>Vers :</strong> {assigningOrder.clientName} ({assigningOrder.dropoffLocation.commune})</p>
                 <p><strong>Montant Frais :</strong> {assigningOrder.deliveryFee.toLocaleString('fr-FR')} FCFA</p>
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Sélectionner un Coursier Disponible *</label>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Sélectionner un Coursier Disponible *</label>
                 <select
                   required
                   value={selectedCourierForAssign}
                   onChange={(e) => setSelectedCourierForAssign(e.target.value)}
-                  className="w-full px-3 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none bg-white font-semibold"
+                  className="w-full px-3 py-2.5 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold"
                 >
                   <option value="">-- Choisir un coursier --</option>
                   {couriers.map(c => (
@@ -4329,7 +4329,7 @@ export const AdminConsole: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setAssigningOrder(null)}
-                  className="flex-1 py-2.5 rounded-xl border border-slate-300 font-bold text-slate-700 hover:bg-slate-50"
+                  className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   Annuler
                 </button>
@@ -4356,16 +4356,16 @@ export const AdminConsole: React.FC = () => {
 
       {/* 6. Modal Créer Nouvelle Course Directe (Superviseur) */}
       {isAddDeliveryModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
-              <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                <MapPin className="w-4 h-4 text-blue-600" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 dark:bg-slate-950/75 backdrop-blur-xs animate-in fade-in">
+          <div className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden text-slate-800 dark:text-slate-100">
+            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-900/80">
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+                <MapPin className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                 <span>Créer &amp; Injecter une Course dans le Réseau</span>
               </h3>
               <button
                 onClick={() => setIsAddDeliveryModalOpen(false)}
-                className="w-8 h-8 rounded-full hover:bg-slate-200 flex items-center justify-center text-slate-400"
+                className="w-8 h-8 rounded-full hover:bg-slate-200 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400 dark:text-slate-300"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -4374,46 +4374,46 @@ export const AdminConsole: React.FC = () => {
             <form onSubmit={handleCreateDeliverySubmit} className="p-6 space-y-4 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Nom du Destinataire *</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Nom du Destinataire *</label>
                   <input
                     type="text"
                     required
                     value={newOrderClientName}
                     onChange={(e) => setNewOrderClientName(e.target.value)}
                     placeholder="ex: Patrick Bédi"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none font-semibold"
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none font-semibold"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Téléphone Destinataire *</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Téléphone Destinataire *</label>
                   <input
                     type="text"
                     required
                     value={newOrderClientPhone}
                     onChange={(e) => setNewOrderClientPhone(e.target.value)}
                     placeholder="ex: +229 97 11 22 33"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Boutique Expéditrice</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Boutique Expéditrice</label>
                   <input
                     type="text"
                     value={newOrderStoreName}
                     onChange={(e) => setNewOrderStoreName(e.target.value)}
                     placeholder="Boutique VIP Chic"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Commune Expédition (Départ)</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Commune Expédition (Départ)</label>
                   <select
                     value={newOrderPickupCommune}
                     onChange={(e) => setNewOrderPickupCommune(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none bg-white"
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                   >
                     <option value="Cotonou - Haie Vive">Cotonou - Haie Vive</option>
                     <option value="Cotonou - Cadjehoun">Cotonou - Cadjehoun</option>
@@ -4427,11 +4427,11 @@ export const AdminConsole: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Commune Livraison (Arrivée)</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Commune Livraison (Arrivée)</label>
                   <select
                     value={newOrderDropoffCommune}
                     onChange={(e) => setNewOrderDropoffCommune(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none bg-white"
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                   >
                     <option value="Cotonou - Cadjehoun">Cotonou - Cadjehoun</option>
                     <option value="Cotonou - Haie Vive">Cotonou - Haie Vive</option>
@@ -4442,36 +4442,36 @@ export const AdminConsole: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Adresse Détaillée</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Adresse Détaillée</label>
                   <input
                     type="text"
                     value={newOrderDropoffAddress}
                     onChange={(e) => setNewOrderDropoffAddress(e.target.value)}
                     placeholder="Boulevard VGE, Immeuble Horizon"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Valeur Marchandise COD (FCFA)</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Valeur Marchandise COD (FCFA)</label>
                   <input
                     type="number"
                     step="500"
                     value={newOrderCOD}
                     onChange={(e) => setNewOrderCOD(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none font-mono font-bold"
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none font-mono font-bold"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Frais de Livraison (FCFA)</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Frais de Livraison (FCFA)</label>
                   <input
                     type="number"
                     step="500"
                     value={newOrderFee}
                     onChange={(e) => setNewOrderFee(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none font-mono font-bold text-blue-700"
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none font-mono font-bold text-blue-700 dark:text-blue-400"
                   />
                 </div>
               </div>
@@ -4480,7 +4480,7 @@ export const AdminConsole: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setIsAddDeliveryModalOpen(false)}
-                  className="flex-1 py-2.5 rounded-xl border border-slate-300 font-bold text-slate-700 hover:bg-slate-50"
+                  className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   Annuler
                 </button>
@@ -4498,59 +4498,59 @@ export const AdminConsole: React.FC = () => {
 
       {/* 7. Modal Inspection Fiche Course */}
       {inspectingDelivery && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800 space-y-4">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 dark:bg-slate-950/75 backdrop-blur-xs animate-in fade-in">
+          <div className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden text-slate-800 dark:text-slate-100 space-y-4">
+            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-900/80">
               <div className="flex items-center gap-2">
                 <span className="p-1.5 bg-blue-600 text-white rounded-lg inline-flex items-center justify-center">
                   <Truck className="w-4 h-4" />
                 </span>
                 <div>
-                  <h3 className="font-bold text-sm text-slate-900 font-mono">Fiche Course {inspectingDelivery.id}</h3>
+                  <h3 className="font-bold text-sm text-slate-900 dark:text-white font-mono">Fiche Course {inspectingDelivery.id}</h3>
                   <p className="text-[10px] text-slate-400">Traçabilité complète Superviseur</p>
                 </div>
               </div>
               <button
                 onClick={() => setInspectingDelivery(null)}
-                className="w-8 h-8 rounded-full hover:bg-slate-200 flex items-center justify-center text-slate-400"
+                className="w-8 h-8 rounded-full hover:bg-slate-200 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400 dark:text-slate-300"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <div className="px-6 pb-6 space-y-4 text-xs">
-              <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 rounded-2xl border border-slate-100">
+              <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 dark:bg-slate-800/70 rounded-2xl border border-slate-100 dark:border-slate-700">
                 <div>
                   <span className="text-[10px] uppercase font-bold text-slate-400 block">Expéditeur</span>
-                  <p className="font-bold text-slate-900">{inspectingDelivery.pickupLocation.name}</p>
-                  <p className="text-slate-500 text-[11px]">{inspectingDelivery.pickupLocation.commune}</p>
+                  <p className="font-bold text-slate-900 dark:text-white">{inspectingDelivery.pickupLocation.name}</p>
+                  <p className="text-slate-500 dark:text-slate-400 text-[11px]">{inspectingDelivery.pickupLocation.commune}</p>
                 </div>
                 <div>
                   <span className="text-[10px] uppercase font-bold text-slate-400 block">Destinataire</span>
-                  <p className="font-bold text-slate-900">{inspectingDelivery.clientName}</p>
-                  <p className="text-slate-500 text-[11px]">{inspectingDelivery.dropoffLocation.commune} • {inspectingDelivery.clientPhone}</p>
+                  <p className="font-bold text-slate-900 dark:text-white">{inspectingDelivery.clientName}</p>
+                  <p className="text-slate-500 dark:text-slate-400 text-[11px]">{inspectingDelivery.dropoffLocation.commune} • {inspectingDelivery.clientPhone}</p>
                 </div>
               </div>
 
-              <div className="p-3 bg-blue-50 rounded-2xl border border-blue-100 flex items-center justify-between">
+              <div className="p-3 bg-blue-50 dark:bg-blue-950/40 rounded-2xl border border-blue-100 dark:border-blue-800/60 flex items-center justify-between">
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-blue-900 block">Livreur Assigné</span>
-                  <p className="font-bold text-slate-900 text-xs">
+                  <span className="text-[10px] uppercase font-bold text-blue-900 dark:text-blue-300 block">Livreur Assigné</span>
+                  <p className="font-bold text-slate-900 dark:text-white text-xs">
                     {inspectingDelivery.courier ? `${inspectingDelivery.courier.name} (${inspectingDelivery.courier.vehicle})` : 'Aucun coursier assigné pour le moment'}
                   </p>
                 </div>
                 <div className="text-right">
-                  <span className="text-[10px] uppercase font-bold text-blue-900 block">Montants</span>
-                  <p className="font-bold text-slate-900">COD: {inspectingDelivery.itemValueCOD.toLocaleString('fr-FR')} F</p>
-                  <p className="text-blue-700 font-bold text-[11px]">Frais: {inspectingDelivery.deliveryFee.toLocaleString('fr-FR')} F</p>
+                  <span className="text-[10px] uppercase font-bold text-blue-900 dark:text-blue-300 block">Montants</span>
+                  <p className="font-bold text-slate-900 dark:text-white">COD: {inspectingDelivery.itemValueCOD.toLocaleString('fr-FR')} F</p>
+                  <p className="text-blue-700 dark:text-blue-400 font-bold text-[11px]">Frais: {inspectingDelivery.deliveryFee.toLocaleString('fr-FR')} F</p>
                 </div>
               </div>
 
               <div className="space-y-1">
                 <span className="text-[10px] uppercase font-bold text-slate-400 block">Statut Actuel</span>
-                <div className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200">
-                  <span className="font-bold text-slate-800 capitalize">{inspectingDelivery.status.replace('_', ' ')}</span>
-                  <span className="text-[10px] text-slate-500 font-mono">Date: {new Date(inspectingDelivery.createdAt).toLocaleDateString('fr-FR')}</span>
+                <div className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800/50">
+                  <span className="font-bold text-slate-800 dark:text-slate-100 capitalize">{inspectingDelivery.status.replace('_', ' ')}</span>
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">Date: {new Date(inspectingDelivery.createdAt).toLocaleDateString('fr-FR')}</span>
                 </div>
               </div>
 
@@ -4573,7 +4573,7 @@ export const AdminConsole: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setInspectingDelivery(null)}
-                  className="px-4 py-2.5 rounded-xl border border-slate-300 font-bold text-slate-700 hover:bg-slate-50"
+                  className="px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   Fermer
                 </button>
@@ -4585,16 +4585,16 @@ export const AdminConsole: React.FC = () => {
 
       {/* 8. Modal Modifier Livreur */}
       {editingCourier && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800 max-h-[90vh] flex flex-col">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50 shrink-0">
-              <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                <Pencil className="w-4 h-4 text-blue-600" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 dark:bg-slate-950/75 backdrop-blur-xs animate-in fade-in">
+          <div className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden text-slate-800 dark:text-slate-100 max-h-[90vh] flex flex-col">
+            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-900/80 shrink-0">
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+                <Pencil className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                 <span>Modifier le Livreur ({editingCourier.name})</span>
               </h3>
               <button
                 onClick={() => setEditingCourier(null)}
-                className="w-8 h-8 rounded-full hover:bg-slate-200 flex items-center justify-center text-slate-400"
+                className="w-8 h-8 rounded-full hover:bg-slate-200 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400 dark:text-slate-300"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -4603,57 +4603,57 @@ export const AdminConsole: React.FC = () => {
             <form onSubmit={handleUpdateCourierSubmit} className="p-6 space-y-4 text-xs overflow-y-auto">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Nom Complet *</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Nom Complet *</label>
                   <input
                     type="text"
                     required
                     value={editCourierName}
                     onChange={(e) => setEditCourierName(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none font-semibold"
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none font-semibold"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Téléphone WhatsApp *</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Téléphone WhatsApp *</label>
                   <input
                     type="text"
                     required
                     value={editCourierPhone}
                     onChange={(e) => setEditCourierPhone(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Email</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Email</label>
                   <input
                     type="email"
                     value={editCourierEmail}
                     onChange={(e) => setEditCourierEmail(e.target.value)}
                     placeholder="livreur@livralink.bj"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Badge Spécial</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Badge Spécial</label>
                   <input
                     type="text"
                     value={editCourierBadge}
                     onChange={(e) => setEditCourierBadge(e.target.value)}
                     placeholder="ex: Top Livreur, Express, VIP"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Type de Véhicule</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Type de Véhicule</label>
                   <select
                     value={editCourierVehicle}
                     onChange={(e) => setEditCourierVehicle(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none bg-white"
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                   >
                     <option value="Yamaha 125">Yamaha 125</option>
                     <option value="Haojue 110">Haojue 110</option>
@@ -4664,34 +4664,34 @@ export const AdminConsole: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Plaque d'Immatriculation</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Plaque d'Immatriculation</label>
                   <input
                     type="text"
                     value={editCourierPlate}
                     onChange={(e) => setEditCourierPlate(e.target.value)}
                     placeholder="BJ-8492-RB"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none font-mono"
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none font-mono"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Zone Opérationnelle</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Zone Opérationnelle</label>
                   <input
                     type="text"
                     value={editCourierZone}
                     onChange={(e) => setEditCourierZone(e.target.value)}
                     placeholder="Cotonou / Calavi"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Statut du Livreur</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Statut du Livreur</label>
                   <select
                     value={editCourierStatus}
                     onChange={(e) => setEditCourierStatus(e.target.value as any)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none bg-white font-bold"
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-bold"
                   >
                     <option value="en_ligne">En ligne (Disponible)</option>
                     <option value="en_course">En course (Occupé)</option>
@@ -4701,11 +4701,11 @@ export const AdminConsole: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex gap-2 pt-3 border-t border-slate-100">
+              <div className="flex gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setEditingCourier(null)}
-                  className="flex-1 py-2.5 rounded-xl border border-slate-300 font-bold text-slate-700 hover:bg-slate-50"
+                  className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   Annuler
                 </button>
@@ -4724,26 +4724,26 @@ export const AdminConsole: React.FC = () => {
 
       {/* 9. Modal Confirmer Suppression Livreur */}
       {deletingCourier && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="w-full max-w-sm bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800 p-6 space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center mx-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 dark:bg-slate-950/75 backdrop-blur-xs animate-in fade-in">
+          <div className="w-full max-w-sm bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden text-slate-800 dark:text-slate-100 p-6 space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400 flex items-center justify-center mx-auto">
               <AlertTriangle className="w-6 h-6" />
             </div>
             <div className="text-center space-y-1">
-              <h3 className="font-bold text-sm text-slate-900">Supprimer ce Livreur ?</h3>
-              <p className="text-xs text-slate-500">
-                Êtes-vous sûr de vouloir supprimer définitivement <strong>{deletingCourier.name}</strong> ({deletingCourier.vehicle}) de la flotte LivraLink ?
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white">Supprimer ce Livreur ?</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Êtes-vous sûr de vouloir supprimer définitivement <strong className="text-slate-800 dark:text-slate-200">{deletingCourier.name}</strong> ({deletingCourier.vehicle}) de la flotte LivraLink ?
               </p>
             </div>
-            <div className="p-3 bg-red-50 rounded-2xl border border-red-100 text-[11px] text-red-800 flex items-start gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
+            <div className="p-3 bg-red-50 dark:bg-red-950/40 rounded-2xl border border-red-100 dark:border-red-900/60 text-[11px] text-red-800 dark:text-red-200 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-red-600 dark:text-red-400 mt-0.5" />
               <span>Cette action retirera le profil, son historique et réassignera toute course en cours.</span>
             </div>
             <div className="flex gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setDeletingCourier(null)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-300 font-bold text-slate-700 hover:bg-slate-50 text-xs"
+                className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs"
               >
                 Annuler
               </button>
@@ -4762,16 +4762,16 @@ export const AdminConsole: React.FC = () => {
 
       {/* 10. Modal Modifier Boutique */}
       {editingMerchant && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800 max-h-[90vh] flex flex-col">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50 shrink-0">
-              <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                <Pencil className="w-4 h-4 text-emerald-600" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 dark:bg-slate-950/75 backdrop-blur-xs animate-in fade-in">
+          <div className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden text-slate-800 dark:text-slate-100 max-h-[90vh] flex flex-col">
+            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-900/80 shrink-0">
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+                <Pencil className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                 <span>Modifier la Boutique ({editingMerchant.storeName})</span>
               </h3>
               <button
                 onClick={() => setEditingMerchant(null)}
-                className="w-8 h-8 rounded-full hover:bg-slate-200 flex items-center justify-center text-slate-400"
+                className="w-8 h-8 rounded-full hover:bg-slate-200 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400 dark:text-slate-300"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -4780,56 +4780,56 @@ export const AdminConsole: React.FC = () => {
             <form onSubmit={handleUpdateMerchantSubmit} className="p-6 space-y-4 text-xs overflow-y-auto">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Nom de la Boutique *</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Nom de la Boutique *</label>
                   <input
                     type="text"
                     required
                     value={editMerchantStore}
                     onChange={(e) => setEditMerchantStore(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none font-semibold"
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none font-semibold"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Nom du Gérant *</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Nom du Gérant *</label>
                   <input
                     type="text"
                     required
                     value={editMerchantManager}
                     onChange={(e) => setEditMerchantManager(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Téléphone / WhatsApp *</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Téléphone / WhatsApp *</label>
                   <input
                     type="text"
                     required
                     value={editMerchantPhone}
                     onChange={(e) => setEditMerchantPhone(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Email Boutique</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Email Boutique</label>
                   <input
                     type="email"
                     value={editMerchantEmail}
                     onChange={(e) => setEditMerchantEmail(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Commune</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Commune</label>
                   <select
                     value={editMerchantCommune}
                     onChange={(e) => setEditMerchantCommune(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none bg-white"
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                   >
                     <option value="Cotonou - Haie Vive">Cotonou - Haie Vive</option>
                     <option value="Cotonou - Cadjehoun">Cotonou - Cadjehoun</option>
@@ -4840,11 +4840,11 @@ export const AdminConsole: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Canal de Vente</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Canal de Vente</label>
                   <select
                     value={editMerchantChannel}
                     onChange={(e) => setEditMerchantChannel(e.target.value as any)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none bg-white"
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                   >
                     <option value="WhatsApp">WhatsApp</option>
                     <option value="Instagram">Instagram</option>
@@ -4855,23 +4855,23 @@ export const AdminConsole: React.FC = () => {
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Adresse Précise</label>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Adresse Précise</label>
                 <input
                   type="text"
                   value={editMerchantAddress}
                   onChange={(e) => setEditMerchantAddress(e.target.value)}
                   placeholder="Rue 380, face pharmacie Haie Vive"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
+                  className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Statut Boutique</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Statut Boutique</label>
                   <select
                     value={editMerchantStatus}
                     onChange={(e) => setEditMerchantStatus(e.target.value as any)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none bg-white font-bold"
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-bold"
                   >
                     <option value="actif">Actif</option>
                     <option value="suspendu">Suspendu</option>
@@ -4879,25 +4879,25 @@ export const AdminConsole: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Remise Tarifaire (%)</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Remise Tarifaire (%)</label>
                   <input
                     type="number"
                     min="0"
                     max="50"
                     value={editMerchantDiscount}
                     onChange={(e) => setEditMerchantDiscount(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
                   />
                 </div>
               </div>
 
-              <div className="p-3 bg-slate-50 rounded-2xl flex items-center justify-between border border-slate-200">
-                <span className="font-bold text-slate-800">Badge Vérifié Partenaire</span>
+              <div className="p-3 bg-slate-50 dark:bg-slate-800/70 rounded-2xl flex items-center justify-between border border-slate-200 dark:border-slate-700">
+                <span className="font-bold text-slate-800 dark:text-slate-200">Badge Vérifié Partenaire</span>
                 <button
                   type="button"
                   onClick={() => setEditMerchantVerified(!editMerchantVerified)}
                   className={`px-3 py-1 rounded-xl font-bold text-xs flex items-center gap-1 ${
-                    editMerchantVerified ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-700'
+                    editMerchantVerified ? 'bg-blue-600 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
                   }`}
                 >
                   <BadgeCheck className="w-3.5 h-3.5" />
@@ -4905,11 +4905,11 @@ export const AdminConsole: React.FC = () => {
                 </button>
               </div>
 
-              <div className="flex gap-2 pt-3 border-t border-slate-100">
+              <div className="flex gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setEditingMerchant(null)}
-                  className="flex-1 py-2.5 rounded-xl border border-slate-300 font-bold text-slate-700 hover:bg-slate-50"
+                  className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   Annuler
                 </button>
@@ -4928,26 +4928,26 @@ export const AdminConsole: React.FC = () => {
 
       {/* 11. Modal Confirmer Suppression Boutique */}
       {deletingMerchant && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="w-full max-w-sm bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800 p-6 space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center mx-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 dark:bg-slate-950/75 backdrop-blur-xs animate-in fade-in">
+          <div className="w-full max-w-sm bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden text-slate-800 dark:text-slate-100 p-6 space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400 flex items-center justify-center mx-auto">
               <Store className="w-6 h-6" />
             </div>
             <div className="text-center space-y-1">
-              <h3 className="font-bold text-sm text-slate-900">Supprimer la Boutique ?</h3>
-              <p className="text-xs text-slate-500">
-                Êtes-vous sûr de vouloir supprimer définitivement la boutique <strong>{deletingMerchant.storeName}</strong> (Gérant: {deletingMerchant.managerName}) ?
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white">Supprimer la Boutique ?</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Êtes-vous sûr de vouloir supprimer définitivement la boutique <strong className="text-slate-800 dark:text-slate-200">{deletingMerchant.storeName}</strong> (Gérant: {deletingMerchant.managerName}) ?
               </p>
             </div>
-            <div className="p-3 bg-red-50 rounded-2xl border border-red-100 text-[11px] text-red-800 flex items-start gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
+            <div className="p-3 bg-red-50 dark:bg-red-950/40 rounded-2xl border border-red-100 dark:border-red-900/60 text-[11px] text-red-800 dark:text-red-200 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-red-600 dark:text-red-400 mt-0.5" />
               <span>Cette action supprimera le profil marchand, ses paramètres et ses tarifs négociés.</span>
             </div>
             <div className="flex gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setDeletingMerchant(null)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-300 font-bold text-slate-700 hover:bg-slate-50 text-xs"
+                className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs"
               >
                 Annuler
               </button>
@@ -4966,16 +4966,16 @@ export const AdminConsole: React.FC = () => {
 
       {/* 12. Modal Modifier Course */}
       {editingDelivery && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800 max-h-[90vh] flex flex-col">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50 shrink-0">
-              <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                <MapPin className="w-4 h-4 text-blue-600" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 dark:bg-slate-950/75 backdrop-blur-xs animate-in fade-in">
+          <div className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden text-slate-800 dark:text-slate-100 max-h-[90vh] flex flex-col">
+            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-900/80 shrink-0">
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+                <MapPin className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                 <span>Modifier la Course {editingDelivery.id}</span>
               </h3>
               <button
                 onClick={() => setEditingDelivery(null)}
-                className="w-8 h-8 rounded-full hover:bg-slate-200 flex items-center justify-center text-slate-400"
+                className="w-8 h-8 rounded-full hover:bg-slate-200 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400 dark:text-slate-300"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -4984,43 +4984,43 @@ export const AdminConsole: React.FC = () => {
             <form onSubmit={handleUpdateDeliverySubmit} className="p-6 space-y-4 text-xs overflow-y-auto">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Nom Destinataire *</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Nom Destinataire *</label>
                   <input
                     type="text"
                     required
                     value={editDeliveryClientName}
                     onChange={(e) => setEditDeliveryClientName(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none font-semibold"
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none font-semibold"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Téléphone Destinataire *</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Téléphone Destinataire *</label>
                   <input
                     type="text"
                     required
                     value={editDeliveryClientPhone}
                     onChange={(e) => setEditDeliveryClientPhone(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Boutique Expéditrice</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Boutique Expéditrice</label>
                   <input
                     type="text"
                     value={editDeliveryStoreName}
                     onChange={(e) => setEditDeliveryStoreName(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Commune Expédition</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Commune Expédition</label>
                   <select
                     value={editDeliveryPickupCommune}
                     onChange={(e) => setEditDeliveryPickupCommune(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none bg-white"
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                   >
                     <option value="Cotonou - Haie Vive">Cotonou - Haie Vive</option>
                     <option value="Cotonou - Cadjehoun">Cotonou - Cadjehoun</option>
@@ -5034,11 +5034,11 @@ export const AdminConsole: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Commune Livraison</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Commune Livraison</label>
                   <select
                     value={editDeliveryDropoffCommune}
                     onChange={(e) => setEditDeliveryDropoffCommune(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none bg-white"
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                   >
                     <option value="Cotonou - Cadjehoun">Cotonou - Cadjehoun</option>
                     <option value="Cotonou - Haie Vive">Cotonou - Haie Vive</option>
@@ -5049,54 +5049,54 @@ export const AdminConsole: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Adresse Précise</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Adresse Précise</label>
                   <input
                     type="text"
                     value={editDeliveryDropoffAddress}
                     onChange={(e) => setEditDeliveryDropoffAddress(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Description du Colis</label>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Description du Colis</label>
                 <input
                   type="text"
                   value={editDeliveryItemDesc}
                   onChange={(e) => setEditDeliveryItemDesc(e.target.value)}
                   placeholder="ex: Robe de soirée, boîte à bijoux..."
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
+                  className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
                 />
               </div>
 
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">COD (FCFA)</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">COD (FCFA)</label>
                   <input
                     type="number"
                     step="500"
                     value={editDeliveryCOD}
                     onChange={(e) => setEditDeliveryCOD(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none font-mono font-bold"
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none font-mono font-bold"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Frais Course (FCFA)</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Frais Course (FCFA)</label>
                   <input
                     type="number"
                     step="500"
                     value={editDeliveryFee}
                     onChange={(e) => setEditDeliveryFee(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none font-mono font-bold text-blue-700"
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none font-mono font-bold text-blue-700 dark:text-blue-400"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Statut Course</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Statut Course</label>
                   <select
                     value={editDeliveryStatus}
                     onChange={(e) => setEditDeliveryStatus(e.target.value as any)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none bg-white font-bold"
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-bold"
                   >
                     <option value="en_attente">En attente</option>
                     <option value="assignee">Assignée</option>
@@ -5107,11 +5107,11 @@ export const AdminConsole: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex gap-2 pt-3 border-t border-slate-100">
+              <div className="flex gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setEditingDelivery(null)}
-                  className="flex-1 py-2.5 rounded-xl border border-slate-300 font-bold text-slate-700 hover:bg-slate-50"
+                  className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   Annuler
                 </button>
@@ -5130,27 +5130,27 @@ export const AdminConsole: React.FC = () => {
 
       {/* 13. Modal Confirmer Suppression Course */}
       {deletingDelivery && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="w-full max-w-sm bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800 p-6 space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center mx-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 dark:bg-slate-950/75 backdrop-blur-xs animate-in fade-in">
+          <div className="w-full max-w-sm bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden text-slate-800 dark:text-slate-100 p-6 space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400 flex items-center justify-center mx-auto">
               <Trash2 className="w-6 h-6" />
             </div>
             <div className="text-center space-y-1">
-              <h3 className="font-bold text-sm text-slate-900">Supprimer la Course {deletingDelivery.id} ?</h3>
-              <p className="text-xs text-slate-500">
-                Destination : <strong>{deletingDelivery.clientName}</strong> ({deletingDelivery.dropoffLocation.commune})<br />
-                Montant : <strong>{deletingDelivery.itemValueCOD.toLocaleString('fr-FR')} FCFA</strong>
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white">Supprimer la Course {deletingDelivery.id} ?</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Destination : <strong className="text-slate-800 dark:text-slate-200">{deletingDelivery.clientName}</strong> ({deletingDelivery.dropoffLocation.commune})<br />
+                Montant : <strong className="text-slate-800 dark:text-slate-200">{deletingDelivery.itemValueCOD.toLocaleString('fr-FR')} FCFA</strong>
               </p>
             </div>
-            <div className="p-3 bg-red-50 rounded-2xl border border-red-100 text-[11px] text-red-800 flex items-start gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
+            <div className="p-3 bg-red-50 dark:bg-red-950/40 rounded-2xl border border-red-100 dark:border-red-900/60 text-[11px] text-red-800 dark:text-red-200 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-red-600 dark:text-red-400 mt-0.5" />
               <span>Cette action supprimera définitivement la course du registre de dispatch.</span>
             </div>
             <div className="flex gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setDeletingDelivery(null)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-300 font-bold text-slate-700 hover:bg-slate-50 text-xs"
+                className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs"
               >
                 Annuler
               </button>
@@ -5169,16 +5169,16 @@ export const AdminConsole: React.FC = () => {
 
       {/* 14. Modal Modifier Utilisateur (Annuaire) */}
       {editingUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800 max-h-[90vh] flex flex-col">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50 shrink-0">
-              <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                <User className="w-4 h-4 text-blue-600" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 dark:bg-slate-950/75 backdrop-blur-xs animate-in fade-in">
+          <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden text-slate-800 dark:text-slate-100 max-h-[90vh] flex flex-col">
+            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-900/80 shrink-0">
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+                <User className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                 <span>Modifier Compte Utilisateur ({editingUser.role.toUpperCase()})</span>
               </h3>
               <button
                 onClick={() => setEditingUser(null)}
-                className="w-8 h-8 rounded-full hover:bg-slate-200 flex items-center justify-center text-slate-400"
+                className="w-8 h-8 rounded-full hover:bg-slate-200 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400 dark:text-slate-300"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -5186,7 +5186,7 @@ export const AdminConsole: React.FC = () => {
 
             <form onSubmit={handleUpdateUserSubmit} className="p-6 space-y-4 text-xs overflow-y-auto">
               <div>
-                <label className="block font-bold text-slate-700 mb-1">
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                   {editingUser.role === 'livreur' ? 'Nom du Livreur *' : 'Nom de la Boutique *'}
                 </label>
                 <input
@@ -5194,60 +5194,60 @@ export const AdminConsole: React.FC = () => {
                   required
                   value={editUserName}
                   onChange={(e) => setEditUserName(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none font-semibold"
+                  className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none font-semibold"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Téléphone *</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Téléphone *</label>
                   <input
                     type="text"
                     required
                     value={editUserPhone}
                     onChange={(e) => setEditUserPhone(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Email</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Email</label>
                   <input
                     type="email"
                     value={editUserEmail}
                     onChange={(e) => setEditUserEmail(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Zone / Commune</label>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Zone / Commune</label>
                 <input
                   type="text"
                   value={editUserZoneCommune}
                   onChange={(e) => setEditUserZoneCommune(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
+                  className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
                 />
               </div>
 
               {editingUser.role === 'livreur' && (
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">Véhicule</label>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Véhicule</label>
                     <input
                       type="text"
                       value={editUserVehicle}
                       onChange={(e) => setEditUserVehicle(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
+                      className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
                     />
                   </div>
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">Plaque</label>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Plaque</label>
                     <input
                       type="text"
                       value={editUserPlate}
                       onChange={(e) => setEditUserPlate(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
+                      className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
                     />
                   </div>
                 </div>
@@ -5256,11 +5256,11 @@ export const AdminConsole: React.FC = () => {
               {editingUser.role === 'vendeur' && (
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">Canal</label>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Canal</label>
                     <select
                       value={editUserChannel}
                       onChange={(e) => setEditUserChannel(e.target.value as any)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none bg-white"
+                      className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                     >
                       <option value="WhatsApp">WhatsApp</option>
                       <option value="Instagram">Instagram</option>
@@ -5269,12 +5269,12 @@ export const AdminConsole: React.FC = () => {
                     </select>
                   </div>
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">Badge Vérifié</label>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Badge Vérifié</label>
                     <button
                       type="button"
                       onClick={() => setEditUserVerified(!editUserVerified)}
                       className={`w-full py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1 ${
-                        editUserVerified ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-700'
+                        editUserVerified ? 'bg-blue-600 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
                       }`}
                     >
                       <BadgeCheck className="w-3.5 h-3.5" />
@@ -5284,11 +5284,11 @@ export const AdminConsole: React.FC = () => {
                 </div>
               )}
 
-              <div className="flex gap-2 pt-3 border-t border-slate-100">
+              <div className="flex gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setEditingUser(null)}
-                  className="flex-1 py-2.5 rounded-xl border border-slate-300 font-bold text-slate-700 hover:bg-slate-50"
+                  className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   Annuler
                 </button>
@@ -5307,26 +5307,26 @@ export const AdminConsole: React.FC = () => {
 
       {/* 15. Modal Confirmer Suppression Utilisateur */}
       {deletingUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="w-full max-w-sm bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800 p-6 space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center mx-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 dark:bg-slate-950/75 backdrop-blur-xs animate-in fade-in">
+          <div className="w-full max-w-sm bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden text-slate-800 dark:text-slate-100 p-6 space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400 flex items-center justify-center mx-auto">
               <UserX className="w-6 h-6" />
             </div>
             <div className="text-center space-y-1">
-              <h3 className="font-bold text-sm text-slate-900">Supprimer cet Utilisateur ?</h3>
-              <p className="text-xs text-slate-500">
-                Confirmez la suppression du compte <strong>{deletingUser.name}</strong> (Rôle: {deletingUser.role}).
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white">Supprimer cet Utilisateur ?</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Confirmez la suppression du compte <strong className="text-slate-800 dark:text-slate-200">{deletingUser.name}</strong> (Rôle: {deletingUser.role}).
               </p>
             </div>
-            <div className="p-3 bg-red-50 rounded-2xl border border-red-100 text-[11px] text-red-800 flex items-start gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
+            <div className="p-3 bg-red-50 dark:bg-red-950/40 rounded-2xl border border-red-100 dark:border-red-900/60 text-[11px] text-red-800 dark:text-red-200 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-red-600 dark:text-red-400 mt-0.5" />
               <span>Cette action retirera définitivement ce compte de la plateforme.</span>
             </div>
             <div className="flex gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setDeletingUser(null)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-300 font-bold text-slate-700 hover:bg-slate-50 text-xs"
+                className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs"
               >
                 Annuler
               </button>
@@ -5356,11 +5356,11 @@ export const AdminConsole: React.FC = () => {
           onClick={() => setReviewingKycItem(null)}
         >
           <div
-            className="bg-white rounded-3xl w-full max-w-3xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200 my-auto text-slate-800"
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-3xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200 my-auto text-slate-800 dark:text-slate-100"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
-            <div className="p-4 sm:p-6 border-b border-slate-100 bg-slate-900 text-white flex items-center justify-between gap-4 shrink-0">
+            <div className="p-4 sm:p-6 border-b border-slate-100 dark:border-slate-800 bg-slate-900 text-white flex items-center justify-between gap-4 shrink-0">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center font-bold text-xl shrink-0">
                   <ShieldCheck className="w-6 h-6" />
@@ -5392,37 +5392,37 @@ export const AdminConsole: React.FC = () => {
             {/* Modal Body */}
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 custom-scrollbar text-xs">
               {/* Top Banner: Status & Submitter */}
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <div className="w-11 h-11 rounded-2xl bg-blue-600 text-white font-black text-sm flex items-center justify-center shrink-0 shadow-xs">
                     {(reviewingKycItem.lastName || reviewingKycItem.fullName.charAt(0)).toUpperCase()}
                   </div>
                   <div>
-                    <p className="font-black text-sm text-slate-900 flex items-center gap-2">
+                    <p className="font-black text-sm text-slate-900 dark:text-white flex items-center gap-2">
                       <span>{reviewingKycItem.fullName}</span>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300">
                         {reviewingKycItem.role === 'coursier' ? 'Livreur' : 'Vendeur'}
                       </span>
                     </p>
-                    <p className="text-slate-500 text-[11px] mt-0.5">
-                      Soumis le : <strong className="text-slate-700">{reviewingKycItem.submittedAt}</strong> • Téléphone : <strong className="text-slate-700">{reviewingKycItem.phone}</strong>
+                    <p className="text-slate-500 dark:text-slate-400 text-[11px] mt-0.5">
+                      Soumis le : <strong className="text-slate-700 dark:text-slate-200">{reviewingKycItem.submittedAt}</strong> • Téléphone : <strong className="text-slate-700 dark:text-slate-200">{reviewingKycItem.phone}</strong>
                     </p>
                   </div>
                 </div>
 
                 <div className="shrink-0">
                   {reviewingKycItem.status === 'valide' ? (
-                    <span className="px-3 py-1 rounded-full text-xs font-black bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1">
+                    <span className="px-3 py-1 rounded-full text-xs font-black bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 flex items-center gap-1">
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       <span>Dossier Validé</span>
                     </span>
                   ) : reviewingKycItem.status === 'refuse' ? (
-                    <span className="px-3 py-1 rounded-full text-xs font-black bg-red-100 text-red-800 border border-red-300 flex items-center gap-1">
+                    <span className="px-3 py-1 rounded-full text-xs font-black bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300 border border-red-300 dark:border-red-800 flex items-center gap-1">
                       <XCircle className="w-3.5 h-3.5" />
                       <span>Dossier Refusé</span>
                     </span>
                   ) : (
-                    <span className="px-3 py-1 rounded-full text-xs font-black bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1 animate-pulse">
+                    <span className="px-3 py-1 rounded-full text-xs font-black bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-800 flex items-center gap-1 animate-pulse">
                       <Clock className="w-3.5 h-3.5" />
                       <span>En Attente de Contrôle</span>
                     </span>
@@ -5433,47 +5433,47 @@ export const AdminConsole: React.FC = () => {
               {/* Data Grid Section */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {/* Information d'identité */}
-                <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-2xs space-y-3">
-                  <h4 className="font-extrabold text-xs uppercase tracking-wider text-slate-500 border-b border-slate-100 pb-2 flex items-center gap-1.5">
-                    <User className="w-4 h-4 text-blue-600" />
+                <div className="p-4 rounded-2xl bg-white dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 shadow-2xs space-y-3">
+                  <h4 className="font-extrabold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-700 pb-2 flex items-center gap-1.5">
+                    <User className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                     <span>1. Identité &amp; Pièce Justificative</span>
                   </h4>
 
                   <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div className="p-2 bg-slate-50 rounded-xl">
+                    <div className="p-2 bg-slate-50 dark:bg-slate-900/70 rounded-xl">
                       <p className="text-[10px] text-slate-400 font-bold uppercase">Nom</p>
-                      <p className="font-extrabold text-slate-900 mt-0.5 uppercase">
+                      <p className="font-extrabold text-slate-900 dark:text-white mt-0.5 uppercase">
                         {reviewingKycItem.lastName || reviewingKycItem.fullName.split(' ')[0] || '—'}
                       </p>
                     </div>
 
-                    <div className="p-2 bg-slate-50 rounded-xl">
+                    <div className="p-2 bg-slate-50 dark:bg-slate-900/70 rounded-xl">
                       <p className="text-[10px] text-slate-400 font-bold uppercase">Prénom</p>
-                      <p className="font-extrabold text-slate-900 mt-0.5 capitalize">
+                      <p className="font-extrabold text-slate-900 dark:text-white mt-0.5 capitalize">
                         {reviewingKycItem.firstName || reviewingKycItem.fullName.split(' ').slice(1).join(' ') || '—'}
                       </p>
                     </div>
 
-                    <div className="p-2 bg-slate-50 rounded-xl col-span-2">
+                    <div className="p-2 bg-slate-50 dark:bg-slate-900/70 rounded-xl col-span-2">
                       <p className="text-[10px] text-slate-400 font-bold uppercase">Type de pièce justificative</p>
-                      <p className="font-bold text-blue-700 mt-0.5">
+                      <p className="font-bold text-blue-700 dark:text-blue-400 mt-0.5">
                         {reviewingKycItem.idType || 'CIP / CNI'}
                       </p>
                     </div>
 
                     {reviewingKycItem.idNumber && (
-                      <div className="p-2 bg-slate-50 rounded-xl">
+                      <div className="p-2 bg-slate-50 dark:bg-slate-900/70 rounded-xl">
                         <p className="text-[10px] text-slate-400 font-bold uppercase">N° de pièce (archivé)</p>
-                        <p className="font-mono font-extrabold text-slate-900 mt-0.5">
+                        <p className="font-mono font-extrabold text-slate-900 dark:text-white mt-0.5">
                           {reviewingKycItem.idNumber}
                         </p>
                       </div>
                     )}
 
                     {reviewingKycItem.ifuNumber && (
-                      <div className="p-2 bg-slate-50 rounded-xl">
+                      <div className="p-2 bg-slate-50 dark:bg-slate-900/70 rounded-xl">
                         <p className="text-[10px] text-slate-400 font-bold uppercase">Numéro IFU</p>
-                        <p className="font-mono font-extrabold text-slate-800 mt-0.5">
+                        <p className="font-mono font-extrabold text-slate-800 dark:text-slate-100 mt-0.5">
                           {reviewingKycItem.ifuNumber}
                         </p>
                       </div>
@@ -5482,30 +5482,30 @@ export const AdminConsole: React.FC = () => {
                 </div>
 
                 {/* Véhicule & Contact */}
-                <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-2xs space-y-3">
-                  <h4 className="font-extrabold text-xs uppercase tracking-wider text-slate-500 border-b border-slate-100 pb-2 flex items-center gap-1.5">
-                    <Bike className="w-4 h-4 text-blue-600" />
+                <div className="p-4 rounded-2xl bg-white dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 shadow-2xs space-y-3">
+                  <h4 className="font-extrabold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-700 pb-2 flex items-center gap-1.5">
+                    <Bike className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                     <span>2. Immatriculation &amp; Profil</span>
                   </h4>
 
                   <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div className="p-2 bg-slate-50 rounded-xl col-span-2">
+                    <div className="p-2 bg-slate-50 dark:bg-slate-900/70 rounded-xl col-span-2">
                       <p className="text-[10px] text-slate-400 font-bold uppercase">Numéro d&apos;immatriculation</p>
-                      <p className="font-mono font-extrabold text-blue-700 mt-0.5 uppercase">
+                      <p className="font-mono font-extrabold text-blue-700 dark:text-blue-400 mt-0.5 uppercase">
                         {reviewingKycItem.vehiclePlate || 'Non renseignée'}
                       </p>
                     </div>
 
-                    <div className="p-2 bg-slate-50 rounded-xl">
+                    <div className="p-2 bg-slate-50 dark:bg-slate-900/70 rounded-xl">
                       <p className="text-[10px] text-slate-400 font-bold uppercase">Téléphone profil</p>
-                      <p className="font-bold text-slate-800 mt-0.5">
+                      <p className="font-bold text-slate-800 dark:text-slate-100 mt-0.5">
                         {reviewingKycItem.phone || 'Non renseigné'}
                       </p>
                     </div>
 
-                    <div className="p-2 bg-slate-50 rounded-xl">
+                    <div className="p-2 bg-slate-50 dark:bg-slate-900/70 rounded-xl">
                       <p className="text-[10px] text-slate-400 font-bold uppercase">Zone / Engin</p>
-                      <p className="font-bold text-slate-800 mt-0.5">
+                      <p className="font-bold text-slate-800 dark:text-slate-100 mt-0.5">
                         {reviewingKycItem.operatingZone || reviewingKycItem.vehicleType || 'Cotonou'}
                       </p>
                     </div>
@@ -5516,7 +5516,9 @@ export const AdminConsole: React.FC = () => {
               {/* Documents Justificatifs KYC (Inspection indépendante par pièce) */}
               {(() => {
                 const slots = getKycDocumentSlots(reviewingKycItem);
-                const requiredUploadedCount = slots.filter((s) => !s.optional && s.uploaded).length;
+                const requiredSlots = slots.filter((s) => !s.optional);
+                const requiredUploadedCount = requiredSlots.filter((s) => s.uploaded).length;
+                const requiredTotalCount = Math.max(1, requiredSlots.length);
                 const optionalUploadedCount = slots.filter((s) => s.optional && s.uploaded).length;
                 const hasLegacyOnly =
                   slots.every((s) => !s.uploaded) &&
@@ -5524,20 +5526,21 @@ export const AdminConsole: React.FC = () => {
                 const zoomedMedia = zoomingKycSlot ? kycSlotMedia[zoomingKycSlot.key] : undefined;
 
                 return (
-                  <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-2xs space-y-4">
-                    <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2 flex-wrap">
-                      <h4 className="font-extrabold text-xs uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                        <BadgeCheck className="w-4 h-4 text-blue-600" />
+                  <div className="p-4 rounded-2xl bg-white dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 shadow-2xs space-y-4">
+                    <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-700 pb-2 flex-wrap">
+                      <h4 className="font-extrabold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                        <BadgeCheck className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                         <span>3. Pièces Justificatives Transmises</span>
                       </h4>
                       <div className="flex items-center gap-2">
-                        <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
-                          {requiredUploadedCount}/2 obligatoires • {optionalUploadedCount}/2 permis facultatif
+                        <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                          {requiredUploadedCount}/{requiredTotalCount}{' '}
+                          {requiredTotalCount === 1 ? 'obligatoire' : 'obligatoires'} • {optionalUploadedCount}/2 permis facultatif
                         </span>
                         <button
                           type="button"
                           onClick={() => setKycDocReloadTick((n) => n + 1)}
-                          className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
                         >
                           <RefreshCw className="w-3 h-3" />
                           <span>Actualiser les aperçus</span>
@@ -5556,21 +5559,21 @@ export const AdminConsole: React.FC = () => {
                         return (
                           <div
                             key={slot.slotKey}
-                            className="p-3 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-2.5 flex flex-col justify-between"
+                            className="p-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 space-y-2.5 flex flex-col justify-between"
                           >
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
-                                <p className="text-xs font-extrabold text-slate-900 truncate">{slot.label}</p>
+                                <p className="text-xs font-extrabold text-slate-900 dark:text-white truncate">{slot.label}</p>
                                 {slot.uploaded && slot.meta ? (
-                                  <p className="text-[10px] text-slate-500 truncate mt-0.5" title={displayFileName}>
+                                  <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5" title={displayFileName}>
                                     {displayFileName}
                                   </p>
                                 ) : slot.optional ? (
-                                  <p className="text-[10px] text-slate-500 font-medium mt-0.5">
+                                  <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium mt-0.5">
                                     Pièce facultative non fournie
                                   </p>
                                 ) : (
-                                  <p className="text-[10px] text-red-600 font-semibold mt-0.5">
+                                  <p className="text-[10px] text-red-600 dark:text-red-400 font-semibold mt-0.5">
                                     Aucune pièce déposée pour ce champ
                                   </p>
                                 )}
@@ -5578,12 +5581,12 @@ export const AdminConsole: React.FC = () => {
                               <span
                                 className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 inline-flex items-center gap-1 ${
                                   media?.error
-                                    ? 'bg-red-100 text-red-800'
+                                    ? 'bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300'
                                     : slot.uploaded
-                                    ? 'bg-emerald-100 text-emerald-800'
+                                    ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
                                     : slot.optional
-                                    ? 'bg-slate-200 text-slate-700'
-                                    : 'bg-red-100 text-red-800'
+                                    ? 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
+                                    : 'bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300'
                                 }`}
                               >
                                 {media?.error ? 'Erreur' : slot.uploaded ? (
@@ -5594,7 +5597,7 @@ export const AdminConsole: React.FC = () => {
                               </span>
                             </div>
 
-                            <div className="relative w-full h-40 rounded-xl overflow-hidden border border-slate-300 bg-slate-900 flex items-center justify-center">
+                            <div className="relative w-full h-40 rounded-xl overflow-hidden border border-slate-300 dark:border-slate-700 bg-slate-900 flex items-center justify-center">
                               {!slot.uploaded ? (
                                 <div className="text-center p-3 space-y-1">
                                   <ImageOff className="w-6 h-6 text-slate-400 mx-auto" />
@@ -5645,13 +5648,13 @@ export const AdminConsole: React.FC = () => {
                             </div>
 
                             {slot.uploaded && slot.meta && (
-                              <div className="space-y-1.5 text-[10px] text-slate-600">
+                              <div className="space-y-1.5 text-[10px] text-slate-600 dark:text-slate-400">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                   <span>
-                                    Taille : <strong>{formatFileSizeFr(displaySize)}</strong>
+                                    Taille : <strong className="text-slate-800 dark:text-slate-200">{formatFileSizeFr(displaySize)}</strong>
                                   </span>
                                   <span>
-                                    Déposé : <strong>{formatKycDateTimeFr(slot.meta.uploadedAt)}</strong>
+                                    Déposé : <strong className="text-slate-800 dark:text-slate-200">{formatKycDateTimeFr(slot.meta.uploadedAt)}</strong>
                                   </span>
                                 </div>
                                 <p className="font-mono text-[9px] text-slate-400 break-all">
@@ -5678,7 +5681,7 @@ export const AdminConsole: React.FC = () => {
                                 <a
                                   href={media.url}
                                   download={displayFileName}
-                                  className="py-1.5 px-2.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-lg text-[10px] font-bold inline-flex items-center justify-center gap-1"
+                                  className="py-1.5 px-2.5 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-lg text-[10px] font-bold inline-flex items-center justify-center gap-1"
                                 >
                                   <Download className="w-3 h-3" />
                                   <span>Télécharger</span>
@@ -5692,13 +5695,13 @@ export const AdminConsole: React.FC = () => {
 
                     {/* Compatibilité Dossier Hérité (ancien format mono-fichier) */}
                     {hasLegacyOnly && (
-                      <div className="p-3 rounded-2xl border border-amber-200 bg-amber-50/70 space-y-2.5">
+                      <div className="p-3 rounded-2xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/30 space-y-2.5">
                         <div className="flex items-center justify-between gap-2 flex-wrap">
                           <div>
-                            <p className="text-xs font-extrabold text-amber-950">
+                            <p className="text-xs font-extrabold text-amber-950 dark:text-amber-200">
                               Document hérité (ancien dossier mono-pièce)
                             </p>
-                            <p className="text-[10px] text-amber-800">
+                            <p className="text-[10px] text-amber-800 dark:text-amber-300">
                               {reviewingKycItem.documentFileName || 'justificatif_kyc'}
                               {reviewingKycItem.documentStoragePath
                                 ? ` • ${reviewingKycItem.documentStoragePath}`
@@ -5723,7 +5726,7 @@ export const AdminConsole: React.FC = () => {
                               <a
                                 href={kycSlotMedia.legacy.url}
                                 download={kycSlotMedia.legacy.fileName || 'justificatif_kyc'}
-                                className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-[10px] font-bold inline-flex items-center gap-1"
+                                className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 text-[10px] font-bold inline-flex items-center gap-1"
                               >
                                 <Download className="w-3 h-3" />
                                 <span>Télécharger</span>
@@ -5732,12 +5735,12 @@ export const AdminConsole: React.FC = () => {
                           )}
                         </div>
                         {kycSlotMedia.legacy?.error && (
-                          <div className="flex items-center justify-between gap-2 text-[10px] text-red-700">
+                          <div className="flex items-center justify-between gap-2 text-[10px] text-red-700 dark:text-red-300">
                             <span>{kycSlotMedia.legacy.error}</span>
                             <button
                               type="button"
                               onClick={() => retryKycSlotLoad('legacy')}
-                              className="px-2 py-0.5 rounded bg-red-100 hover:bg-red-200 font-bold cursor-pointer"
+                              className="px-2 py-0.5 rounded bg-red-100 dark:bg-red-900/60 hover:bg-red-200 dark:hover:bg-red-900 font-bold cursor-pointer"
                             >
                               Réessayer
                             </button>
@@ -5747,14 +5750,18 @@ export const AdminConsole: React.FC = () => {
                     )}
 
                     {/* Directives de contrôle */}
-                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-1">
-                      <p className="font-bold text-slate-800">Directives de contrôle pour l&apos;administrateur :</p>
-                      <ul className="list-disc list-inside space-y-0.5 text-[11px] text-slate-500 leading-relaxed">
+                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 space-y-1">
+                      <p className="font-bold text-slate-800 dark:text-slate-100">Directives de contrôle pour l&apos;administrateur :</p>
+                      <ul className="list-disc list-inside space-y-0.5 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
                         <li>
-                          Vérifier que l&apos;identité <strong>{reviewingKycItem.fullName}</strong> correspond au recto/verso de la pièce justificative ({reviewingKycItem.idType || 'CIP / CNI'}).
+                          Vérifier que l&apos;identité <strong className="text-slate-700 dark:text-slate-200">{reviewingKycItem.fullName}</strong> correspond{' '}
+                          {String(reviewingKycItem.idType || '').trim().toUpperCase() === 'CIP'
+                            ? 'à la face unique du CIP'
+                            : 'au recto/verso de la pièce justificative'}{' '}
+                          ({reviewingKycItem.idType || 'CIP / CNI'}).
                         </li>
                         <li>
-                          Contrôler la lisibilité des pièces transmises et la cohérence avec l&apos;immatriculation déclarée (<strong>{reviewingKycItem.vehiclePlate || 'Non renseignée'}</strong>).
+                          Contrôler la lisibilité des pièces transmises et la cohérence avec l&apos;immatriculation déclarée (<strong className="text-slate-700 dark:text-slate-200">{reviewingKycItem.vehiclePlate || 'Non renseignée'}</strong>).
                         </li>
                       </ul>
                     </div>
@@ -5813,27 +5820,27 @@ export const AdminConsole: React.FC = () => {
                 const aiStatus = ai?.status || 'not_started';
                 const isRunning = isAnalyzingKyc || aiStatus === 'processing';
                 const statusBadgeMap: Record<string, { label: string; cls: string }> = {
-                  not_started: { label: 'En attente', cls: 'bg-slate-200 text-slate-800 border-slate-300' },
-                  processing: { label: 'En cours', cls: 'bg-blue-100 text-blue-800 border-blue-300' },
-                  completed: { label: 'Analyse terminée', cls: 'bg-emerald-100 text-emerald-800 border-emerald-300' },
-                  failed: { label: 'Échec', cls: 'bg-red-100 text-red-800 border-red-300' },
+                  not_started: { label: 'En attente', cls: 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200 border-slate-300 dark:border-slate-600' },
+                  processing: { label: 'En cours', cls: 'bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 border-blue-300 dark:border-blue-800' },
+                  completed: { label: 'Analyse terminée', cls: 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800' },
+                  failed: { label: 'Échec', cls: 'bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300 border-red-300 dark:border-red-800' },
                 };
                 const statusBadge = statusBadgeMap[aiStatus] || statusBadgeMap.not_started;
 
                 const crossCheckStatusMeta: Record<string, { label: string; cls: string }> = {
-                  match: { label: 'Concordant', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
-                  mismatch: { label: 'Incohérence', cls: 'bg-red-100 text-red-800 border-red-200' },
-                  expired: { label: 'Expiré', cls: 'bg-red-100 text-red-800 border-red-200' },
-                  expiring_soon: { label: 'Expire bientôt', cls: 'bg-amber-100 text-amber-800 border-amber-200' },
-                  unverifiable: { label: 'Illisible / Non vérifiable', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
-                  missing_document: { label: 'Document manquant', cls: 'bg-amber-100 text-amber-800 border-amber-200' },
+                  match: { label: 'Concordant', cls: 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800' },
+                  mismatch: { label: 'Incohérence', cls: 'bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300 border-red-200 dark:border-red-800' },
+                  expired: { label: 'Expiré', cls: 'bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300 border-red-200 dark:border-red-800' },
+                  expiring_soon: { label: 'Expire bientôt', cls: 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800' },
+                  unverifiable: { label: 'Illisible / Non vérifiable', cls: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700' },
+                  missing_document: { label: 'Document manquant', cls: 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800' },
                 };
 
                 const readabilityMeta: Record<string, { label: string; cls: string }> = {
-                  readable: { label: 'Lisible', cls: 'bg-emerald-100 text-emerald-800' },
-                  partially_readable: { label: 'Partiellement lisible', cls: 'bg-amber-100 text-amber-800' },
-                  unreadable: { label: 'Illisible', cls: 'bg-red-100 text-red-800' },
-                  missing: { label: 'Manquant', cls: 'bg-slate-200 text-slate-700' },
+                  readable: { label: 'Lisible', cls: 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300' },
+                  partially_readable: { label: 'Partiellement lisible', cls: 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300' },
+                  unreadable: { label: 'Illisible', cls: 'bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300' },
+                  missing: { label: 'Manquant', cls: 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300' },
                 };
 
                 const confidenceLabelMap: Record<string, string> = {
@@ -5843,27 +5850,46 @@ export const AdminConsole: React.FC = () => {
                   unavailable: 'Indisponible',
                 };
 
+                const isCipReview = String(reviewingKycItem.idType || '').trim().toUpperCase() === 'CIP';
+                const hasCipBackDoc = Boolean(reviewingKycItem.documents?.idBack?.storagePath || ai?.documents?.idBack?.documentPresent);
                 const slotOrder: Array<{ key: KycDocumentSlotKey; title: string }> = [
-                  { key: 'idFront', title: "1. Recto pièce d'identité" },
-                  { key: 'idBack', title: "2. Verso pièce d'identité" },
-                  { key: 'drivingLicenseFront', title: '3. Permis de conduire — Recto (facultatif)' },
-                  { key: 'drivingLicenseBack', title: '4. Permis de conduire — Verso (facultatif)' },
+                  {
+                    key: 'idFront',
+                    title: isCipReview ? '1. Face unique CIP' : "1. Recto pièce d'identité",
+                  },
+                  ...(!isCipReview || hasCipBackDoc
+                    ? [{ key: 'idBack' as KycDocumentSlotKey, title: "2. Verso pièce d'identité" }]
+                    : []),
+                  {
+                    key: 'drivingLicenseFront',
+                    title:
+                      isCipReview && !hasCipBackDoc
+                        ? '2. Permis de conduire — Recto (facultatif)'
+                        : '3. Permis de conduire — Recto (facultatif)',
+                  },
+                  {
+                    key: 'drivingLicenseBack',
+                    title:
+                      isCipReview && !hasCipBackDoc
+                        ? '3. Permis de conduire — Verso (facultatif)'
+                        : '4. Permis de conduire — Verso (facultatif)',
+                  },
                 ];
 
                 return (
-                  <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3">
+                  <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-700 pb-3">
                       <div className="space-y-0.5">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <h4 className="font-black text-xs uppercase tracking-wider text-slate-900 flex items-center gap-1.5">
-                            <Cpu className="w-4 h-4 text-blue-600" />
+                          <h4 className="font-black text-xs uppercase tracking-wider text-slate-900 dark:text-white flex items-center gap-1.5">
+                            <Cpu className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                             <span>4. ANALYSE INTELLIGENTE GEMINI</span>
                           </h4>
                           <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border ${statusBadge.cls}`}>
                             {statusBadge.label}
                           </span>
                         </div>
-                        <p className="text-[11px] text-slate-500">
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
                           Outil d&apos;aide à la vérification uniquement — seule l&apos;équipe administrateur peut valider ou refuser le dossier.
                         </p>
                       </div>
@@ -5903,7 +5929,7 @@ export const AdminConsole: React.FC = () => {
                               });
                             }
                           }}
-                          className="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 disabled:opacity-50 disabled:cursor-not-allowed text-slate-800 font-bold text-xs shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+                          className="px-3 py-2 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-600 disabled:opacity-50 disabled:cursor-not-allowed text-slate-800 dark:text-slate-100 font-bold text-xs shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all"
                         >
                           {geminiAuthCheck?.loading ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -5951,15 +5977,15 @@ export const AdminConsole: React.FC = () => {
                         role="status"
                         className={`p-3 rounded-xl border text-xs flex items-start justify-between gap-3 ${
                           geminiAuthCheck.ok
-                            ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                            : 'bg-amber-50 border-amber-200 text-amber-900'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+                            : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200'
                         }`}
                       >
                         <div className="flex items-start gap-2">
                           {geminiAuthCheck.ok ? (
-                            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 mt-0.5" />
+                            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400 mt-0.5" />
                           ) : (
-                            <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
+                            <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
                           )}
                           <div>
                             <p className="font-bold">
@@ -5986,25 +6012,25 @@ export const AdminConsole: React.FC = () => {
 
                     {/* Metadata bar */}
                     {(ai?.analyzedAt || ai?.model || ai?.requestedBy) && (
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600 bg-white px-3 py-2 rounded-xl border border-slate-200">
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-900/70 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700">
                         {ai.analyzedAt && (
                           <span>
-                            Dernière analyse : <strong className="text-slate-900">{formatKycDateTimeFr(ai.analyzedAt)}</strong>
+                            Dernière analyse : <strong className="text-slate-900 dark:text-white">{formatKycDateTimeFr(ai.analyzedAt)}</strong>
                           </span>
                         )}
                         {ai.model && (
                           <span>
-                            Modèle : <strong className="font-mono text-slate-800">{ai.model}</strong>
+                            Modèle : <strong className="font-mono text-slate-800 dark:text-slate-100">{ai.model}</strong>
                           </span>
                         )}
                         {ai.requestedBy && (
                           <span>
-                            Demandée par : <strong className="text-slate-800">{ai.requestedBy}</strong>
+                            Demandée par : <strong className="text-slate-800 dark:text-slate-100">{ai.requestedBy}</strong>
                           </span>
                         )}
                         {ai.usage?.totalTokens !== undefined && (
                           <span>
-                            Jetons : <strong className="font-mono text-slate-800">{ai.usage.totalTokens}</strong>
+                            Jetons : <strong className="font-mono text-slate-800 dark:text-slate-100">{ai.usage.totalTokens}</strong>
                           </span>
                         )}
                       </div>
@@ -6012,29 +6038,29 @@ export const AdminConsole: React.FC = () => {
 
                     {/* Error state */}
                     {aiStatus === 'failed' && ai?.error && (
-                      <div role="alert" className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-900 text-xs flex items-start gap-2">
-                        <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                      <div role="alert" className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-900 dark:text-red-200 text-xs flex items-start gap-2">
+                        <AlertCircle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
                         <div>
                           <p className="font-bold">Impossible d&apos;achever l&apos;analyse Gemini</p>
-                          <p className="text-[11px] mt-0.5 text-red-800">{ai.error}</p>
+                          <p className="text-[11px] mt-0.5 text-red-800 dark:text-red-300">{ai.error}</p>
                         </div>
                       </div>
                     )}
 
                     {/* Pending / Processing empty state */}
                     {aiStatus === 'not_started' && (
-                      <p className="text-xs text-slate-600 bg-white p-3.5 rounded-xl border border-slate-200 leading-relaxed">
+                      <p className="text-xs text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-900/70 p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 leading-relaxed">
                         Aucune analyse Gemini n&apos;a encore été exécutée pour ce dossier. Cliquez sur{' '}
-                        <strong>Lancer l&apos;analyse IA</strong> pour extraire les informations clés des documents privés, contrôler la lisibilité, les dates d&apos;expiration et la concordance avec la fiche déclarée.
+                        <strong className="text-slate-900 dark:text-white">Lancer l&apos;analyse IA</strong> pour extraire les informations clés des documents privés, contrôler la lisibilité, les dates d&apos;expiration et la concordance avec la fiche déclarée.
                       </p>
                     )}
 
                     {aiStatus === 'processing' && (
-                      <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-xs flex items-center gap-3">
-                        <RefreshCw className="w-5 h-5 text-blue-600 animate-spin shrink-0" />
+                      <div className="p-4 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-blue-900 dark:text-blue-200 text-xs flex items-center gap-3">
+                        <RefreshCw className="w-5 h-5 text-blue-600 dark:text-blue-400 animate-spin shrink-0" />
                         <div>
                           <p className="font-bold">Inspection multimodale Gemini en cours...</p>
-                          <p className="text-[11px] text-blue-800 mt-0.5">
+                          <p className="text-[11px] text-blue-800 dark:text-blue-300 mt-0.5">
                             Lecture privée des justificatifs et comparaison avec les champs déclarés.
                           </p>
                         </div>
@@ -6046,79 +6072,79 @@ export const AdminConsole: React.FC = () => {
                       <div className="space-y-4">
                         {/* Résumé global */}
                         {ai.summary && (
-                          <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-1">
-                            <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                          <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 space-y-1">
+                            <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                               Synthèse de l&apos;analyse documentaire
                             </p>
-                            <p className="text-xs text-slate-800 leading-relaxed">{ai.summary}</p>
+                            <p className="text-xs text-slate-800 dark:text-slate-200 leading-relaxed">{ai.summary}</p>
                           </div>
                         )}
 
                         {/* Informations extraites consolidées */}
                         {ai.extractedData && Object.keys(ai.extractedData).length > 0 && (
-                          <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-2.5">
-                            <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                          <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 space-y-2.5">
+                            <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                               Informations extraites des justificatifs
                             </p>
                             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
                               {ai.extractedData.fullName && (
-                                <div className="p-2 rounded-lg bg-slate-50 border border-slate-100">
+                                <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-100 dark:border-slate-700">
                                   <p className="text-[10px] text-slate-400 font-bold uppercase">Nom complet lu</p>
-                                  <p className="font-bold text-slate-900 mt-0.5">{ai.extractedData.fullName}</p>
+                                  <p className="font-bold text-slate-900 dark:text-white mt-0.5">{ai.extractedData.fullName}</p>
                                 </div>
                               )}
                               {ai.extractedData.idTypeDetected && (
-                                <div className="p-2 rounded-lg bg-slate-50 border border-slate-100">
+                                <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-100 dark:border-slate-700">
                                   <p className="text-[10px] text-slate-400 font-bold uppercase">Type pièce détecté</p>
-                                  <p className="font-bold text-slate-900 mt-0.5">{ai.extractedData.idTypeDetected}</p>
+                                  <p className="font-bold text-slate-900 dark:text-white mt-0.5">{ai.extractedData.idTypeDetected}</p>
                                 </div>
                               )}
                               {ai.extractedData.idNumber && (
-                                <div className="p-2 rounded-lg bg-slate-50 border border-slate-100">
+                                <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-100 dark:border-slate-700">
                                   <p className="text-[10px] text-slate-400 font-bold uppercase">N° pièce lu</p>
-                                  <p className="font-mono font-bold text-slate-900 mt-0.5">{ai.extractedData.idNumber}</p>
+                                  <p className="font-mono font-bold text-slate-900 dark:text-white mt-0.5">{ai.extractedData.idNumber}</p>
                                 </div>
                               )}
                               {ai.extractedData.npi && (
-                                <div className="p-2 rounded-lg bg-slate-50 border border-slate-100">
+                                <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-100 dark:border-slate-700">
                                   <p className="text-[10px] text-slate-400 font-bold uppercase">NPI lu</p>
-                                  <p className="font-mono font-bold text-slate-900 mt-0.5">{ai.extractedData.npi}</p>
+                                  <p className="font-mono font-bold text-slate-900 dark:text-white mt-0.5">{ai.extractedData.npi}</p>
                                 </div>
                               )}
                               {ai.extractedData.birthDate && (
-                                <div className="p-2 rounded-lg bg-slate-50 border border-slate-100">
+                                <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-100 dark:border-slate-700">
                                   <p className="text-[10px] text-slate-400 font-bold uppercase">Date de naissance</p>
-                                  <p className="font-bold text-slate-900 mt-0.5">{ai.extractedData.birthDate}</p>
+                                  <p className="font-bold text-slate-900 dark:text-white mt-0.5">{ai.extractedData.birthDate}</p>
                                 </div>
                               )}
                               {ai.extractedData.idExpiresAt && (
-                                <div className="p-2 rounded-lg bg-slate-50 border border-slate-100">
+                                <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-100 dark:border-slate-700">
                                   <p className="text-[10px] text-slate-400 font-bold uppercase">Expiration pièce ID</p>
-                                  <p className="font-bold text-slate-900 mt-0.5">{ai.extractedData.idExpiresAt}</p>
+                                  <p className="font-bold text-slate-900 dark:text-white mt-0.5">{ai.extractedData.idExpiresAt}</p>
                                 </div>
                               )}
                               {ai.extractedData.licenseNumber && (
-                                <div className="p-2 rounded-lg bg-slate-50 border border-slate-100">
+                                <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-100 dark:border-slate-700">
                                   <p className="text-[10px] text-slate-400 font-bold uppercase">N° permis</p>
-                                  <p className="font-mono font-bold text-slate-900 mt-0.5">{ai.extractedData.licenseNumber}</p>
+                                  <p className="font-mono font-bold text-slate-900 dark:text-white mt-0.5">{ai.extractedData.licenseNumber}</p>
                                 </div>
                               )}
                               {ai.extractedData.licenseCategories && (
-                                <div className="p-2 rounded-lg bg-slate-50 border border-slate-100">
+                                <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-100 dark:border-slate-700">
                                   <p className="text-[10px] text-slate-400 font-bold uppercase">Catégories permis</p>
-                                  <p className="font-bold text-slate-900 mt-0.5">{ai.extractedData.licenseCategories}</p>
+                                  <p className="font-bold text-slate-900 dark:text-white mt-0.5">{ai.extractedData.licenseCategories}</p>
                                 </div>
                               )}
                               {ai.extractedData.licenseExpiresAt && (
-                                <div className="p-2 rounded-lg bg-slate-50 border border-slate-100">
+                                <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-100 dark:border-slate-700">
                                   <p className="text-[10px] text-slate-400 font-bold uppercase">Expiration permis</p>
-                                  <p className="font-bold text-slate-900 mt-0.5">{ai.extractedData.licenseExpiresAt}</p>
+                                  <p className="font-bold text-slate-900 dark:text-white mt-0.5">{ai.extractedData.licenseExpiresAt}</p>
                                 </div>
                               )}
                               {ai.extractedData.vehiclePlate && (
-                                <div className="p-2 rounded-lg bg-slate-50 border border-slate-100">
+                                <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-100 dark:border-slate-700">
                                   <p className="text-[10px] text-slate-400 font-bold uppercase">Immatriculation lue</p>
-                                  <p className="font-mono font-bold text-blue-700 mt-0.5">{ai.extractedData.vehiclePlate}</p>
+                                  <p className="font-mono font-bold text-blue-700 dark:text-blue-400 mt-0.5">{ai.extractedData.vehiclePlate}</p>
                                 </div>
                               )}
                             </div>
@@ -6127,8 +6153,8 @@ export const AdminConsole: React.FC = () => {
 
                         {/* Contrôles croisés */}
                         {ai.crossChecks && ai.crossChecks.length > 0 && (
-                          <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-2.5">
-                            <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                          <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 space-y-2.5">
+                            <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                               Contrôles croisés (Déclaratif vs Documents)
                             </p>
                             <div className="space-y-2">
@@ -6137,13 +6163,13 @@ export const AdminConsole: React.FC = () => {
                                 return (
                                   <div
                                     key={`${cc.field}-${idx}`}
-                                    className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                                    className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
                                   >
                                     <div className="space-y-0.5 min-w-0">
-                                      <p className="font-bold text-slate-900">{cc.field}</p>
-                                      <p className="text-[11px] text-slate-600">{cc.details}</p>
+                                      <p className="font-bold text-slate-900 dark:text-white">{cc.field}</p>
+                                      <p className="text-[11px] text-slate-600 dark:text-slate-300">{cc.details}</p>
                                       {(cc.declaredValue || cc.extractedValue) && (
-                                        <p className="text-[10px] text-slate-500 font-mono">
+                                        <p className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
                                           {cc.declaredValue ? `Déclaré : ${cc.declaredValue}` : ''}
                                           {cc.declaredValue && cc.extractedValue ? ' • ' : ''}
                                           {cc.extractedValue ? `Lu : ${cc.extractedValue}` : ''}
@@ -6163,7 +6189,7 @@ export const AdminConsole: React.FC = () => {
                         {/* Résultat par document */}
                         {ai.documents && (
                           <div className="space-y-2">
-                            <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                            <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                               Inspection par document
                             </p>
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -6172,12 +6198,12 @@ export const AdminConsole: React.FC = () => {
                                 if (!docRes) return null;
                                 const readMeta = readabilityMeta[docRes.readabilityStatus] || readabilityMeta.partially_readable;
                                 return (
-                                  <div key={key} className="p-3 rounded-xl bg-white border border-slate-200 space-y-2 text-xs">
+                                  <div key={key} className="p-3 rounded-xl bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 space-y-2 text-xs">
                                     <div className="flex items-start justify-between gap-2">
                                       <div>
-                                        <p className="font-extrabold text-slate-900">{title}</p>
+                                        <p className="font-extrabold text-slate-900 dark:text-white">{title}</p>
                                         {docRes.identifiedDocumentType && (
-                                          <p className="text-[10px] text-blue-700 font-semibold">{docRes.identifiedDocumentType}</p>
+                                          <p className="text-[10px] text-blue-700 dark:text-blue-400 font-semibold">{docRes.identifiedDocumentType}</p>
                                         )}
                                       </div>
                                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${readMeta.cls}`}>
@@ -6185,10 +6211,10 @@ export const AdminConsole: React.FC = () => {
                                       </span>
                                     </div>
 
-                                    <div className="flex items-center justify-between text-[10px] text-slate-500">
+                                    <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400">
                                       <span>
                                         Confiance de lecture :{' '}
-                                        <strong className="text-slate-800">
+                                        <strong className="text-slate-800 dark:text-slate-200">
                                           {confidenceLabelMap[docRes.extractionConfidence] || docRes.extractionConfidence}
                                           {docRes.confidencePercent !== undefined ? ` (${docRes.confidencePercent}%)` : ''}
                                         </strong>
@@ -6196,11 +6222,11 @@ export const AdminConsole: React.FC = () => {
                                     </div>
 
                                     {docRes.summary && (
-                                      <p className="text-[11px] text-slate-600 leading-snug">{docRes.summary}</p>
+                                      <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug">{docRes.summary}</p>
                                     )}
 
                                     {docRes.anomalies && docRes.anomalies.length > 0 && (
-                                      <ul className="list-disc list-inside text-[10px] text-red-700 space-y-0.5 bg-red-50/70 p-2 rounded-lg border border-red-100">
+                                      <ul className="list-disc list-inside text-[10px] text-red-700 dark:text-red-300 space-y-0.5 bg-red-50/70 dark:bg-red-950/40 p-2 rounded-lg border border-red-100 dark:border-red-900/60">
                                         {docRes.anomalies.map((anom, aIdx) => (
                                           <li key={aIdx}>{anom}</li>
                                         ))}
@@ -6215,12 +6241,12 @@ export const AdminConsole: React.FC = () => {
 
                         {/* Problèmes, avertissements & recommandations admin */}
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-                          <div className="p-3 rounded-xl bg-white border border-slate-200 space-y-1.5">
-                            <p className="text-[10px] font-extrabold uppercase tracking-wider text-red-700">
+                          <div className="p-3 rounded-xl bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 space-y-1.5">
+                            <p className="text-[10px] font-extrabold uppercase tracking-wider text-red-700 dark:text-red-400">
                               Anomalies / Points critiques
                             </p>
                             {ai.issues && ai.issues.length > 0 ? (
-                              <ul className="list-disc list-inside text-[11px] text-slate-700 space-y-1">
+                              <ul className="list-disc list-inside text-[11px] text-slate-700 dark:text-slate-300 space-y-1">
                                 {ai.issues.map((item, idx) => (
                                   <li key={idx}>{item}</li>
                                 ))}
@@ -6230,12 +6256,12 @@ export const AdminConsole: React.FC = () => {
                             )}
                           </div>
 
-                          <div className="p-3 rounded-xl bg-white border border-slate-200 space-y-1.5">
-                            <p className="text-[10px] font-extrabold uppercase tracking-wider text-amber-700">
+                          <div className="p-3 rounded-xl bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 space-y-1.5">
+                            <p className="text-[10px] font-extrabold uppercase tracking-wider text-amber-700 dark:text-amber-400">
                               Avertissements / Manquants
                             </p>
                             {ai.warnings && ai.warnings.length > 0 ? (
-                              <ul className="list-disc list-inside text-[11px] text-slate-700 space-y-1">
+                              <ul className="list-disc list-inside text-[11px] text-slate-700 dark:text-slate-300 space-y-1">
                                 {ai.warnings.map((item, idx) => (
                                   <li key={idx}>{item}</li>
                                 ))}
@@ -6245,12 +6271,12 @@ export const AdminConsole: React.FC = () => {
                             )}
                           </div>
 
-                          <div className="p-3 rounded-xl bg-white border border-blue-200 space-y-1.5">
-                            <p className="text-[10px] font-extrabold uppercase tracking-wider text-blue-700">
+                          <div className="p-3 rounded-xl bg-white dark:bg-slate-900/70 border border-blue-200 dark:border-blue-800/60 space-y-1.5">
+                            <p className="text-[10px] font-extrabold uppercase tracking-wider text-blue-700 dark:text-blue-400">
                               Recommandations de vérification
                             </p>
                             {ai.recommendations && ai.recommendations.length > 0 ? (
-                              <ul className="list-disc list-inside text-[11px] text-slate-700 space-y-1">
+                              <ul className="list-disc list-inside text-[11px] text-slate-700 dark:text-slate-300 space-y-1">
                                 {ai.recommendations.map((item, idx) => (
                                   <li key={idx}>{item}</li>
                                 ))}
@@ -6267,8 +6293,8 @@ export const AdminConsole: React.FC = () => {
               })()}
 
               {/* Rejection motif input if admin chooses to reject */}
-              <div className="p-4 rounded-2xl bg-amber-50/60 border border-amber-200 space-y-2">
-                <label className="block text-xs font-bold text-amber-950">
+              <div className="p-4 rounded-2xl bg-amber-50/60 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 space-y-2">
+                <label className="block text-xs font-bold text-amber-950 dark:text-amber-200">
                   Motif en cas de refus (transmis par notification &amp; e-mail à l&apos;utilisateur) :
                 </label>
                 <input
@@ -6276,18 +6302,18 @@ export const AdminConsole: React.FC = () => {
                   value={kycRejectionMotifInput}
                   onChange={(e) => setKycRejectionMotifInput(e.target.value)}
                   placeholder="ex: Photo floue, prénom manquant ou numéro NPI non lisible..."
-                  className="w-full p-2.5 bg-white border border-amber-300 rounded-xl text-xs text-slate-800 outline-none focus:ring-2 focus:ring-amber-500"
+                  className="w-full p-2.5 bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 rounded-xl text-xs text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-amber-500"
                 />
               </div>
             </div>
 
             {/* Modal Actions */}
-            <div className="p-4 sm:p-5 border-t border-slate-100 bg-slate-50 flex items-center justify-between gap-3 shrink-0 flex-wrap">
+            <div className="p-4 sm:p-5 border-t border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 flex items-center justify-between gap-3 shrink-0 flex-wrap">
               <button
                 type="button"
                 disabled={isSubmittingKycDecision}
                 onClick={() => setReviewingKycItem(null)}
-                className="px-4 py-2 bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-xl cursor-pointer disabled:opacity-50"
+                className="px-4 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs rounded-xl cursor-pointer disabled:opacity-50"
               >
                 Fermer
               </button>
@@ -6311,7 +6337,7 @@ export const AdminConsole: React.FC = () => {
                       setIsSubmittingKycDecision(false);
                     }
                   }}
-                  className="px-4 py-2.5 bg-red-100 hover:bg-red-200 text-red-800 font-bold text-xs rounded-xl border border-red-300 flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+                  className="px-4 py-2.5 bg-red-100 dark:bg-red-950/60 hover:bg-red-200 dark:hover:bg-red-900/70 text-red-800 dark:text-red-200 font-bold text-xs rounded-xl border border-red-300 dark:border-red-800 flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
                 >
                   <Ban className="w-3.5 h-3.5" />
                   <span>{isSubmittingKycDecision ? 'Traitement...' : 'Refuser le dossier'}</span>

@@ -104,26 +104,26 @@ export const BeninZoneSelector: React.FC<BeninZoneSelectorProps> = ({
   };
 
   return (
-    <div className="space-y-3.5 bg-slate-50/70 p-4 sm:p-5 rounded-2xl border border-slate-200">
+    <div className="space-y-3.5 bg-slate-50/70 dark:bg-slate-800/50 p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-700">
       {/* Header and Counters */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-1">
         <div>
           <div className="flex items-center gap-2">
-            <Compass className="w-4 h-4 text-blue-600 shrink-0" />
-            <label className="text-xs sm:text-sm font-bold text-slate-900">{label}</label>
+            <Compass className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+            <label className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">{label}</label>
           </div>
-          {helperText && <p className="text-[11px] text-slate-500 mt-0.5">{helperText}</p>}
+          {helperText && <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{helperText}</p>}
         </div>
         <div className="flex items-center gap-2 self-start sm:self-auto">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-blue-100 text-blue-800 border border-blue-200 shadow-2xs">
-            <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse"></span>
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 border border-blue-200 dark:border-blue-800 shadow-2xs">
+            <span className="w-2 h-2 rounded-full bg-blue-600 dark:bg-blue-400 animate-pulse"></span>
             <span>{selectedZones.length} zone{selectedZones.length > 1 ? 's' : ''} active{selectedZones.length > 1 ? 's' : ''}</span>
           </span>
           {selectedZones.length > 0 && (
             <button
               type="button"
               onClick={clearAll}
-              className="text-[11px] text-red-600 hover:text-red-700 font-bold hover:underline px-1 py-0.5"
+              className="text-[11px] text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 font-bold hover:underline px-1 py-0.5"
             >
               Tout effacer
             </button>
@@ -133,48 +133,48 @@ export const BeninZoneSelector: React.FC<BeninZoneSelectorProps> = ({
 
       {/* Raccourcis / Presets Rapides */}
       <div className="space-y-1.5">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
           Sélection rapide par pôles stratégiques :
         </span>
         <div className="flex flex-wrap gap-1.5">
           <button
             type="button"
             onClick={() => applyPreset(POPULAR_ZONES_PRESETS.grand_cotonou_calavi)}
-            className="px-2.5 py-1 rounded-lg bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-slate-700 hover:text-blue-700 text-[11px] font-bold shadow-2xs transition-colors flex items-center gap-1.5"
+            className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/50 border border-slate-200 dark:border-slate-700 hover:border-blue-300 dark:hover:border-blue-700 text-slate-700 dark:text-slate-200 hover:text-blue-700 dark:hover:text-blue-300 text-[11px] font-bold shadow-2xs transition-colors flex items-center gap-1.5"
           >
-            <Zap className="w-3 h-3 text-blue-600" />
+            <Zap className="w-3 h-3 text-blue-600 dark:text-blue-400" />
             <span>Grand Cotonou + Calavi (10)</span>
           </button>
           <button
             type="button"
             onClick={() => applyPreset(POPULAR_ZONES_PRESETS.cotonou_intra_muros)}
-            className="px-2.5 py-1 rounded-lg bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-slate-700 hover:text-blue-700 text-[11px] font-bold shadow-2xs transition-colors flex items-center gap-1.5"
+            className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/50 border border-slate-200 dark:border-slate-700 hover:border-blue-300 dark:hover:border-blue-700 text-slate-700 dark:text-slate-200 hover:text-blue-700 dark:hover:text-blue-300 text-[11px] font-bold shadow-2xs transition-colors flex items-center gap-1.5"
           >
-            <Building2 className="w-3 h-3 text-blue-600" />
+            <Building2 className="w-3 h-3 text-blue-600 dark:text-blue-400" />
             <span>Cotonou Intra-Muros (8)</span>
           </button>
           <button
             type="button"
             onClick={() => applyPreset(POPULAR_ZONES_PRESETS.axe_cotonou_portonovo)}
-            className="px-2.5 py-1 rounded-lg bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-slate-700 hover:text-blue-700 text-[11px] font-bold shadow-2xs transition-colors flex items-center gap-1.5"
+            className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/50 border border-slate-200 dark:border-slate-700 hover:border-blue-300 dark:hover:border-blue-700 text-slate-700 dark:text-slate-200 hover:text-blue-700 dark:hover:text-blue-300 text-[11px] font-bold shadow-2xs transition-colors flex items-center gap-1.5"
           >
-            <Route className="w-3 h-3 text-blue-600" />
+            <Route className="w-3 h-3 text-blue-600 dark:text-blue-400" />
             <span>Axe Cotonou - Porto-Novo</span>
           </button>
           <button
             type="button"
             onClick={() => applyPreset(POPULAR_ZONES_PRESETS.axe_cotonou_ouidah)}
-            className="px-2.5 py-1 rounded-lg bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-slate-700 hover:text-blue-700 text-[11px] font-bold shadow-2xs transition-colors flex items-center gap-1.5"
+            className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/50 border border-slate-200 dark:border-slate-700 hover:border-blue-300 dark:hover:border-blue-700 text-slate-700 dark:text-slate-200 hover:text-blue-700 dark:hover:text-blue-300 text-[11px] font-bold shadow-2xs transition-colors flex items-center gap-1.5"
           >
-            <Waves className="w-3 h-3 text-blue-600" />
+            <Waves className="w-3 h-3 text-blue-600 dark:text-blue-400" />
             <span>Axe Cotonou - Ouidah</span>
           </button>
           <button
             type="button"
             onClick={() => applyPreset(POPULAR_ZONES_PRESETS.poles_nord_parakou)}
-            className="px-2.5 py-1 rounded-lg bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-slate-700 hover:text-blue-700 text-[11px] font-bold shadow-2xs transition-colors flex items-center gap-1.5"
+            className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/50 border border-slate-200 dark:border-slate-700 hover:border-blue-300 dark:hover:border-blue-700 text-slate-700 dark:text-slate-200 hover:text-blue-700 dark:hover:text-blue-300 text-[11px] font-bold shadow-2xs transition-colors flex items-center gap-1.5"
           >
-            <Navigation className="w-3 h-3 text-blue-600" />
+            <Navigation className="w-3 h-3 text-blue-600 dark:text-blue-400" />
             <span>Pôle Grand Nord (Parakou)</span>
           </button>
         </div>
@@ -184,14 +184,14 @@ export const BeninZoneSelector: React.FC<BeninZoneSelectorProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1">
         {/* Liste Déroulante Interactive (Dropdown direct) */}
         <div className="sm:col-span-6">
-          <label className="block text-[11px] font-bold text-slate-700 mb-1">
+          <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
             Ajouter une localité depuis la liste déroulante :
           </label>
           <div className="relative">
             <select
               value={quickAddSelected}
               onChange={(e) => addZone(e.target.value)}
-              className="w-full min-h-[42px] px-3 py-2 bg-white rounded-xl border border-slate-300 hover:border-blue-500 focus:ring-2 focus:ring-blue-600 focus:border-blue-600 text-xs font-semibold text-slate-800 outline-none shadow-2xs cursor-pointer"
+              className="w-full min-h-[42px] px-3 py-2 bg-white dark:bg-slate-800 rounded-xl border border-slate-300 dark:border-slate-700 hover:border-blue-500 focus:ring-2 focus:ring-blue-600 focus:border-blue-600 text-xs font-semibold text-slate-800 dark:text-slate-100 outline-none shadow-2xs cursor-pointer"
             >
               <option value="">-- Choisir une commune / arrondissement ({ALL_BENIN_ZONES_FLAT.length} localités) --</option>
               {ALL_BENIN_DEPARTMENTS_ZONES.map((dept) => (
@@ -212,14 +212,14 @@ export const BeninZoneSelector: React.FC<BeninZoneSelectorProps> = ({
 
         {/* Filtre par Département */}
         <div className="sm:col-span-6">
-          <label className="block text-[11px] font-bold text-slate-700 mb-1">
+          <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
             Filtrer les puces par département :
           </label>
           <div className="flex gap-1.5">
             <select
               value={selectedDeptFilter}
               onChange={(e) => setSelectedDeptFilter(e.target.value)}
-              className="flex-1 min-h-[42px] px-3 py-2 bg-white rounded-xl border border-slate-300 focus:ring-2 focus:ring-blue-600 text-xs font-semibold text-slate-800 outline-none shadow-2xs cursor-pointer"
+              className="flex-1 min-h-[42px] px-3 py-2 bg-white dark:bg-slate-800 rounded-xl border border-slate-300 dark:border-slate-700 focus:ring-2 focus:ring-blue-600 text-xs font-semibold text-slate-800 dark:text-slate-100 outline-none shadow-2xs cursor-pointer"
             >
               <option value="ALL">Tous les 12 Départements (Bénin Intégral)</option>
               {ALL_BENIN_DEPARTMENTS_ZONES.map((dept) => (
@@ -231,7 +231,7 @@ export const BeninZoneSelector: React.FC<BeninZoneSelectorProps> = ({
             <button
               type="button"
               onClick={selectCurrentDepartment}
-              className="px-3 py-2 bg-slate-200 hover:bg-slate-300 text-slate-800 text-[11px] font-bold rounded-xl whitespace-nowrap active:scale-95 transition-all shadow-2xs"
+              className="px-3 py-2 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-100 text-[11px] font-bold rounded-xl whitespace-nowrap active:scale-95 transition-all shadow-2xs"
               title="Sélectionner toutes les zones du département affiché"
             >
               + Tout cocher
@@ -248,13 +248,13 @@ export const BeninZoneSelector: React.FC<BeninZoneSelectorProps> = ({
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder="Rechercher par mot-clé (ex: Haie Vive, Dantokpa, UAC, Tankpè, Porto-Novo, Parakou, Azovè...)"
-          className="w-full pl-9 pr-8 py-2 text-xs bg-white rounded-xl border border-slate-300 focus:ring-2 focus:ring-blue-600 outline-none shadow-2xs placeholder:text-slate-400"
+          className="w-full pl-9 pr-8 py-2 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-xl border border-slate-300 dark:border-slate-700 focus:ring-2 focus:ring-blue-600 outline-none shadow-2xs placeholder:text-slate-400 dark:placeholder:text-slate-500"
         />
         {searchQuery && (
           <button
             type="button"
             onClick={() => setSearchQuery('')}
-            className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
+            className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -264,18 +264,18 @@ export const BeninZoneSelector: React.FC<BeninZoneSelectorProps> = ({
       {/* Puces des zones actuellement sélectionnées (Actives) */}
       <div className="space-y-2 pt-1">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-bold text-slate-700">
+          <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
             Zones sélectionnées ({selectedZones.length}) :
           </span>
-          <span className="text-[10px] text-slate-400">Cliquez sur une puce pour la retirer</span>
+          <span className="text-[10px] text-slate-400 dark:text-slate-500">Cliquez sur une puce pour la retirer</span>
         </div>
 
         {selectedZones.length === 0 ? (
-          <div className="p-3 rounded-xl bg-white border border-dashed border-slate-300 text-center text-xs text-slate-500">
+          <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 text-center text-xs text-slate-500 dark:text-slate-400">
             Aucune zone fréquente sélectionnée pour le moment. Choisissez dans la liste déroulante ci-dessus ou cliquez sur un pôle stratégique.
           </div>
         ) : (
-          <div className="flex flex-wrap gap-1.5 max-h-48 overflow-y-auto custom-scrollbar p-1.5 bg-white rounded-xl border border-slate-200">
+          <div className="flex flex-wrap gap-1.5 max-h-48 overflow-y-auto custom-scrollbar p-1.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700">
             {selectedZones.map((zone) => (
               <span
                 key={zone}
@@ -299,13 +299,13 @@ export const BeninZoneSelector: React.FC<BeninZoneSelectorProps> = ({
       {/* Grille des localités disponibles par département (Puces sélectionnables) */}
       <div className="space-y-3 pt-2">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-bold text-slate-700">
+          <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
             Catalogue des localités du Bénin ({filteredGroups.reduce((acc, g) => acc + g.zones.length, 0)} disponibles) :
           </span>
           <button
             type="button"
             onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-            className="text-[11px] font-bold text-blue-600 hover:text-blue-800 flex items-center gap-0.5"
+            className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 flex items-center gap-0.5"
           >
             <span>{isDropdownOpen ? 'Masquer le catalogue' : 'Afficher le catalogue complet'}</span>
             {isDropdownOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -313,14 +313,14 @@ export const BeninZoneSelector: React.FC<BeninZoneSelectorProps> = ({
         </div>
 
         {isDropdownOpen && (
-          <div className="space-y-4 max-h-80 overflow-y-auto custom-scrollbar p-3 bg-white rounded-xl border border-slate-200">
+          <div className="space-y-4 max-h-80 overflow-y-auto custom-scrollbar p-3 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700">
             {filteredGroups.map((group) => (
-              <div key={group.code} className="space-y-2 pb-3 border-b border-slate-100 last:border-0 last:pb-0">
+              <div key={group.code} className="space-y-2 pb-3 border-b border-slate-100 dark:border-slate-800 last:border-0 last:pb-0">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                    <MapPin className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
                     <span>{group.department}</span>
-                    <span className="text-[10px] text-slate-400 font-normal">({group.zones.length} localités)</span>
+                    <span className="text-[10px] text-slate-400 dark:text-slate-500 font-normal">({group.zones.length} localités)</span>
                   </span>
                   <button
                     type="button"
@@ -333,7 +333,7 @@ export const BeninZoneSelector: React.FC<BeninZoneSelectorProps> = ({
                         onChange(merged);
                       }
                     }}
-                    className="text-[10px] font-bold text-blue-600 hover:underline"
+                    className="text-[10px] font-bold text-blue-600 dark:text-blue-400 hover:underline"
                   >
                     {group.zones.every((z) => selectedZones.includes(z)) ? 'Tout désélectionner' : 'Tout sélectionner'}
                   </button>
@@ -350,7 +350,7 @@ export const BeninZoneSelector: React.FC<BeninZoneSelectorProps> = ({
                         className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all flex items-center gap-1 ${
                           isSelected
                             ? 'bg-blue-600 text-white shadow-2xs font-bold'
-                            : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                            : 'bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300'
                         }`}
                       >
                         <span>{zone}</span>

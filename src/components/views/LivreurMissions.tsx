@@ -298,12 +298,12 @@ export const LivreurMissions: React.FC = () => {
           {/* Search & Tabs */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             {/* Filter Tabs */}
-            <div className="flex items-center gap-1.5 p-1 bg-white rounded-2xl border border-slate-200 shadow-2xs text-xs font-semibold overflow-x-auto">
+            <div className="flex items-center gap-1.5 p-1 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xs text-xs font-semibold overflow-x-auto">
               <button
                 type="button"
                 onClick={() => handleTabChange('all')}
-                className={`px-3.5 py-1.5 rounded-xl transition-all ${
-                  activeTab === 'all' ? 'bg-blue-600 text-white font-bold shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                className={`px-3.5 py-1.5 rounded-xl transition-all cursor-pointer ${
+                  activeTab === 'all' ? 'bg-blue-600 text-white font-bold shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 Toutes ({isolatedDeliveries.length})
@@ -311,8 +311,8 @@ export const LivreurMissions: React.FC = () => {
               <button
                 type="button"
                 onClick={() => handleTabChange('en_cours')}
-                className={`px-3.5 py-1.5 rounded-xl transition-all ${
-                  activeTab === 'en_cours' ? 'bg-blue-600 text-white font-bold shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                className={`px-3.5 py-1.5 rounded-xl transition-all cursor-pointer ${
+                  activeTab === 'en_cours' ? 'bg-blue-600 text-white font-bold shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 En cours ({isolatedDeliveries.filter((d) => d.status === 'en_cours' || d.status === 'acceptee' || d.status === 'colis_recupere').length})
@@ -320,8 +320,8 @@ export const LivreurMissions: React.FC = () => {
               <button
                 type="button"
                 onClick={() => handleTabChange('en_attente')}
-                className={`px-3.5 py-1.5 rounded-xl transition-all ${
-                  activeTab === 'en_attente' ? 'bg-blue-600 text-white font-bold shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                className={`px-3.5 py-1.5 rounded-xl transition-all cursor-pointer ${
+                  activeTab === 'en_attente' ? 'bg-blue-600 text-white font-bold shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 Propositions ({isolatedDeliveries.filter((d) => d.status === 'en_attente' && !d.courier && !d.courierId).length})
@@ -329,8 +329,8 @@ export const LivreurMissions: React.FC = () => {
               <button
                 type="button"
                 onClick={() => handleTabChange('livree')}
-                className={`px-3.5 py-1.5 rounded-xl transition-all ${
-                  activeTab === 'livree' ? 'bg-blue-600 text-white font-bold shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                className={`px-3.5 py-1.5 rounded-xl transition-all cursor-pointer ${
+                  activeTab === 'livree' ? 'bg-blue-600 text-white font-bold shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 Livrées ({isolatedDeliveries.filter((d) => d.status === 'livree').length})
@@ -347,7 +347,7 @@ export const LivreurMissions: React.FC = () => {
                 value={searchTerm}
                 onChange={(e) => handleSearchChange(e.target.value)}
                 placeholder="Rechercher une course..."
-                className="w-full pl-9 pr-3 py-2 bg-white text-xs border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none shadow-2xs"
+                className="w-full pl-9 pr-3 py-2 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-xs border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none shadow-2xs"
               />
             </div>
           </div>
@@ -408,18 +408,18 @@ export const LivreurMissions: React.FC = () => {
                   return (
                   <div
                     key={order.id}
-                    className="bg-white p-5 rounded-3xl border border-slate-200 shadow-xs space-y-4 transition-all hover:border-slate-300"
+                    className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-4 transition-all hover:border-slate-300 dark:hover:border-slate-700"
                   >
                     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                     <div className="space-y-2 flex-1">
                       <div className="flex items-center gap-2.5 flex-wrap">
-                        <span className="font-mono font-extrabold text-sm text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-lg border border-blue-100">
+                        <span className="font-mono font-extrabold text-sm text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 px-2.5 py-0.5 rounded-lg border border-blue-100 dark:border-blue-800/60">
                           {order.id}
                         </span>
                         <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
-                          order.status === 'livree' ? 'bg-emerald-100 text-emerald-800' :
-                          order.status === 'en_cours' || order.status === 'colis_recupere' ? 'bg-blue-100 text-blue-800 animate-pulse' :
-                          order.status === 'echec' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800'
+                          order.status === 'livree' ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300' :
+                          order.status === 'en_cours' || order.status === 'colis_recupere' ? 'bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 animate-pulse' :
+                          order.status === 'echec' ? 'bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300' : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
                         }`}>
                           {order.status === 'livree' ? 'Livrée (Certifiée)' :
                            order.status === 'en_cours' ? 'En transit' :
@@ -428,75 +428,75 @@ export const LivreurMissions: React.FC = () => {
                            order.status === 'echec' ? 'Échec' : 'Proposition exclusive'}
                         </span>
                         {order.status === 'en_attente' && !order.courier && order.targetIsPreferred && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-bold">
-                            <Star className="w-3 h-3 fill-amber-500 text-amber-600" />
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 text-[11px] font-bold">
+                            <Star className="w-3 h-3 fill-amber-500 text-amber-600 dark:text-amber-400" />
                             <span>Livreur préféré</span>
                           </span>
                         )}
                         {order.status === 'en_attente' && !order.courier && typeof order.targetCourierDistanceKm === 'number' && (
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 text-[11px] font-bold">
                             À {order.targetCourierDistanceKm} km du retrait
                           </span>
                         )}
                         {offerRemainingSec !== null && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 text-red-800 text-[11px] font-black font-mono">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300 text-[11px] font-black font-mono">
                             <Clock className="w-3 h-3" />
                             <span>{offerRemainingSec}s restantes</span>
                           </span>
                         )}
-                        <span className="text-xs text-slate-500 font-medium">
+                        <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
                           Créée à {order.createdAt?.length <= 8 ? order.createdAt : isNaN(new Date(order.createdAt).getTime()) ? order.createdAt : new Date(order.createdAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
                         </span>
                       </div>
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs pt-1">
-                        <div className="flex items-start gap-2 min-w-0 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                          <Store className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                        <div className="flex items-start gap-2 min-w-0 bg-slate-50 dark:bg-slate-800/60 p-2.5 rounded-xl border border-slate-100 dark:border-slate-700/70">
+                          <Store className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
                           <div className="min-w-0 flex-1">
-                            <span className="text-slate-400 font-medium block text-[10px] uppercase tracking-wider">Point de ramassage</span>
-                            <p className="text-slate-900 font-bold truncate">{order.pickupLocation.name}</p>
-                            <p className="text-slate-500 text-[11px] truncate">{order.pickupLocation.commune}</p>
+                            <span className="text-slate-400 dark:text-slate-500 font-medium block text-[10px] uppercase tracking-wider">Point de ramassage</span>
+                            <p className="text-slate-900 dark:text-white font-bold truncate">{order.pickupLocation.name}</p>
+                            <p className="text-slate-500 dark:text-slate-400 text-[11px] truncate">{order.pickupLocation.commune}</p>
                           </div>
                         </div>
 
-                        <div className="flex items-start gap-2 min-w-0 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                          <MapPin className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                        <div className="flex items-start gap-2 min-w-0 bg-slate-50 dark:bg-slate-800/60 p-2.5 rounded-xl border border-slate-100 dark:border-slate-700/70">
+                          <MapPin className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                           <div className="min-w-0 flex-1">
-                            <span className="text-slate-400 font-medium block text-[10px] uppercase tracking-wider">Point de livraison</span>
-                            <p className="text-slate-900 font-bold truncate">{order.clientName}</p>
-                            <p className="text-slate-500 text-[11px] truncate">{order.dropoffLocation.commune}</p>
+                            <span className="text-slate-400 dark:text-slate-500 font-medium block text-[10px] uppercase tracking-wider">Point de livraison</span>
+                            <p className="text-slate-900 dark:text-white font-bold truncate">{order.clientName}</p>
+                            <p className="text-slate-500 dark:text-slate-400 text-[11px] truncate">{order.dropoffLocation.commune}</p>
                           </div>
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-600 pt-1">
-                        <span className="bg-slate-100 text-slate-700 px-2.5 py-1 rounded-lg text-[11px]">
-                          Colis : <strong className="text-slate-900">{order.itemDescription}</strong>
+                      <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300 pt-1">
+                        <span className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-2.5 py-1 rounded-lg text-[11px]">
+                          Colis : <strong className="text-slate-900 dark:text-white">{order.itemDescription}</strong>
                         </span>
-                        <span className="bg-indigo-50 text-indigo-800 border border-indigo-200 px-2.5 py-1 rounded-lg text-[11px] inline-flex items-center gap-1">
-                          <Clock className="w-3 h-3 text-indigo-600" />
+                        <span className="bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60 px-2.5 py-1 rounded-lg text-[11px] inline-flex items-center gap-1">
+                          <Clock className="w-3 h-3 text-indigo-600 dark:text-indigo-400" />
                           <span>
-                            Trajet : <strong className="text-indigo-900">{displayKm} km • ~{displayDuration}</strong>
+                            Trajet : <strong className="text-indigo-900 dark:text-indigo-200">{displayKm} km • ~{displayDuration}</strong>
                           </span>
                         </span>
-                        <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-1 rounded-lg text-[11px]">
-                          COD à percevoir : <strong className="text-emerald-700">{order.itemValueCOD.toLocaleString('fr-FR')} FCFA</strong>
+                        <span className="bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 px-2.5 py-1 rounded-lg text-[11px]">
+                          COD à percevoir : <strong className="text-emerald-700 dark:text-emerald-300">{order.itemValueCOD.toLocaleString('fr-FR')} FCFA</strong>
                         </span>
-                        <span className="bg-blue-50 text-blue-800 border border-blue-200 px-2.5 py-1 rounded-lg text-[11px]">
-                          Frais course : <strong className="text-blue-700">+{order.deliveryFee.toLocaleString('fr-FR')} FCFA</strong>
+                        <span className="bg-blue-50 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60 px-2.5 py-1 rounded-lg text-[11px]">
+                          Frais course : <strong className="text-blue-700 dark:text-blue-300">+{order.deliveryFee.toLocaleString('fr-FR')} FCFA</strong>
                         </span>
                       </div>
                     </div>
 
                     {/* Actions - Mobile Optimized (Min 44px Touch Targets) */}
-                    <div className="flex items-center gap-2 flex-wrap pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-100 w-full lg:w-auto">
+                    <div className="flex items-center gap-2 flex-wrap pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-100 dark:border-slate-800 w-full lg:w-auto">
                       <button
                         type="button"
                         onClick={() => setExpandedMapOrderId(isMapExpanded ? null : order.id)}
                         className={`min-h-[44px] px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors active:scale-95 cursor-pointer ${
                           isMapExpanded
                             ? 'bg-indigo-600 text-white shadow-xs'
-                            : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200'
+                            : 'bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60'
                         }`}
                         title="Visualiser le trajet et le temps estimé sur Google Maps"
                       >
@@ -507,7 +507,7 @@ export const LivreurMissions: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleWhatsApp(order)}
-                        className="min-h-[44px] px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors active:scale-95"
+                        className="min-h-[44px] px-3 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors active:scale-95 cursor-pointer"
                         title="Contacter le client sur WhatsApp"
                       >
                         <MessageCircle className="w-4 h-4" />
@@ -517,7 +517,7 @@ export const LivreurMissions: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => openChatModal(order)}
-                        className="min-h-[44px] px-3 bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors active:scale-95"
+                        className="min-h-[44px] px-3 bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-950 dark:hover:bg-blue-900/70 dark:text-blue-300 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors active:scale-95 cursor-pointer"
                         title="Discuter directement avec le vendeur"
                       >
                         <MessagesSquare className="w-4 h-4" />
@@ -530,7 +530,7 @@ export const LivreurMissions: React.FC = () => {
                             type="button"
                             disabled={processingId === order.id}
                             onClick={() => handleRefuseOrder(order.id)}
-                            className="min-h-[44px] px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-all active:scale-95 disabled:opacity-50 flex-1 sm:flex-initial"
+                            className="min-h-[44px] px-3.5 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold transition-all active:scale-95 disabled:opacity-50 flex-1 sm:flex-initial cursor-pointer"
                           >
                             Refuser
                           </button>
@@ -538,7 +538,7 @@ export const LivreurMissions: React.FC = () => {
                             type="button"
                             disabled={processingId === order.id}
                             onClick={() => handleAcceptOrder(order.id)}
-                            className="min-h-[44px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black shadow-xs active:scale-95 transition-all disabled:opacity-50 flex items-center justify-center gap-1.5 flex-1 sm:flex-initial"
+                            className="min-h-[44px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black shadow-xs active:scale-95 transition-all disabled:opacity-50 flex items-center justify-center gap-1.5 flex-1 sm:flex-initial cursor-pointer"
                           >
                             {processingId === order.id ? (
                               <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
@@ -557,7 +557,7 @@ export const LivreurMissions: React.FC = () => {
                           type="button"
                           disabled={processingId === order.id}
                           onClick={() => handlePickup(order.id)}
-                          className="min-h-[44px] flex-1 sm:flex-initial px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-bold shadow-xs active:scale-95 transition-all disabled:opacity-50 flex items-center justify-center gap-1.5"
+                          className="min-h-[44px] flex-1 sm:flex-initial px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-bold shadow-xs active:scale-95 transition-all disabled:opacity-50 flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           {processingId === order.id ? (
                             <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
@@ -574,7 +574,7 @@ export const LivreurMissions: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => handleOpenPOD(order)}
-                          className="min-h-[44px] flex-1 sm:flex-initial px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-sm active:scale-95 transition-all flex items-center justify-center gap-1.5"
+                          className="min-h-[44px] flex-1 sm:flex-initial px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-sm active:scale-95 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           <ShieldCheck className="w-4 h-4" />
                           <span>Valider la livraison (POD)</span>
@@ -582,7 +582,7 @@ export const LivreurMissions: React.FC = () => {
                       )}
 
                       {order.status === 'livree' && (
-                        <span className="min-h-[44px] px-3.5 py-2 bg-emerald-50 text-emerald-700 rounded-xl text-xs font-bold flex items-center gap-1.5">
+                        <span className="min-h-[44px] px-3.5 py-2 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60 rounded-xl text-xs font-bold flex items-center gap-1.5">
                           <CheckCircle2 className="w-4 h-4" />
                           <span>Livrée &amp; Certifiée</span>
                         </span>
@@ -591,13 +591,13 @@ export const LivreurMissions: React.FC = () => {
                     </div>
 
                     {isMapExpanded && (
-                      <div className="pt-2 border-t border-slate-100 space-y-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-                          <span className="font-bold text-slate-800 flex items-center gap-1.5">
-                            <Route className="w-4 h-4 text-blue-600" />
+                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
+                          <span className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                            <Route className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                             <span>Itinéraire Retrait → Livraison ({order.pickupLocation.commune} → {order.dropoffLocation.commune})</span>
                           </span>
-                          <span className="text-[11px] font-bold text-indigo-700">
+                          <span className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
                             Estimation : ~{displayDuration} ({displayKm} km)
                           </span>
                         </div>

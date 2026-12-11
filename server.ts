@@ -4855,9 +4855,10 @@ app.post('/api/courier/kyc/notify-submitted', requireVerifiedUser as any, async 
     const timeLabel = new Date(nowEpoch).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
     const docsObj = kycData?.documents && typeof kycData.documents === 'object' ? kycData.documents : {};
+    const isCipDoc = String(kycData.idType || '').trim().toUpperCase() === 'CIP';
     const uploadedDocsCount = ['idFront', 'idBack', 'drivingLicenseFront', 'drivingLicenseBack'].filter(
       (k) => docsObj[k] && docsObj[k].uploaded !== false && docsObj[k].storagePath
-    ).length || 2;
+    ).length || (isCipDoc ? 1 : 2);
 
     const title = isResubmission
       ? 'Dossier KYC soumis à nouveau pour contrôle'

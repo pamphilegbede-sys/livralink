@@ -20,10 +20,10 @@ import {
 } from 'lucide-react';
 
 const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
-  actif: { label: 'Actif', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
-  inactif: { label: 'Inactif', cls: 'bg-slate-100 text-slate-700 border-slate-300' },
-  suspendu: { label: 'Suspendu', cls: 'bg-amber-50 text-amber-800 border-amber-300' },
-  bloque: { label: 'Bloqué', cls: 'bg-red-50 text-red-700 border-red-300' },
+  actif: { label: 'Actif', cls: 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60' },
+  inactif: { label: 'Inactif', cls: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700' },
+  suspendu: { label: 'Suspendu', cls: 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-800/60' },
+  bloque: { label: 'Bloqué', cls: 'bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-300 border-red-300 dark:border-red-800/60' },
 };
 
 export const AdminMerchantsPanel: React.FC<{
@@ -261,13 +261,13 @@ export const AdminMerchantsPanel: React.FC<{
   return (
     <div className="space-y-5 animate-in fade-in duration-200">
       {/* Toolbar */}
-      <div className="bg-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <div className="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-            <Store className="w-4 h-4 text-emerald-600" />
+          <h2 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+            <Store className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
             <span>Gestion Complète des Boutiques Vendeurs ({filteredMerchants.length}/{merchants.length})</span>
           </h2>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             Supervision des comptes marchands, statuts (actif / inactif / suspendu / bloqué), conditions commerciales et chiffre d’affaires
           </p>
         </div>
@@ -278,12 +278,12 @@ export const AdminMerchantsPanel: React.FC<{
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Rechercher boutique, gérant, tél..."
-            className="px-3 py-1.5 text-xs border border-slate-300 rounded-xl bg-slate-50 focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none w-52"
+            className="px-3 py-1.5 text-xs border border-slate-300 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-800 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500 outline-none w-52"
           />
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as any)}
-            className="px-3 py-1.5 text-xs font-bold border border-slate-300 rounded-xl bg-white text-slate-700 outline-none"
+            className="px-3 py-1.5 text-xs font-bold border border-slate-300 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 outline-none"
           >
             <option value="all">Tous statuts</option>
             <option value="actif">Actifs</option>
@@ -318,22 +318,22 @@ export const AdminMerchantsPanel: React.FC<{
           return (
             <div
               key={merchant.id}
-              className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 p-4 sm:p-5 shadow-2xs hover:shadow-md transition-all flex flex-col justify-between gap-4"
+              className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-2xs hover:shadow-md transition-all flex flex-col justify-between gap-4"
             >
               <div className="space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <h3 className="font-extrabold text-sm text-slate-900 truncate">{merchant.storeName}</h3>
+                      <h3 className="font-extrabold text-sm text-slate-900 dark:text-white truncate">{merchant.storeName}</h3>
                       {merchant.isVerified && (
-                        <span className="px-1.5 py-0.5 rounded-full text-[9px] font-extrabold bg-blue-50 text-blue-700 border border-blue-200 inline-flex items-center gap-0.5">
+                        <span className="px-1.5 py-0.5 rounded-full text-[9px] font-extrabold bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60 inline-flex items-center gap-0.5">
                           <Check className="w-2.5 h-2.5" />
                           <span>KYC</span>
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-slate-600 font-medium truncate">
-                      {merchant.managerName} · <span className="text-slate-400">{merchant.channel || 'WhatsApp'}</span>
+                    <p className="text-xs text-slate-600 dark:text-slate-400 font-medium truncate">
+                      {merchant.managerName} · <span className="text-slate-400 dark:text-slate-500">{merchant.channel || 'WhatsApp'}</span>
                     </p>
                   </div>
                   <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border shrink-0 ${badge.cls}`}>
@@ -341,7 +341,7 @@ export const AdminMerchantsPanel: React.FC<{
                   </span>
                 </div>
 
-                <div className="text-[11px] text-slate-600 space-y-1 bg-slate-50 rounded-xl p-2.5 border border-slate-100">
+                <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-1 bg-slate-50 dark:bg-slate-800/60 rounded-xl p-2.5 border border-slate-100 dark:border-slate-800">
                   <p className="truncate flex items-center gap-1.5">
                     <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                     <span className="truncate">{merchant.email || '—'}</span>
@@ -357,27 +357,27 @@ export const AdminMerchantsPanel: React.FC<{
                 </div>
 
                 <div className="grid grid-cols-3 gap-2 text-center">
-                  <div className="p-2 rounded-xl bg-slate-50 border border-slate-100">
-                    <span className="text-[10px] text-slate-500 block font-bold">Courses</span>
-                    <span className="text-sm font-black text-slate-900">{merchantOrders.length || merchant.totalOrders || 0}</span>
+                  <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800">
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400 block font-bold">Courses</span>
+                    <span className="text-sm font-black text-slate-900 dark:text-white">{merchantOrders.length || merchant.totalOrders || 0}</span>
                   </div>
-                  <div className="p-2 rounded-xl bg-emerald-50/70 border border-emerald-100">
-                    <span className="text-[10px] text-emerald-700 block font-bold">Livrées</span>
-                    <span className="text-sm font-black text-emerald-800">{deliveredOrders.length}</span>
+                  <div className="p-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-100 dark:border-emerald-800/60">
+                    <span className="text-[10px] text-emerald-700 dark:text-emerald-400 block font-bold">Livrées</span>
+                    <span className="text-sm font-black text-emerald-800 dark:text-emerald-300">{deliveredOrders.length}</span>
                   </div>
-                  <div className="p-2 rounded-xl bg-blue-50/70 border border-blue-100">
-                    <span className="text-[10px] text-blue-700 block font-bold">CA COD</span>
-                    <span className="text-xs font-black text-blue-900">{caCod.toLocaleString('fr-FR')} F</span>
+                  <div className="p-2 rounded-xl bg-blue-50/70 dark:bg-blue-950/40 border border-blue-100 dark:border-blue-800/60">
+                    <span className="text-[10px] text-blue-700 dark:text-blue-400 block font-bold">CA COD</span>
+                    <span className="text-xs font-black text-blue-900 dark:text-blue-300">{caCod.toLocaleString('fr-FR')} F</span>
                   </div>
                 </div>
               </div>
 
               {/* Actions */}
-              <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-1.5">
+              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => openDetailModal(merchant)}
-                  className="px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                  className="px-2.5 py-1.5 bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                 >
                   <Eye className="w-3.5 h-3.5" />
                   <span>Fiche</span>
@@ -387,7 +387,7 @@ export const AdminMerchantsPanel: React.FC<{
                     <button
                       type="button"
                       onClick={() => openEditModal(merchant)}
-                      className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                      className="px-2.5 py-1.5 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                     >
                       <Pencil className="w-3.5 h-3.5" />
                       <span>Modifier</span>
@@ -395,7 +395,7 @@ export const AdminMerchantsPanel: React.FC<{
                     <button
                       type="button"
                       onClick={() => toggleMerchantKyc(merchant)}
-                      className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl text-[11px] font-bold cursor-pointer"
+                      className="px-2.5 py-1.5 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60 rounded-xl text-[11px] font-bold cursor-pointer"
                     >
                       {merchant.isVerified ? 'Retirer KYC' : 'Valider KYC'}
                     </button>
@@ -403,7 +403,7 @@ export const AdminMerchantsPanel: React.FC<{
                       <button
                         type="button"
                         onClick={() => quickChangeStatus(merchant, 'suspendu')}
-                        className="px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-xl text-[11px] font-bold cursor-pointer"
+                        className="px-2.5 py-1.5 bg-red-50 dark:bg-red-950/40 hover:bg-red-100 dark:hover:bg-red-900/50 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800/60 rounded-xl text-[11px] font-bold cursor-pointer"
                       >
                         Suspendre
                       </button>
@@ -411,7 +411,7 @@ export const AdminMerchantsPanel: React.FC<{
                       <button
                         type="button"
                         onClick={() => quickChangeStatus(merchant, 'actif')}
-                        className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl text-[11px] font-bold cursor-pointer"
+                        className="px-2.5 py-1.5 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 rounded-xl text-[11px] font-bold cursor-pointer"
                       >
                         Activer
                       </button>
@@ -419,7 +419,7 @@ export const AdminMerchantsPanel: React.FC<{
                     <button
                       type="button"
                       onClick={() => impersonateMerchant(merchant.id)}
-                      className="px-2 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-[11px] font-bold cursor-pointer inline-flex items-center gap-1"
+                      className="px-2 py-1.5 bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60 rounded-xl text-[11px] font-bold cursor-pointer inline-flex items-center gap-1"
                       title="Ouvrir l'espace vendeur en Mode Directeur"
                     >
                       <Crown className="w-3.5 h-3.5" />
@@ -432,7 +432,7 @@ export const AdminMerchantsPanel: React.FC<{
                           deleteMerchant(merchant.id);
                         }
                       }}
-                      className="px-2 py-1.5 text-slate-400 hover:text-red-600 rounded-xl text-[11px] cursor-pointer ml-auto"
+                      className="px-2 py-1.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded-xl text-[11px] cursor-pointer ml-auto"
                       title="Supprimer la boutique"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -445,7 +445,7 @@ export const AdminMerchantsPanel: React.FC<{
         })}
 
         {filteredMerchants.length === 0 && (
-          <div className="col-span-full bg-white p-8 rounded-3xl border border-dashed border-slate-300 text-center text-xs text-slate-500">
+          <div className="col-span-full bg-white dark:bg-slate-900 p-8 rounded-3xl border border-dashed border-slate-300 dark:border-slate-700 text-center text-xs text-slate-500 dark:text-slate-400">
             Aucun vendeur ne correspond aux filtres sélectionnés.
           </div>
         )}
@@ -458,47 +458,47 @@ export const AdminMerchantsPanel: React.FC<{
           onClick={() => setDetailMerchant(null)}
         >
           <div
-            className="bg-white rounded-3xl max-w-3xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl"
+            className="bg-white dark:bg-slate-900 dark:text-slate-100 rounded-3xl max-w-3xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl border border-slate-200 dark:border-slate-800"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-4">
+            <div className="flex items-start justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-4">
               <div>
-                <h3 className="text-lg font-extrabold text-slate-900">{detailMerchant.storeName}</h3>
-                <p className="text-xs text-slate-500">
+                <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">{detailMerchant.storeName}</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   Gérant : <strong>{detailMerchant.managerName}</strong> · {detailMerchant.email} · {detailMerchant.phone}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setDetailMerchant(null)}
-                className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-500 cursor-pointer"
+                className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {isLoadingDetails ? (
-              <div className="py-12 text-center text-xs text-slate-500">Chargement des données détaillées depuis Firestore Admin...</div>
+              <div className="py-12 text-center text-xs text-slate-500 dark:text-slate-400">Chargement des données détaillées depuis Firestore Admin...</div>
             ) : (
               <div className="space-y-4">
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase">Total Commandes</span>
-                    <p className="text-lg font-black text-slate-900">{detailData?.stats?.totalOrders ?? detailMerchant.totalOrders ?? 0}</p>
+                  <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                    <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase">Total Commandes</span>
+                    <p className="text-lg font-black text-slate-900 dark:text-white">{detailData?.stats?.totalOrders ?? detailMerchant.totalOrders ?? 0}</p>
                   </div>
-                  <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200">
-                    <span className="text-[10px] font-bold text-emerald-700 uppercase">Livrées</span>
-                    <p className="text-lg font-black text-emerald-800">{detailData?.stats?.deliveredOrders ?? 0}</p>
+                  <div className="p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60">
+                    <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 uppercase">Livrées</span>
+                    <p className="text-lg font-black text-emerald-800 dark:text-emerald-300">{detailData?.stats?.deliveredOrders ?? 0}</p>
                   </div>
-                  <div className="p-3 rounded-2xl bg-blue-50 border border-blue-200">
-                    <span className="text-[10px] font-bold text-blue-700 uppercase">CA COD Encaissé</span>
-                    <p className="text-base font-black text-blue-900">
+                  <div className="p-3 rounded-2xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/60">
+                    <span className="text-[10px] font-bold text-blue-700 dark:text-blue-400 uppercase">CA COD Encaissé</span>
+                    <p className="text-base font-black text-blue-900 dark:text-blue-300">
                       {(detailData?.stats?.totalSalesCOD ?? detailData?.stats?.turnoverCODFCFA ?? 0).toLocaleString('fr-FR')} FCFA
                     </p>
                   </div>
-                  <div className="p-3 rounded-2xl bg-purple-50 border border-purple-200">
-                    <span className="text-[10px] font-bold text-purple-700 uppercase">Commissions</span>
-                    <p className="text-base font-black text-purple-900">
+                  <div className="p-3 rounded-2xl bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800/60">
+                    <span className="text-[10px] font-bold text-purple-700 dark:text-purple-400 uppercase">Commissions</span>
+                    <p className="text-base font-black text-purple-900 dark:text-purple-300">
                       {(detailData?.stats?.totalCommissions ?? detailData?.stats?.totalCommissionsFCFA ?? 0).toLocaleString('fr-FR')} FCFA
                     </p>
                   </div>
@@ -506,24 +506,24 @@ export const AdminMerchantsPanel: React.FC<{
 
                 {/* Recent orders */}
                 <div className="space-y-2">
-                  <h4 className="text-xs font-extrabold text-slate-800 uppercase tracking-wider">
+                  <h4 className="text-xs font-extrabold text-slate-800 dark:text-slate-200 uppercase tracking-wider">
                     Dernières expéditions ({(detailData?.orders || detailData?.deliveries || []).length})
                   </h4>
-                  <div className="max-h-56 overflow-y-auto border border-slate-200 rounded-2xl divide-y divide-slate-100">
+                  <div className="max-h-56 overflow-y-auto border border-slate-200 dark:border-slate-700 rounded-2xl divide-y divide-slate-100 dark:divide-slate-800">
                     {(detailData?.orders || detailData?.deliveries || []).slice(0, 15).map((d: any) => (
                       <div key={d.id} className="p-2.5 flex items-center justify-between text-xs">
                         <div>
-                          <span className="font-bold text-slate-900">{d.id}</span>
-                          <span className="text-slate-500 ml-2">{d.clientName} · {d.dropoffLocation?.commune || '—'}</span>
+                          <span className="font-bold text-slate-900 dark:text-white">{d.id}</span>
+                          <span className="text-slate-500 dark:text-slate-400 ml-2">{d.clientName} · {d.dropoffLocation?.commune || '—'}</span>
                         </div>
                         <div className="flex items-center gap-2">
-                          <span className="font-bold text-slate-700">{(d.deliveryFee || 0).toLocaleString('fr-FR')} F</span>
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">{d.status}</span>
+                          <span className="font-bold text-slate-700 dark:text-slate-200">{(d.deliveryFee || 0).toLocaleString('fr-FR')} F</span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">{d.status}</span>
                         </div>
                       </div>
                     ))}
                     {(!detailData?.orders?.length && !detailData?.deliveries?.length) && (
-                      <p className="p-4 text-center text-xs text-slate-400">Aucune commande enregistrée pour ce vendeur.</p>
+                      <p className="p-4 text-center text-xs text-slate-400 dark:text-slate-500">Aucune commande enregistrée pour ce vendeur.</p>
                     )}
                   </div>
                 </div>
@@ -531,12 +531,12 @@ export const AdminMerchantsPanel: React.FC<{
                 {/* Disputes & Audit logs */}
                 {Array.isArray(detailData?.disputes) && detailData.disputes.length > 0 && (
                   <div className="space-y-2">
-                    <h4 className="text-xs font-extrabold text-red-700 uppercase">Litiges associés ({detailData.disputes.length})</h4>
+                    <h4 className="text-xs font-extrabold text-red-700 dark:text-red-400 uppercase">Litiges associés ({detailData.disputes.length})</h4>
                     <div className="space-y-1.5">
                       {detailData.disputes.map((disp: any) => (
-                        <div key={disp.id} className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs">
-                          <p className="font-bold text-red-900">{disp.subject} ({disp.status})</p>
-                          <p className="text-red-700">{disp.description}</p>
+                        <div key={disp.id} className="p-2.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 text-xs">
+                          <p className="font-bold text-red-900 dark:text-red-200">{disp.subject} ({disp.status})</p>
+                          <p className="text-red-700 dark:text-red-300">{disp.description}</p>
                         </div>
                       ))}
                     </div>
@@ -557,73 +557,73 @@ export const AdminMerchantsPanel: React.FC<{
           <form
             onSubmit={handleSaveMerchant}
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-2xl"
+            className="bg-white dark:bg-slate-900 dark:text-slate-100 rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-2xl border border-slate-200 dark:border-slate-800"
           >
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-base font-extrabold text-slate-900">Modifier Boutique &amp; Conditions Commerciales</h3>
-              <button type="button" onClick={() => setEditingMerchant(null)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <h3 className="text-base font-extrabold text-slate-900 dark:text-white">Modifier Boutique &amp; Conditions Commerciales</h3>
+              <button type="button" onClick={() => setEditingMerchant(null)} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Nom de la boutique</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Nom de la boutique</label>
                 <input
                   required
                   value={editForm.storeName}
                   onChange={(e) => setEditForm({ ...editForm, storeName: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Responsable / Gérant</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Responsable / Gérant</label>
                 <input
                   required
                   value={editForm.managerName}
                   onChange={(e) => setEditForm({ ...editForm, managerName: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">E-mail</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">E-mail</label>
                 <input
                   type="email"
                   value={editForm.email}
                   onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Téléphone</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Téléphone</label>
                 <input
                   value={editForm.phone}
                   onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Commune</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Commune</label>
                 <input
                   value={editForm.commune}
                   onChange={(e) => setEditForm({ ...editForm, commune: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Adresse physique</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Adresse physique</label>
                 <input
                   value={editForm.address}
                   onChange={(e) => setEditForm({ ...editForm, address: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Statut du compte (Auth Firebase synchronisé)</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Statut du compte (Auth Firebase synchronisé)</label>
                 <select
                   value={editForm.accountStatus}
                   onChange={(e) => setEditForm({ ...editForm, accountStatus: e.target.value as AccountLifecycleStatus })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl font-bold"
                 >
                   <option value="actif">Actif</option>
                   <option value="inactif">Inactif</option>
@@ -632,36 +632,36 @@ export const AdminMerchantsPanel: React.FC<{
                 </select>
               </div>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Remise tarifaire vendeur (%)</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Remise tarifaire vendeur (%)</label>
                 <input
                   type="number"
                   min={0}
                   max={50}
                   value={editForm.preferredRateDiscountPercent}
                   onChange={(e) => setEditForm({ ...editForm, preferredRateDiscountPercent: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
             </div>
 
             {(editForm.accountStatus === 'suspendu' || editForm.accountStatus === 'bloque') && (
               <div className="text-xs">
-                <label className="font-bold text-red-700 block mb-1">Motif de suspension / blocage *</label>
+                <label className="font-bold text-red-700 dark:text-red-400 block mb-1">Motif de suspension / blocage *</label>
                 <input
                   required
                   value={editForm.blockedReason}
                   onChange={(e) => setEditForm({ ...editForm, blockedReason: e.target.value })}
                   placeholder="Précisez le motif officiel..."
-                  className="w-full px-3 py-2 border border-red-300 bg-red-50/40 rounded-xl"
+                  className="w-full px-3 py-2 border border-red-300 dark:border-red-800 bg-red-50/40 dark:bg-red-950/40 dark:text-slate-100 rounded-xl"
                 />
               </div>
             )}
 
-            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
-              <p className="text-xs font-extrabold text-slate-800">Conditions Commerciales Particulières (Optionnel — vide = tarif général)</p>
+            <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
+              <p className="text-xs font-extrabold text-slate-800 dark:text-slate-200">Conditions Commerciales Particulières (Optionnel — vide = tarif général)</p>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                 <div>
-                  <label className="font-bold text-slate-600 block mb-1">Commission perso (%)</label>
+                  <label className="font-bold text-slate-600 dark:text-slate-400 block mb-1">Commission perso (%)</label>
                   <input
                     type="number"
                     min={0}
@@ -669,22 +669,22 @@ export const AdminMerchantsPanel: React.FC<{
                     placeholder="Défaut général"
                     value={editForm.customCommissionRatePercent}
                     onChange={(e) => setEditForm({ ...editForm, customCommissionRatePercent: e.target.value })}
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl bg-white"
+                    className="w-full px-2.5 py-1.5 border border-slate-300 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-900 dark:text-slate-100"
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-slate-600 block mb-1">Frais fixe / course (FCFA)</label>
+                  <label className="font-bold text-slate-600 dark:text-slate-400 block mb-1">Frais fixe / course (FCFA)</label>
                   <input
                     type="number"
                     min={0}
                     placeholder="0"
                     value={editForm.fixedOrderFeeFCFA}
                     onChange={(e) => setEditForm({ ...editForm, fixedOrderFeeFCFA: e.target.value })}
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl bg-white"
+                    className="w-full px-2.5 py-1.5 border border-slate-300 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-900 dark:text-slate-100"
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-slate-600 block mb-1">Frais service (%)</label>
+                  <label className="font-bold text-slate-600 dark:text-slate-400 block mb-1">Frais service (%)</label>
                   <input
                     type="number"
                     min={0}
@@ -692,17 +692,17 @@ export const AdminMerchantsPanel: React.FC<{
                     placeholder="Défaut général"
                     value={editForm.serviceFeePercent}
                     onChange={(e) => setEditForm({ ...editForm, serviceFeePercent: e.target.value })}
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl bg-white"
+                    className="w-full px-2.5 py-1.5 border border-slate-300 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-900 dark:text-slate-100"
                   />
                 </div>
               </div>
               <div>
-                <label className="font-bold text-slate-600 text-xs block mb-1">Notes commerciales internes</label>
+                <label className="font-bold text-slate-600 dark:text-slate-400 text-xs block mb-1">Notes commerciales internes</label>
                 <textarea
                   rows={2}
                   value={editForm.commercialNotes}
                   onChange={(e) => setEditForm({ ...editForm, commercialNotes: e.target.value })}
-                  className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-xl bg-white"
+                  className="w-full px-3 py-1.5 text-xs border border-slate-300 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-900 dark:text-slate-100"
                 />
               </div>
             </div>
@@ -711,7 +711,7 @@ export const AdminMerchantsPanel: React.FC<{
               <button
                 type="button"
                 onClick={() => setEditingMerchant(null)}
-                className="px-4 py-2 text-xs font-bold text-slate-600 bg-slate-100 rounded-xl cursor-pointer"
+                className="px-4 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 rounded-xl cursor-pointer"
               >
                 Annuler
               </button>

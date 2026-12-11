@@ -45,14 +45,14 @@ export const AdminContactsPanel: React.FC = () => {
 
   return (
     <form onSubmit={handleSave} className="space-y-5 animate-in fade-in duration-200">
-      <div className="bg-white p-5 sm:p-6 rounded-3xl border border-slate-200 shadow-2xs space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+      <div className="bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
           <div>
-            <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-              <Phone className="w-4 h-4 text-blue-600" />
+            <h2 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+              <Phone className="w-4 h-4 text-blue-600 dark:text-blue-400" />
               <span>Configuration des Numéros de Téléphone &amp; Support</span>
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Tous les numéros saisis ici remplacent dynamiquement les contacts sur la Landing Page, FAQ, Paramètres et Modales de confidentialité.
             </p>
           </div>
@@ -69,17 +69,17 @@ export const AdminContactsPanel: React.FC = () => {
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
           {fields.map((f) => (
-            <div key={f.key} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5">
-              <label className="font-extrabold text-slate-800 block">{f.label}</label>
+            <div key={f.key} className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-1.5">
+              <label className="font-extrabold text-slate-800 dark:text-slate-200 block">{f.label}</label>
               <input
                 type="tel"
                 required={f.key === 'mainPhone'}
                 value={form[f.key] || ''}
                 onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
                 placeholder="+229 01 97 00 00 00"
-                className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white font-mono text-sm"
+                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-900 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 font-mono text-sm outline-none focus:ring-2 focus:ring-blue-500"
               />
-              <p className="text-[11px] text-slate-500">{f.hint}</p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">{f.hint}</p>
             </div>
           ))}
         </div>

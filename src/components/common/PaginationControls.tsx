@@ -27,12 +27,12 @@ export const PaginationControls: React.FC<PaginationProps> = ({
 
   return (
     <div
-      className={`flex flex-col sm:flex-row items-center justify-between gap-3 px-3 py-2.5 bg-slate-50 border-t border-slate-100 rounded-b-2xl text-xs text-slate-600 ${className}`}
+      className={`flex flex-col sm:flex-row items-center justify-between gap-3 px-3 py-2.5 bg-slate-50 dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800 rounded-b-2xl text-xs text-slate-600 dark:text-slate-300 ${className}`}
     >
-      <div className="text-[11px] font-medium text-slate-500">
-        Affichage de <span className="font-bold text-slate-800">{startItem}</span> à{' '}
-        <span className="font-bold text-slate-800">{endItem}</span> sur{' '}
-        <span className="font-bold text-slate-800">{totalItems}</span> éléments
+      <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+        Affichage de <span className="font-bold text-slate-800 dark:text-slate-100">{startItem}</span> à{' '}
+        <span className="font-bold text-slate-800 dark:text-slate-100">{endItem}</span> sur{' '}
+        <span className="font-bold text-slate-800 dark:text-slate-100">{totalItems}</span> éléments
       </div>
 
       <div className="flex items-center gap-1.5">
@@ -40,14 +40,14 @@ export const PaginationControls: React.FC<PaginationProps> = ({
           type="button"
           disabled={currentPage <= 1}
           onClick={() => onPageChange(currentPage - 1)}
-          className="min-h-[36px] px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-semibold text-slate-700 transition-colors flex items-center gap-1 shadow-2xs"
+          className="min-h-[36px] px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed font-semibold text-slate-700 dark:text-slate-200 transition-colors flex items-center gap-1 shadow-2xs"
           title="Page précédente"
         >
           <ChevronLeft className="w-4 h-4" />
           <span className="hidden sm:inline">Précédent</span>
         </button>
 
-        <span className="px-2 font-bold text-[11px] text-slate-800">
+        <span className="px-2 font-bold text-[11px] text-slate-800 dark:text-slate-100">
           Page {currentPage} / {totalPages}
         </span>
 
@@ -55,7 +55,7 @@ export const PaginationControls: React.FC<PaginationProps> = ({
           type="button"
           disabled={currentPage >= totalPages}
           onClick={() => onPageChange(currentPage + 1)}
-          className="min-h-[36px] px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-semibold text-slate-700 transition-colors flex items-center gap-1 shadow-2xs"
+          className="min-h-[36px] px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed font-semibold text-slate-700 dark:text-slate-200 transition-colors flex items-center gap-1 shadow-2xs"
           title="Page suivante"
         >
           <span className="hidden sm:inline">Suivant</span>

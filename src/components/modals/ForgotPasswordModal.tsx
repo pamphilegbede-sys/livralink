@@ -143,27 +143,27 @@ export const ForgotPasswordModal: React.FC<{
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200 font-['Plus_Jakarta_Sans']">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 dark:bg-slate-950/75 backdrop-blur-xs animate-in fade-in duration-200 font-['Plus_Jakarta_Sans']">
       <div
-        className="w-full max-w-md bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800"
+        className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden text-slate-800 dark:text-slate-100"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
-        <div className="px-4 py-3 sm:px-6 sm:py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+        <div className="px-4 py-3 sm:px-6 sm:py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-900/80">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100 shrink-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center border border-blue-100 dark:border-blue-800 shrink-0">
               <KeyRound className="w-5 h-5" />
             </div>
             <div className="truncate">
-              <h3 className="font-bold text-sm sm:text-base text-slate-900 leading-tight truncate">
+              <h3 className="font-bold text-sm sm:text-base text-slate-900 dark:text-white leading-tight truncate">
                 Réinitialisation mot de passe
               </h3>
-              <p className="text-[11px] text-slate-500">Procédure sécurisée LivraLink</p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">Procédure sécurisée LivraLink</p>
             </div>
           </div>
           <button
             onClick={handleClose}
-            className="w-8 h-8 rounded-full hover:bg-slate-200/60 flex items-center justify-center text-slate-400 hover:text-slate-700 transition-colors shrink-0 min-h-[36px]"
+            className="w-8 h-8 rounded-full hover:bg-slate-200/60 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors shrink-0 min-h-[36px]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -172,8 +172,8 @@ export const ForgotPasswordModal: React.FC<{
         {/* Modal Body */}
         <div className="p-4 sm:p-6 space-y-4 max-h-[80vh] overflow-y-auto">
           {errorMsg && (
-            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium flex items-center gap-2 animate-in fade-in">
-              <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
+            <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 text-xs font-medium flex items-center gap-2 animate-in fade-in">
+              <AlertCircle className="w-4 h-4 text-red-500 dark:text-red-400 shrink-0" />
               <span className="leading-snug">{errorMsg}</span>
             </div>
           )}
@@ -181,12 +181,12 @@ export const ForgotPasswordModal: React.FC<{
           {/* STEP 1: Request Email Code */}
           {step === 'request' && (
             <form onSubmit={handleRequestCode} className="space-y-4">
-              <p className="text-xs text-slate-600 leading-relaxed">
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                 Saisissez votre adresse e-mail. Nous vous enverrons votre code de sécurité à 6 chiffres ainsi que le lien de réinitialisation sécurisé par mail.
               </p>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5" htmlFor="reset-email">
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5" htmlFor="reset-email">
                   Adresse e-mail du compte *
                 </label>
                 <div className="relative">
@@ -200,13 +200,13 @@ export const ForgotPasswordModal: React.FC<{
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="ex: nom@domaine.com"
                     required
-                    className="w-full pl-10 pr-3.5 py-2.5 text-xs text-slate-900 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none transition-all"
+                    className="w-full pl-10 pr-3.5 py-2.5 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none transition-all"
                   />
                 </div>
               </div>
 
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 flex items-center gap-2.5 text-[11px] text-slate-500">
-                <Shield className="w-4 h-4 text-blue-600 shrink-0" />
+              <div className="p-3 bg-slate-50 dark:bg-slate-800/70 rounded-xl border border-slate-100 dark:border-slate-700 flex items-center gap-2.5 text-[11px] text-slate-500 dark:text-slate-400">
+                <Shield className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
                 <span>Transmission chiffrée SSL/TLS. Vos données personnelles sont strictement confidentielles.</span>
               </div>
 
@@ -214,7 +214,7 @@ export const ForgotPasswordModal: React.FC<{
                 <button
                   type="button"
                   onClick={handleClose}
-                  className="flex-1 py-2.5 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
+                  className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                 >
                   Annuler
                 </button>
@@ -242,26 +242,26 @@ export const ForgotPasswordModal: React.FC<{
           {/* STEP 2: Verify Code and Set New Password (SECURED, NO CODE DISPLAYED ON SCREEN) */}
           {step === 'verify' && (
             <form onSubmit={handleVerifyAndReset} className="space-y-4 animate-in fade-in">
-              <div className="p-3.5 bg-blue-50/80 border border-blue-200/80 rounded-2xl space-y-1.5 text-xs text-blue-900">
+              <div className="p-3.5 bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-800 rounded-2xl space-y-1.5 text-xs text-blue-900 dark:text-blue-200">
                 <div className="font-bold flex items-center justify-between">
                   <span className="flex items-center gap-1.5">
-                    <MailCheck className="w-4 h-4 text-blue-600" />
+                    <MailCheck className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                     <span>Code &amp; Lien envoyés à :</span>
                   </span>
-                  <span className="text-[10px] bg-blue-100 text-blue-800 font-bold px-2 py-0.5 rounded-full">
+                  <span className="text-[10px] bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200 font-bold px-2 py-0.5 rounded-full">
                     Valide 10 min
                   </span>
                 </div>
-                <div className="font-semibold text-slate-800 break-all text-[11px] bg-white/80 px-2.5 py-1 rounded-lg border border-blue-100">
+                <div className="font-semibold text-slate-800 dark:text-slate-100 break-all text-[11px] bg-white/80 dark:bg-slate-900/70 px-2.5 py-1 rounded-lg border border-blue-100 dark:border-blue-800">
                   {email}
                 </div>
-                <p className="text-[11px] text-slate-600 leading-relaxed pt-0.5">
+                <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed pt-0.5">
                   Veuillez consulter votre boîte de réception (et vos spams / courriers indésirables). Saisissez les 6 chiffres reçus dans le champ ci-dessous.
                 </p>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="verification-code">
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1" htmlFor="verification-code">
                   Code de sécurité reçu par mail (6 chiffres) *
                 </label>
                 <div className="relative">
@@ -276,13 +276,13 @@ export const ForgotPasswordModal: React.FC<{
                     onChange={(e) => setCode(e.target.value.trim())}
                     placeholder="ex: 123456"
                     required
-                    className="w-full pl-10 pr-3.5 py-2.5 text-center tracking-widest font-mono text-base font-bold text-slate-900 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none bg-slate-50/50 focus:bg-white transition-all"
+                    className="w-full pl-10 pr-3.5 py-2.5 text-center tracking-widest font-mono text-base font-bold text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none bg-slate-50/50 dark:bg-slate-800 focus:bg-white dark:focus:bg-slate-800 transition-all"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="reset-new-pwd">
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1" htmlFor="reset-new-pwd">
                   Nouveau mot de passe (min. 6 caractères) *
                 </label>
                 <div className="relative">
@@ -297,12 +297,12 @@ export const ForgotPasswordModal: React.FC<{
                     required
                     minLength={6}
                     placeholder="••••••••"
-                    className="w-full pl-10 pr-10 py-2.5 text-xs text-slate-900 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
+                    className="w-full pl-10 pr-10 py-2.5 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
-                    className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600"
+                    className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -310,7 +310,7 @@ export const ForgotPasswordModal: React.FC<{
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="reset-confirm-pwd">
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1" htmlFor="reset-confirm-pwd">
                   Confirmer le mot de passe *
                 </label>
                 <div className="relative">
@@ -325,7 +325,7 @@ export const ForgotPasswordModal: React.FC<{
                     required
                     minLength={6}
                     placeholder="••••••••"
-                    className="w-full pl-10 pr-3.5 py-2.5 text-xs text-slate-900 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
+                    className="w-full pl-10 pr-3.5 py-2.5 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
                   />
                 </div>
               </div>
@@ -334,7 +334,7 @@ export const ForgotPasswordModal: React.FC<{
                 <button
                   type="button"
                   onClick={() => setStep('request')}
-                  className="text-blue-600 font-semibold hover:underline flex items-center gap-1"
+                  className="text-blue-600 dark:text-blue-400 font-semibold hover:underline flex items-center gap-1"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   <span>Changer d'e-mail</span>
@@ -343,7 +343,7 @@ export const ForgotPasswordModal: React.FC<{
                   type="button"
                   onClick={handleRequestCode}
                   disabled={isLoading || cooldown > 0}
-                  className="text-slate-500 hover:text-slate-800 font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {cooldown > 0 ? `Renvoyer (${cooldown}s)` : 'Renvoyer le code'}
                 </button>
@@ -353,7 +353,7 @@ export const ForgotPasswordModal: React.FC<{
                 <button
                   type="button"
                   onClick={handleClose}
-                  className="flex-1 py-2.5 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                  className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
                 >
                   Annuler
                 </button>
@@ -381,21 +381,21 @@ export const ForgotPasswordModal: React.FC<{
           {/* STEP 3: Success Confirmation */}
           {step === 'success' && (
             <div className="space-y-4 text-center py-3 animate-in fade-in">
-              <div className="w-14 h-14 rounded-full bg-emerald-100 text-emerald-600 mx-auto flex items-center justify-center shadow-xs">
+              <div className="w-14 h-14 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 mx-auto flex items-center justify-center shadow-xs">
                 <BadgeCheck className="w-7 h-7" />
               </div>
 
               <div className="space-y-1">
-                <h4 className="font-extrabold text-base text-slate-900">
+                <h4 className="font-extrabold text-base text-slate-900 dark:text-white">
                   Mot de passe mis à jour avec succès
                 </h4>
-                <p className="text-xs text-slate-600 max-w-sm mx-auto leading-relaxed">
+                <p className="text-xs text-slate-600 dark:text-slate-300 max-w-sm mx-auto leading-relaxed">
                   Votre nouveau mot de passe a été enregistré et sécurisé. Vous pouvez désormais vous connecter en toute tranquillité.
                 </p>
               </div>
 
-              <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 text-xs text-emerald-900 font-medium flex items-center justify-center gap-2">
-                <Lock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 rounded-xl border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-900 dark:text-emerald-200 font-medium flex items-center justify-center gap-2">
+                <Lock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 <span>Compte sécurisé • Authentification prête</span>
               </div>
 

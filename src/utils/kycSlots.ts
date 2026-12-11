@@ -11,6 +11,11 @@ export interface KycFormSlotDescriptor {
   icon: string;
 }
 
+export type KycIdTypeOption = 'CIP' | 'CNI' | 'PASSPORT' | 'PERMIS';
+
+export const isSingleSidedIdType = (idType?: string | null): boolean =>
+  String(idType || '').trim().toUpperCase() === 'CIP';
+
 export const KYC_ACTIVE_DOCUMENT_SLOTS: KycFormSlotDescriptor[] = [
   {
     slotKey: 'idFront',
@@ -54,6 +59,25 @@ export const KYC_ACTIVE_DOCUMENT_SLOTS: KycFormSlotDescriptor[] = [
   },
 ];
 
+export function getKycDocumentSlotsForIdType(idType?: string | null): KycFormSlotDescriptor[] {
+  if (!isSingleSidedIdType(idType)) {
+    return KYC_ACTIVE_DOCUMENT_SLOTS;
+  }
+  return KYC_ACTIVE_DOCUMENT_SLOTS
+    .filter((slot) => slot.slotKey !== 'idBack')
+    .map((slot) =>
+      slot.slotKey === 'idFront'
+        ? {
+            ...slot,
+            title: '1. Face unique du CIP *',
+            shortTitle: 'Face unique du CIP',
+            description:
+              "Face unique lisible de votre Certificat d'Identification Personnelle (CIP). Les 4 coins et les mentions doivent être visibles.",
+          }
+        : slot
+    );
+}
+
 export const KYC_REQUIRED_SLOT_KEYS: KycDocumentSlotKey[] = KYC_ACTIVE_DOCUMENT_SLOTS
   .filter((s) => !s.optional)
   .map((s) => s.slotKey);
@@ -68,9 +92,10 @@ export interface MinimalKycSlotPresence {
 }
 
 export function getMissingRequiredKycSlots(
-  slotPresence: Partial<Record<KycDocumentSlotKey, MinimalKycSlotPresence>>
+  slotPresence: Partial<Record<KycDocumentSlotKey, MinimalKycSlotPresence>>,
+  idType?: string | null
 ): KycFormSlotDescriptor[] {
-  return KYC_ACTIVE_DOCUMENT_SLOTS.filter((def) => {
+  return getKycDocumentSlotsForIdType(idType).filter((def) => {
     if (def.optional) return false;
     const state = slotPresence[def.slotKey];
     return !state?.hasFile && !state?.storagePath;
@@ -78,10 +103,11 @@ export function getMissingRequiredKycSlots(
 }
 
 export function buildActiveKycDocumentsSubmissionMap(
-  uploadedBySlot: Partial<Record<KycDocumentSlotKey, KycDocumentsMap['idFront']>>
+  uploadedBySlot: Partial<Record<KycDocumentSlotKey, KycDocumentsMap['idFront']>>,
+  idType?: string | null
 ): KycDocumentsMap {
   const result: KycDocumentsMap = {};
-  for (const def of KYC_ACTIVE_DOCUMENT_SLOTS) {
+  for (const def of getKycDocumentSlotsForIdType(idType)) {
     const meta = uploadedBySlot[def.slotKey];
     if (meta && meta.uploaded !== false && meta.storagePath) {
       result[def.slotKey] = meta;

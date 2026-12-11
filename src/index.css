@@ -27,6 +27,26 @@
     color: #f1f5f9;
   }
 
+  html.dark input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+  html.dark textarea,
+  html.dark select {
+    background-color: #1e293b;
+    color: #f8fafc;
+    border-color: #334155;
+    caret-color: #60a5fa;
+  }
+
+  html.dark input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"])::placeholder,
+  html.dark textarea::placeholder {
+    color: #94a3b8;
+    opacity: 1;
+  }
+
+  html.dark select option {
+    background-color: #0f172a;
+    color: #f8fafc;
+  }
+
   p, span, h1, h2, h3, h4, h5, h6, td, th {
     overflow-wrap: break-word;
   }
@@ -40,12 +60,21 @@
 .custom-scrollbar::-webkit-scrollbar-track {
   background: #f2f3ff;
 }
+html.dark .custom-scrollbar::-webkit-scrollbar-track {
+  background: #0f172a;
+}
 .custom-scrollbar::-webkit-scrollbar-thumb {
   background: #c4c5d7;
   border-radius: 9999px;
 }
+html.dark .custom-scrollbar::-webkit-scrollbar-thumb {
+  background: #334155;
+}
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
   background: #747686;
+}
+html.dark .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #475569;
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -62,6 +91,11 @@
   background-image: 
     linear-gradient(to right, rgba(196, 197, 215, 0.3) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(196, 197, 215, 0.3) 1px, transparent 1px);
+}
+html.dark .bg-telemetry-grid {
+  background-image:
+    linear-gradient(to right, rgba(51, 65, 85, 0.35) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(51, 65, 85, 0.35) 1px, transparent 1px);
 }
 
 .bg-dot-grid {

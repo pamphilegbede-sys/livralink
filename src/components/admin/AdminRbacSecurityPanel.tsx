@@ -137,8 +137,8 @@ export const AdminRbacSecurityPanel: React.FC = () => {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 text-xs">
         {/* Admin Accounts List */}
-        <div className="lg:col-span-7 bg-white p-5 rounded-3xl border border-slate-200 shadow-2xs space-y-4">
-          <h3 className="text-sm font-extrabold text-slate-900">Comptes Administrateurs Habilités ({admins.length})</h3>
+        <div className="lg:col-span-7 bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-4">
+          <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">Comptes Administrateurs Habilités ({admins.length})</h3>
           {loading ? (
             <p className="py-6 text-center text-slate-400">Chargement des administrateurs...</p>
           ) : (
@@ -148,16 +148,16 @@ export const AdminRbacSecurityPanel: React.FC = () => {
                   key={adm.uid}
                   className={`p-3.5 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                     adm.isProtectedMaster
-                      ? 'bg-amber-50/70 border-amber-300'
+                      ? 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-300 dark:border-amber-800'
                       : adm.isActive
-                        ? 'bg-slate-50 border-slate-200'
-                        : 'bg-red-50/50 border-red-200'
+                        ? 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700'
+                        : 'bg-red-50/50 dark:bg-red-950/30 border-red-200 dark:border-red-800'
                   }`}
                 >
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-extrabold text-slate-900">{adm.fullName}</span>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-900 text-amber-300">
+                      <span className="font-extrabold text-slate-900 dark:text-white">{adm.fullName}</span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-900 dark:bg-slate-700 text-amber-300">
                         {adm.roleId}
                       </span>
                       {!adm.isActive && (
@@ -166,7 +166,7 @@ export const AdminRbacSecurityPanel: React.FC = () => {
                         </span>
                       )}
                     </div>
-                    <p className="font-mono text-[11px] text-slate-600 mt-0.5">{adm.email}</p>
+                    <p className="font-mono text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">{adm.email}</p>
                   </div>
 
                   {!adm.isProtectedMaster && isSuperAdminMaster ? (
@@ -174,7 +174,7 @@ export const AdminRbacSecurityPanel: React.FC = () => {
                       <select
                         value={adm.roleId}
                         onChange={(e) => handleUpdateRoleOrState(adm.uid, { roleId: e.target.value as AdminRoleId })}
-                        className="px-2 py-1 border border-slate-300 rounded-lg bg-white font-bold text-[11px]"
+                        className="px-2 py-1 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-bold text-[11px]"
                       >
                         {roleCatalog.map((r) => (
                           <option key={r.id} value={r.id}>
@@ -186,7 +186,7 @@ export const AdminRbacSecurityPanel: React.FC = () => {
                         type="button"
                         onClick={() => handleUpdateRoleOrState(adm.uid, { isActive: !adm.isActive })}
                         className={`px-2.5 py-1 rounded-lg font-bold text-[11px] cursor-pointer ${
-                          adm.isActive ? 'bg-amber-100 text-amber-900' : 'bg-emerald-600 text-white'
+                          adm.isActive ? 'bg-amber-100 dark:bg-amber-900/50 text-amber-900 dark:text-amber-200' : 'bg-emerald-600 text-white'
                         }`}
                       >
                         {adm.isActive ? 'Désactiver' : 'Réactiver'}
@@ -194,13 +194,13 @@ export const AdminRbacSecurityPanel: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleDeleteAdmin(adm)}
-                        className="px-2.5 py-1 bg-red-50 text-red-700 border border-red-200 rounded-lg font-bold text-[11px] cursor-pointer"
+                        className="px-2.5 py-1 bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800 rounded-lg font-bold text-[11px] cursor-pointer"
                       >
                         Révoquer
                       </button>
                     </div>
                   ) : (
-                    <span className="text-[10px] font-bold text-amber-800 px-2 py-1 rounded bg-amber-100">
+                    <span className="text-[10px] font-bold text-amber-800 dark:text-amber-200 px-2 py-1 rounded bg-amber-100 dark:bg-amber-900/50">
                       {adm.isProtectedMaster ? 'Super-Admin Protégé' : 'Lecture seule'}
                     </span>
                   )}
@@ -213,38 +213,38 @@ export const AdminRbacSecurityPanel: React.FC = () => {
         {/* Add Co-Admin Form (Super-Admin Only) */}
         <div className="lg:col-span-5 space-y-4">
           {isSuperAdminMaster ? (
-            <form onSubmit={handleCreateAdmin} className="bg-white p-5 rounded-3xl border border-slate-200 shadow-2xs space-y-3">
-              <h3 className="text-sm font-extrabold text-slate-900">+ Habiliter un Nouvel Administrateur</h3>
-              <p className="text-slate-500">
+            <form onSubmit={handleCreateAdmin} className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-3">
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">+ Habiliter un Nouvel Administrateur</h3>
+              <p className="text-slate-500 dark:text-slate-400">
                 L’utilisateur devra se connecter via Google OAuth avec cette adresse vérifiée.
               </p>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Nom complet *</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Nom complet *</label>
                 <input
                   required
                   value={createForm.fullName}
                   onChange={(e) => setCreateForm({ ...createForm, fullName: e.target.value })}
                   placeholder="Ex: Marie Koudjo"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Adresse E-mail Google *</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Adresse E-mail Google *</label>
                 <input
                   type="email"
                   required
                   value={createForm.email}
                   onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })}
                   placeholder="admin.adjoint@gmail.com"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl font-mono outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Rôle attribué *</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Rôle attribué *</label>
                 <select
                   value={createForm.roleId}
                   onChange={(e) => setCreateForm({ ...createForm, roleId: e.target.value as AdminRoleId })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl font-bold outline-none focus:ring-2 focus:ring-blue-500"
                 >
                   {roleCatalog
                     .filter((r) => r.id !== 'super_admin')
@@ -258,29 +258,29 @@ export const AdminRbacSecurityPanel: React.FC = () => {
               <button
                 type="submit"
                 disabled={creating}
-                className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-amber-300 font-extrabold rounded-xl cursor-pointer disabled:opacity-50"
+                className="w-full py-2.5 bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 dark:hover:bg-blue-700 text-amber-300 dark:text-white font-extrabold rounded-xl cursor-pointer disabled:opacity-50"
               >
                 {creating ? 'Création en cours...' : 'Créer et Habiliter l’Administrateur'}
               </button>
             </form>
           ) : (
-            <div className="bg-amber-50 border border-amber-200 p-5 rounded-3xl text-amber-950">
+            <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 p-5 rounded-3xl text-amber-950 dark:text-amber-200">
               <p className="font-extrabold">Privilège Super-Admin requis</p>
               <p className="mt-1">Seul le Super-Administrateur principal peut créer, modifier ou révoquer d’autres comptes administrateurs.</p>
             </div>
           )}
 
           {/* Roles Matrix Summary */}
-          <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-2xs space-y-2.5">
-            <h4 className="font-extrabold text-slate-900">Catalogue des 7 Rôles RBAC</h4>
+          <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-2.5">
+            <h4 className="font-extrabold text-slate-900 dark:text-white">Catalogue des 7 Rôles RBAC</h4>
             <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
               {roleCatalog.map((r) => (
-                <div key={r.id} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                  <div className="flex justify-between font-bold text-slate-800">
+                <div key={r.id} className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                  <div className="flex justify-between font-bold text-slate-800 dark:text-slate-100">
                     <span>{r.label}</span>
-                    <span className="text-blue-700">{r.permissions.length} droits</span>
+                    <span className="text-blue-700 dark:text-blue-400">{r.permissions.length} droits</span>
                   </div>
-                  <p className="text-[10px] text-slate-500 mt-1 font-mono">
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 font-mono">
                     {r.permissions.slice(0, 6).join(', ')}
                     {r.permissions.length > 6 ? ` +${r.permissions.length - 6}` : ''}
                   </p>

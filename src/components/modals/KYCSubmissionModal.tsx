@@ -41,7 +41,9 @@ import {
 import {
   KYC_ACTIVE_DOCUMENT_SLOTS,
   KycFormSlotDescriptor,
+  getKycDocumentSlotsForIdType,
   getMissingRequiredKycSlots,
+  isSingleSidedIdType,
 } from '../../utils/kycSlots';
 
 const KYC_DOCUMENT_SLOTS: KycFormSlotDescriptor[] = KYC_ACTIVE_DOCUMENT_SLOTS;
@@ -507,8 +509,32 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
     setSubmitError(null);
   };
 
-  const requiredSlotsList = KYC_DOCUMENT_SLOTS.filter((def) => !def.optional);
-  const optionalLicenseSlotsList = KYC_DOCUMENT_SLOTS.filter((def) => def.optional);
+  const isSingleFaceId = isSingleSidedIdType(idType);
+  const activeDocumentSlots = getKycDocumentSlotsForIdType(idType);
+  const requiredSlotsList = activeDocumentSlots.filter((def) => !def.optional);
+  const optionalLicenseSlotsList = activeDocumentSlots.filter((def) => def.optional);
+
+  const handleIdTypeChange = (nextType: 'CIP' | 'CNI' | 'PASSPORT' | 'PERMIS') => {
+    setIdType(nextType);
+    setSubmitError(null);
+    if (isSingleSidedIdType(nextType)) {
+      const prevBack = slots.idBack;
+      if (prevBack.uploadedAsset?.storagePath) {
+        const prevPath = prevBack.uploadedAsset.storagePath;
+        if (sessionUploadedPathsRef.current.has(prevPath)) {
+          sessionUploadedPathsRef.current.delete(prevPath);
+          void cleanupOrphanKYCDocument(prevPath);
+        } else {
+          replacedSavedPathsRef.current.add(prevPath);
+        }
+      }
+      revokeSlotObjectUrl('idBack');
+      setSlots((prev) => ({
+        ...prev,
+        idBack: createEmptySlotState(),
+      }));
+    }
+  };
 
   const countCompletedRequiredSlots = (): number => {
     return requiredSlotsList.filter((def) => {
@@ -579,18 +605,21 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
       return;
     }
 
-    const missingSlots = getMissingRequiredKycSlots({
-      idFront: { hasFile: Boolean(slots.idFront.file), storagePath: slots.idFront.uploadedAsset?.storagePath },
-      idBack: { hasFile: Boolean(slots.idBack.file), storagePath: slots.idBack.uploadedAsset?.storagePath },
-      drivingLicenseFront: {
-        hasFile: Boolean(slots.drivingLicenseFront.file),
-        storagePath: slots.drivingLicenseFront.uploadedAsset?.storagePath,
+    const missingSlots = getMissingRequiredKycSlots(
+      {
+        idFront: { hasFile: Boolean(slots.idFront.file), storagePath: slots.idFront.uploadedAsset?.storagePath },
+        idBack: { hasFile: Boolean(slots.idBack.file), storagePath: slots.idBack.uploadedAsset?.storagePath },
+        drivingLicenseFront: {
+          hasFile: Boolean(slots.drivingLicenseFront.file),
+          storagePath: slots.drivingLicenseFront.uploadedAsset?.storagePath,
+        },
+        drivingLicenseBack: {
+          hasFile: Boolean(slots.drivingLicenseBack.file),
+          storagePath: slots.drivingLicenseBack.uploadedAsset?.storagePath,
+        },
       },
-      drivingLicenseBack: {
-        hasFile: Boolean(slots.drivingLicenseBack.file),
-        storagePath: slots.drivingLicenseBack.uploadedAsset?.storagePath,
-      },
-    });
+      idType
+    );
 
     if (missingSlots.length > 0) {
       const missingNames = missingSlots.map((m) => m.shortTitle).join(', ');
@@ -622,7 +651,7 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
     const reuseUploadedAssetsBySlot: Partial<Record<KycDocumentSlotKey, UploadedKYCDocumentResult>> = {};
     let hasPendingUpload = false;
 
-    for (const def of KYC_DOCUMENT_SLOTS) {
+    for (const def of activeDocumentSlots) {
       const slot = slots[def.slotKey];
       if (slot.file) {
         pendingFiles[def.slotKey] = slot.file;
@@ -638,7 +667,7 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
 
     setSlots((prev) => {
       const updated = { ...prev };
-      KYC_DOCUMENT_SLOTS.forEach((def) => {
+      activeDocumentSlots.forEach((def) => {
         const current = updated[def.slotKey];
         if (current.file) {
           updated[def.slotKey] = {
@@ -674,7 +703,7 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
     ).trim();
 
     const retainedDocuments: KYCUserRequest['documents'] = {};
-    for (const def of KYC_DOCUMENT_SLOTS) {
+    for (const def of activeDocumentSlots) {
       const slot = slots[def.slotKey];
       if (!slot.file && slot.uploadedAsset?.storagePath && existingKyc?.documents?.[def.slotKey]) {
         retainedDocuments[def.slotKey] = existingKyc.documents[def.slotKey];
@@ -1104,11 +1133,14 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
               <Shield className="w-6 h-6 text-blue-600 shrink-0" />
               <div>
                 <p className="font-bold">
-                  Pièce d&apos;identité obligatoire ({completedRequiredCount}/2 pièces prêtes
+                  Pièce d&apos;identité obligatoire ({completedRequiredCount}/{requiredSlotsList.length}{' '}
+                  {requiredSlotsList.length === 1 ? 'pièce prête' : 'pièces prêtes'}
                   {completedOptionalLicenseCount > 0 ? ` • permis ${completedOptionalLicenseCount}/2` : ''})
                 </p>
                 <p className="text-[11px] text-blue-800 dark:text-blue-300 mt-0.5">
-                  Téléversez le recto et le verso de votre pièce (JPG, PNG, WebP ou PDF, &lt; 10 Mo). Le permis est facultatif.
+                  {isSingleFaceId
+                    ? 'Le CIP du Bénin comporte 1 seule face : téléversez uniquement la face unique de votre CIP (JPG, PNG, WebP ou PDF, < 10 Mo). Le permis est facultatif.'
+                    : 'Téléversez le recto et le verso de votre pièce (JPG, PNG, WebP ou PDF, < 10 Mo). Le permis est facultatif.'}
                 </p>
               </div>
             </div>
@@ -1171,7 +1203,7 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
                 required
                 disabled={isSubmissionLocked || isSubmitting}
                 value={idType}
-                onChange={(e) => setIdType(e.target.value as 'CIP' | 'CNI' | 'PASSPORT' | 'PERMIS')}
+                onChange={(e) => handleIdTypeChange(e.target.value as 'CIP' | 'CNI' | 'PASSPORT' | 'PERMIS')}
                 className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white font-medium outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-60"
               >
                 {KYC_ID_TYPE_OPTIONS.map((opt) => (
@@ -1183,27 +1215,30 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
             </div>
           </div>
 
-          {/* 1. REQUIRED IDENTITY DOCUMENTS (RECTO / VERSO) */}
+          {/* 1. REQUIRED IDENTITY DOCUMENTS (CIP 1 FACE OR RECTO / VERSO) */}
           <div className="space-y-3">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <div className="flex items-center gap-2">
                 <FolderCheck className="w-4 h-4 text-blue-600" />
                 <span className="font-extrabold text-slate-900 dark:text-white text-xs sm:text-sm">
-                  Pièce justificative obligatoire (Recto &amp; Verso)
+                  {isSingleFaceId
+                    ? 'Pièce justificative obligatoire (CIP — 1 seule face)'
+                    : 'Pièce justificative obligatoire (Recto & Verso)'}
                 </span>
               </div>
               <span
                 className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${
-                  completedRequiredCount === 2
+                  completedRequiredCount === requiredSlotsList.length
                     ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
                     : 'bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300'
                 }`}
               >
-                {completedRequiredCount}/2 obligatoires
+                {completedRequiredCount}/{requiredSlotsList.length}{' '}
+                {requiredSlotsList.length === 1 ? 'obligatoire' : 'obligatoires'}
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className={requiredSlotsList.length === 1 ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-1 sm:grid-cols-2 gap-3'}>
               {requiredSlotsList.map((slotDef) => renderSlotCard(slotDef))}
             </div>
           </div>

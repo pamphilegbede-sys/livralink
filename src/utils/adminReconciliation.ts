@@ -503,21 +503,43 @@ export interface NormalizedKycSlotEntry {
 
 export const getKycDocumentSlots = (kyc?: Partial<KYCUserRequest> | null): NormalizedKycSlotEntry[] => {
   const docs = (kyc?.documents || {}) as KYCUserRequest['documents'];
-  return KYC_SLOT_DEFS.map((def) => {
+  const isCip = String(kyc?.idType || '').trim().toUpperCase() === 'CIP';
+
+  return KYC_SLOT_DEFS.reduce<NormalizedKycSlotEntry[]>((acc, def) => {
     const meta =
       docs[def.slotKey] ||
       (def.slotKey === 'drivingLicenseFront' ? docs.drivingLicense : undefined);
-    const isUploaded = Boolean(meta && meta.uploaded !== false && typeof meta.storagePath === 'string' && meta.storagePath.trim().length > 0);
-    return {
+    const isUploaded = Boolean(
+      meta && meta.uploaded !== false && typeof meta.storagePath === 'string' && meta.storagePath.trim().length > 0
+    );
+
+    if (isCip && def.slotKey === 'idBack') {
+      if (!isUploaded) {
+        return acc;
+      }
+      acc.push({
+        slotKey: def.slotKey,
+        docType: def.docType,
+        label: 'Verso complémentaire (facultatif)',
+        shortLabel: 'Verso (opt.)',
+        optional: true,
+        uploaded: true,
+        meta,
+      });
+      return acc;
+    }
+
+    acc.push({
       slotKey: def.slotKey,
       docType: def.docType,
-      label: def.label,
-      shortLabel: def.shortLabel,
+      label: isCip && def.slotKey === 'idFront' ? 'Face unique du CIP' : def.label,
+      shortLabel: isCip && def.slotKey === 'idFront' ? 'Face CIP' : def.shortLabel,
       optional: def.optional,
       uploaded: isUploaded,
       meta: isUploaded ? meta : undefined,
-    };
-  });
+    });
+    return acc;
+  }, []);
 };
 
 const normalizeKycAiAnalysis = (raw: any): KYCUserRequest['aiAnalysis'] => {

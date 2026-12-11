@@ -153,14 +153,14 @@ export const AdminEmailTemplatesPanel: React.FC<{
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
       {/* Section 1: Adresses & Identité E-mail */}
-      <form onSubmit={handleSaveAddresses} className="bg-white p-5 rounded-3xl border border-slate-200 shadow-2xs space-y-4 text-xs">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+      <form onSubmit={handleSaveAddresses} className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-4 text-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
           <div>
-            <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-              <AtSign className="w-4 h-4 text-emerald-600" />
+            <h2 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+              <AtSign className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
               <span>Configuration des Adresses E-mail Officielles</span>
             </h2>
-            <p className="text-slate-500">
+            <p className="text-slate-500 dark:text-slate-400">
               Utilisées dans toute l’application (Support, CGU, Pied de page, Notifications automatiques)
             </p>
           </div>
@@ -168,7 +168,7 @@ export const AdminEmailTemplatesPanel: React.FC<{
             <button
               type="button"
               onClick={onOpenSmtpSettings}
-              className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-xl cursor-pointer"
+              className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold rounded-xl cursor-pointer"
             >
               Passerelle SMTP &amp; Outbox
             </button>
@@ -186,65 +186,65 @@ export const AdminEmailTemplatesPanel: React.FC<{
 
         <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-3">
           <div>
-            <label className="font-bold text-slate-700 block mb-1">Nom d’expéditeur</label>
+            <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Nom d’expéditeur</label>
             <input
               value={emailCfg.senderName}
               onChange={(e) => setEmailCfg({ ...emailCfg, senderName: e.target.value })}
-              className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl outline-none focus:ring-2 focus:ring-emerald-500"
             />
           </div>
           <div>
-            <label className="font-bold text-slate-700 block mb-1">E-mail de contact</label>
+            <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">E-mail de contact</label>
             <input
               type="email"
               value={emailCfg.contactEmail}
               onChange={(e) => setEmailCfg({ ...emailCfg, contactEmail: e.target.value })}
-              className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl outline-none focus:ring-2 focus:ring-emerald-500"
             />
           </div>
           <div>
-            <label className="font-bold text-slate-700 block mb-1">E-mail support client</label>
+            <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">E-mail support client</label>
             <input
               type="email"
               value={emailCfg.supportEmail}
               onChange={(e) => setEmailCfg({ ...emailCfg, supportEmail: e.target.value })}
-              className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl outline-none focus:ring-2 focus:ring-emerald-500"
             />
           </div>
           <div>
-            <label className="font-bold text-slate-700 block mb-1">E-mail administrateur</label>
+            <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">E-mail administrateur</label>
             <input
               type="email"
               value={emailCfg.adminEmail}
               onChange={(e) => setEmailCfg({ ...emailCfg, adminEmail: e.target.value })}
-              className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl outline-none focus:ring-2 focus:ring-emerald-500"
             />
           </div>
           <div>
-            <label className="font-bold text-slate-700 block mb-1">E-mail notifications</label>
+            <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">E-mail notifications</label>
             <input
               type="email"
               value={emailCfg.notificationsEmail}
               onChange={(e) => setEmailCfg({ ...emailCfg, notificationsEmail: e.target.value })}
-              className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl outline-none focus:ring-2 focus:ring-emerald-500"
             />
           </div>
           <div>
-            <label className="font-bold text-slate-700 block mb-1">E-mail facturation</label>
+            <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">E-mail facturation</label>
             <input
               type="email"
               value={emailCfg.billingEmail}
               onChange={(e) => setEmailCfg({ ...emailCfg, billingEmail: e.target.value })}
-              className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl outline-none focus:ring-2 focus:ring-emerald-500"
             />
           </div>
           <div>
-            <label className="font-bold text-slate-700 block mb-1">E-mail Reply-To</label>
+            <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">E-mail Reply-To</label>
             <input
               type="email"
               value={emailCfg.replyToEmail}
               onChange={(e) => setEmailCfg({ ...emailCfg, replyToEmail: e.target.value })}
-              className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl outline-none focus:ring-2 focus:ring-emerald-500"
             />
           </div>
         </div>
@@ -252,8 +252,8 @@ export const AdminEmailTemplatesPanel: React.FC<{
 
       {/* Section 2: 14 Templates E-mail */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 text-xs">
-        <div className="lg:col-span-4 bg-white rounded-3xl border border-slate-200 p-4 space-y-2 max-h-[680px] overflow-y-auto">
-          <h3 className="text-sm font-extrabold text-slate-900 px-2 pb-2 border-b border-slate-100">
+        <div className="lg:col-span-4 bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-4 space-y-2 max-h-[680px] overflow-y-auto">
+          <h3 className="text-sm font-extrabold text-slate-900 dark:text-white px-2 pb-2 border-b border-slate-100 dark:border-slate-800">
             Modèles d’e-mails automatiques ({templates.length})
           </h3>
           {loading ? (
@@ -266,8 +266,8 @@ export const AdminEmailTemplatesPanel: React.FC<{
                 onClick={() => selectTemplate(tpl)}
                 className={`w-full text-left p-3 rounded-2xl border transition-all cursor-pointer ${
                   selectedId === tpl.id
-                    ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                    : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-800'
+                    ? 'bg-slate-900 dark:bg-blue-600 text-white border-slate-900 dark:border-blue-500 shadow-xs'
+                    : 'bg-slate-50 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -280,7 +280,7 @@ export const AdminEmailTemplatesPanel: React.FC<{
                     {tpl.enabled ? 'ACTIF' : 'OFF'}
                   </span>
                 </div>
-                <p className={`text-[10px] truncate mt-0.5 ${selectedId === tpl.id ? 'text-slate-300' : 'text-slate-500'}`}>
+                <p className={`text-[10px] truncate mt-0.5 ${selectedId === tpl.id ? 'text-slate-300 dark:text-blue-100' : 'text-slate-500 dark:text-slate-400'}`}>
                   {tpl.category} · {tpl.subject}
                 </p>
               </button>
@@ -288,13 +288,13 @@ export const AdminEmailTemplatesPanel: React.FC<{
           )}
         </div>
 
-        <div className="lg:col-span-8 bg-white rounded-3xl border border-slate-200 p-5 space-y-4">
+        <div className="lg:col-span-8 bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
           {currentTemplate ? (
             <form onSubmit={handleSaveTemplate} className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
                 <div>
-                  <h3 className="text-sm font-extrabold text-slate-900">{currentTemplate.name}</h3>
-                  <p className="text-[11px] text-slate-500">
+                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">{currentTemplate.name}</h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     Variables disponibles :{' '}
                     {currentTemplate.variables.map((v) => (
                       <button
@@ -306,14 +306,14 @@ export const AdminEmailTemplatesPanel: React.FC<{
                             bodyHtml: `${prev.bodyHtml || ''} {{${v}}}`,
                           }))
                         }
-                        className="inline-block mr-1 px-1.5 py-0.5 bg-blue-50 text-blue-700 rounded font-mono text-[10px] cursor-pointer hover:bg-blue-100"
+                        className="inline-block mr-1 px-1.5 py-0.5 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 rounded font-mono text-[10px] cursor-pointer hover:bg-blue-100 dark:hover:bg-blue-900/60"
                       >
                         {`{{${v}}}`}
                       </button>
                     ))}
                   </p>
                 </div>
-                <label className="flex items-center gap-2 font-bold cursor-pointer">
+                <label className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-200 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={editDraft.enabled !== false}
@@ -325,53 +325,53 @@ export const AdminEmailTemplatesPanel: React.FC<{
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">Objet (Subject)</label>
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Objet (Subject)</label>
                   <input
                     required
                     value={editDraft.subject || ''}
                     onChange={(e) => setEditDraft({ ...editDraft, subject: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl outline-none focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">Titre d’en-tête</label>
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Titre d’en-tête</label>
                   <input
                     required
                     value={editDraft.title || ''}
                     onChange={(e) => setEditDraft({ ...editDraft, title: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl outline-none focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Corps HTML du message</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Corps HTML du message</label>
                 <textarea
                   rows={5}
                   value={editDraft.bodyHtml || ''}
                   onChange={(e) => setEditDraft({ ...editDraft, bodyHtml: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono text-[11px]"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl font-mono text-[11px] outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
 
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Prévisualisation en direct (Sandbox sécurisé)</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Prévisualisation en direct (Sandbox sécurisé)</label>
                 <iframe
                   title="Prévisualisation template e-mail"
                   sandbox=""
                   srcDoc={previewDoc}
-                  className="w-full h-44 rounded-2xl border border-slate-200 bg-slate-50"
+                  className="w-full h-44 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white"
                 />
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <div className="flex items-center gap-2">
                   <input
                     type="email"
                     value={testEmail}
                     onChange={(e) => setTestEmail(e.target.value)}
                     placeholder="test@exemple.com"
-                    className="px-3 py-2 border border-slate-300 rounded-xl w-52"
+                    className="px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl w-52 outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                   <button
                     type="button"
@@ -387,7 +387,7 @@ export const AdminEmailTemplatesPanel: React.FC<{
                   <button
                     type="submit"
                     disabled={saving}
-                    className="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-amber-300 font-extrabold rounded-xl cursor-pointer disabled:opacity-50"
+                    className="px-5 py-2 bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 dark:hover:bg-blue-700 text-amber-300 dark:text-white font-extrabold rounded-xl cursor-pointer disabled:opacity-50"
                   >
                     {saving ? 'Enregistrement...' : 'Sauvegarder le template'}
                   </button>

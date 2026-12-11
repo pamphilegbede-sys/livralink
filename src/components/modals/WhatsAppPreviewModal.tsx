@@ -32,30 +32,30 @@ export const WhatsAppPreviewModal: React.FC = () => {
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
-      <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl border border-slate-200 space-y-4">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 dark:bg-slate-950/75 backdrop-blur-sm animate-fade-in">
+      <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 max-w-md w-full shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4">
+        <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-2">
             <span className="w-8 h-8 rounded-xl bg-emerald-500 text-white flex items-center justify-center">
               <MessageCircle className="w-4 h-4" />
             </span>
             <div>
-              <h3 className="font-bold text-slate-900 text-base">Contact WhatsApp Direct</h3>
-              <p className="text-xs text-slate-500">{whatsAppData.name} • {whatsAppData.phone}</p>
+              <h3 className="font-bold text-slate-900 dark:text-white text-base">Contact WhatsApp Direct</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">{whatsAppData.name} • {whatsAppData.phone}</p>
             </div>
           </div>
           <button
             onClick={() => setIsWhatsAppModalOpen(false)}
-            className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
+            className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* WhatsApp Chat Preview Bubble */}
-        <div className="bg-[#e5ddd5] p-4 rounded-2xl border border-[#d1d7db] space-y-2 relative overflow-hidden">
-          <div className="bg-white rounded-2xl rounded-tl-none p-3 shadow-sm max-w-[90%] text-xs text-slate-800 leading-relaxed space-y-1.5 border border-slate-200">
-            <p className="font-semibold text-emerald-800 flex items-center gap-1">
+        <div className="bg-[#e5ddd5] dark:bg-slate-800 p-4 rounded-2xl border border-[#d1d7db] dark:border-slate-700 space-y-2 relative overflow-hidden">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl rounded-tl-none p-3 shadow-sm max-w-[90%] text-xs text-slate-800 dark:text-slate-100 leading-relaxed space-y-1.5 border border-slate-200 dark:border-slate-700">
+            <p className="font-semibold text-emerald-800 dark:text-emerald-400 flex items-center gap-1">
               <span>LivraLink Dispatch</span>
               <span className="text-[10px] text-slate-400 font-normal">Aujourd'hui, {currentTimeLabel}</span>
             </p>
@@ -80,7 +80,7 @@ export const WhatsAppPreviewModal: React.FC = () => {
           <button
             type="button"
             onClick={handleCopy}
-            className="w-full py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-semibold text-xs transition-all active:scale-95 flex items-center justify-center gap-1.5"
+            className="w-full py-2.5 px-4 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl font-semibold text-xs transition-all active:scale-95 flex items-center justify-center gap-1.5"
           >
             {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
             <span>{copied ? 'Copié !' : 'Copier le texte du message'}</span>

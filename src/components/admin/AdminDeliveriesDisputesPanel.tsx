@@ -238,13 +238,13 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
   if (mode === 'disputes') {
     return (
       <div className="space-y-6 animate-in fade-in duration-200">
-        <div className="bg-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-              <Gavel className="w-4 h-4 text-red-600" />
+            <h2 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+              <Gavel className="w-4 h-4 text-red-600 dark:text-red-400" />
               <span>Centre de Résolution des Litiges &amp; Réclamations</span>
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               {disputes.length} dossier(s) formel(s) + {failedOrders.length} incident(s) de livraison en échec
             </p>
           </div>
@@ -252,7 +252,7 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
             <button
               type="button"
               onClick={loadDisputes}
-              className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs cursor-pointer"
+              className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-xl text-xs cursor-pointer"
             >
               Actualiser
             </button>
@@ -270,37 +270,37 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
         </div>
 
         {/* Formal Disputes Table */}
-        <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 p-5 space-y-4">
-          <h3 className="text-sm font-extrabold text-slate-900">Dossiers de Réclamation Formels ({disputes.length})</h3>
+        <div className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+          <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">Dossiers de Réclamation Formels ({disputes.length})</h3>
           {loadingDisputes ? (
-            <p className="text-xs text-slate-500 py-4">Chargement des réclamations...</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 py-4">Chargement des réclamations...</p>
           ) : disputes.length === 0 ? (
-            <p className="text-xs text-slate-400 py-4">Aucune réclamation formelle ouverte.</p>
+            <p className="text-xs text-slate-400 dark:text-slate-500 py-4">Aucune réclamation formelle ouverte.</p>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {disputes.map((d) => (
-                <div key={d.id} className="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-2 text-xs">
+                <div key={d.id} className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/60 space-y-2 text-xs">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono font-bold text-slate-900">{d.orderId}</span>
+                    <span className="font-mono font-bold text-slate-900 dark:text-white">{d.orderId}</span>
                     <div className="flex items-center gap-1.5">
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 uppercase">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 uppercase">
                         {d.priority}
                       </span>
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
                           d.status === 'resolu' || d.status === 'clos'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-red-100 text-red-800'
+                            ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                            : 'bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300'
                         }`}
                       >
                         {d.status}
                       </span>
                     </div>
                   </div>
-                  <p className="font-bold text-slate-900">{d.subject}</p>
-                  <p className="text-slate-600">{d.description}</p>
+                  <p className="font-bold text-slate-900 dark:text-white">{d.subject}</p>
+                  <p className="text-slate-600 dark:text-slate-300">{d.description}</p>
                   {d.resolutionNote && (
-                    <p className="p-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px]">
+                    <p className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-emerald-900 dark:text-emerald-200 text-[11px]">
                       <strong>Résolution ({d.resolvedBy}) :</strong> {d.resolutionNote}
                     </p>
                   )}
@@ -312,7 +312,7 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
                         setResolveNote(d.resolutionNote || '');
                         setResolveStatus('resolu');
                       }}
-                      className="mt-1 px-3 py-1.5 bg-slate-900 text-white font-bold rounded-xl text-[11px] cursor-pointer"
+                      className="mt-1 px-3 py-1.5 bg-slate-900 dark:bg-slate-700 text-white font-bold rounded-xl text-[11px] cursor-pointer"
                     >
                       Traiter / Clôturer le litige
                     </button>
@@ -324,20 +324,20 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
         </div>
 
         {/* Failed Deliveries Arbitration */}
-        <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 p-5 space-y-4">
-          <h3 className="text-sm font-extrabold text-slate-900">Courses en Échec / Incidents POD ({failedOrders.length})</h3>
+        <div className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+          <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">Courses en Échec / Incidents POD ({failedOrders.length})</h3>
           {failedOrders.length === 0 ? (
-            <p className="text-xs text-slate-400">Aucun échec de livraison actif.</p>
+            <p className="text-xs text-slate-400 dark:text-slate-500">Aucun échec de livraison actif.</p>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {failedOrders.map((order) => (
-                <div key={order.id} className="p-4 rounded-2xl border border-red-200 bg-red-50/30 space-y-2 text-xs">
+                <div key={order.id} className="p-4 rounded-2xl border border-red-200 dark:border-red-800/60 bg-red-50/30 dark:bg-red-950/30 space-y-2 text-xs">
                   <div className="flex items-center justify-between">
-                    <span className="font-mono font-bold text-red-700">{order.id}</span>
-                    <span className="px-2 py-0.5 bg-red-100 text-red-800 rounded-full font-bold text-[10px]">Échec</span>
+                    <span className="font-mono font-bold text-red-700 dark:text-red-400">{order.id}</span>
+                    <span className="px-2 py-0.5 bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300 rounded-full font-bold text-[10px]">Échec</span>
                   </div>
-                  <p className="font-semibold text-slate-800">{order.statusNote || 'Incident signalé'}</p>
-                  <p className="text-slate-600">
+                  <p className="font-semibold text-slate-800 dark:text-slate-100">{order.statusNote || 'Incident signalé'}</p>
+                  <p className="text-slate-600 dark:text-slate-300">
                     Boutique : {order.pickupLocation.name} · Client : {order.clientName} ({order.itemValueCOD.toLocaleString('fr-FR')} F COD)
                   </p>
                   {onOpenArbitrateOrder && (
@@ -361,18 +361,18 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
             <form
               onSubmit={handleCreateDispute}
               onClick={(e) => e.stopPropagation()}
-              className="bg-white rounded-3xl max-w-md w-full p-6 space-y-3 text-xs shadow-2xl"
+              className="bg-white dark:bg-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 space-y-3 text-xs shadow-2xl"
             >
-              <h3 className="text-base font-extrabold text-slate-900">Ouvrir un Dossier de Litige</h3>
+              <h3 className="text-base font-extrabold text-slate-900 dark:text-white">Ouvrir un Dossier de Litige</h3>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Course concernée *</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Course concernée *</label>
                 <input
                   required
                   list="deliveries-ids-list"
                   value={newDisputeForm.orderId}
                   onChange={(e) => setNewDisputeForm({ ...newDisputeForm, orderId: e.target.value })}
                   placeholder="#LL-..."
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
                 <datalist id="deliveries-ids-list">
                   {deliveries.slice(0, 50).map((d) => (
@@ -382,11 +382,11 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">Catégorie</label>
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Catégorie</label>
                   <select
                     value={newDisputeForm.category}
                     onChange={(e) => setNewDisputeForm({ ...newDisputeForm, category: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                   >
                     <option value="retard">Retard</option>
                     <option value="colis_endommage">Colis endommagé</option>
@@ -396,11 +396,11 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
                   </select>
                 </div>
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">Priorité</label>
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Priorité</label>
                   <select
                     value={newDisputeForm.priority}
                     onChange={(e) => setNewDisputeForm({ ...newDisputeForm, priority: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                   >
                     <option value="basse">Basse</option>
                     <option value="moyenne">Moyenne</option>
@@ -410,26 +410,26 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
                 </div>
               </div>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Objet *</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Objet *</label>
                 <input
                   required
                   value={newDisputeForm.subject}
                   onChange={(e) => setNewDisputeForm({ ...newDisputeForm, subject: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Description détaillée *</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Description détaillée *</label>
                 <textarea
                   required
                   rows={3}
                   value={newDisputeForm.description}
                   onChange={(e) => setNewDisputeForm({ ...newDisputeForm, description: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setNewDisputeModal(false)} className="px-4 py-2 bg-slate-100 rounded-xl font-bold cursor-pointer">
+                <button type="button" onClick={() => setNewDisputeModal(false)} className="px-4 py-2 bg-slate-100 dark:bg-slate-800 dark:text-slate-300 rounded-xl font-bold cursor-pointer">
                   Annuler
                 </button>
                 <button type="submit" disabled={isProcessing} className="px-4 py-2 bg-red-600 text-white rounded-xl font-extrabold cursor-pointer">
@@ -446,15 +446,15 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
             <form
               onSubmit={handleResolveDispute}
               onClick={(e) => e.stopPropagation()}
-              className="bg-white rounded-3xl max-w-md w-full p-6 space-y-3 text-xs shadow-2xl"
+              className="bg-white dark:bg-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 space-y-3 text-xs shadow-2xl"
             >
-              <h3 className="text-base font-extrabold text-slate-900">Décision sur {resolveTarget.orderId}</h3>
+              <h3 className="text-base font-extrabold text-slate-900 dark:text-white">Décision sur {resolveTarget.orderId}</h3>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Nouveau statut</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Nouveau statut</label>
                 <select
                   value={resolveStatus}
                   onChange={(e) => setResolveStatus(e.target.value as any)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl font-bold"
                 >
                   <option value="en_analyse">En analyse</option>
                   <option value="resolu">Résolu</option>
@@ -462,17 +462,17 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
                 </select>
               </div>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Note de résolution / décision *</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Note de résolution / décision *</label>
                 <textarea
                   required
                   rows={3}
                   value={resolveNote}
                   onChange={(e) => setResolveNote(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setResolveTarget(null)} className="px-4 py-2 bg-slate-100 rounded-xl font-bold cursor-pointer">
+                <button type="button" onClick={() => setResolveTarget(null)} className="px-4 py-2 bg-slate-100 dark:bg-slate-800 dark:text-slate-300 rounded-xl font-bold cursor-pointer">
                   Annuler
                 </button>
                 <button type="submit" disabled={isProcessing} className="px-4 py-2 bg-emerald-600 text-white rounded-xl font-extrabold cursor-pointer">
@@ -504,7 +504,7 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
             type="button"
             onClick={() => setStatusFilter(tile.id)}
             className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
-              statusFilter === tile.id ? `${tile.cls} border-transparent shadow-sm` : 'bg-white border-slate-200 text-slate-800 hover:border-blue-400'
+              statusFilter === tile.id ? `${tile.cls} border-transparent shadow-sm` : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200 hover:border-blue-400'
             }`}
           >
             <span className="text-[10px] font-bold uppercase block opacity-80">{tile.label}</span>
@@ -514,13 +514,13 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
       </div>
 
       {/* Header */}
-      <div className="bg-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-            <Truck className="w-4 h-4 text-blue-600" />
+          <h2 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+            <Truck className="w-4 h-4 text-blue-600 dark:text-blue-400" />
             <span>Supervision Complète des Courses ({filteredDeliveries.length})</span>
           </h2>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             Inspection des instantanés tarifaires, réattribution forcée, annulation motivée et contrôle POD
           </p>
         </div>
@@ -530,7 +530,7 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Rechercher #LL, client, boutique, livreur..."
-            className="px-3 py-1.5 text-xs border border-slate-300 rounded-xl bg-slate-50 focus:bg-white outline-none w-56"
+            className="px-3 py-1.5 text-xs border border-slate-300 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-800 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-800 outline-none w-56"
           />
           {onOpenNewDelivery && (
             <button
@@ -546,9 +546,9 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
       </div>
 
       {/* Table */}
-      <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-2xs overflow-x-auto">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xs overflow-x-auto">
         <table className="w-full text-left text-xs">
-          <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500">
+          <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-700 text-[11px] uppercase text-slate-500 dark:text-slate-400">
             <tr>
               <th className="px-4 py-3">Course</th>
               <th className="px-4 py-3">Boutique → Destination</th>
@@ -559,36 +559,36 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
               <th className="px-4 py-3 text-right">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
             {filteredDeliveries.map((order) => (
-              <tr key={order.id} className="hover:bg-slate-50/70">
+              <tr key={order.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                 <td className="px-4 py-3">
-                  <span className="font-mono font-extrabold text-slate-900">{order.id}</span>
-                  <div className="text-[10px] text-slate-400">
+                  <span className="font-mono font-extrabold text-slate-900 dark:text-white">{order.id}</span>
+                  <div className="text-[10px] text-slate-400 dark:text-slate-500">
                     {order.deliveryType || 'standard'} · {order.distanceKm ? `${order.distanceKm} km` : ''}
                   </div>
                 </td>
                 <td className="px-4 py-3">
-                  <div className="font-bold text-slate-800">{order.pickupLocation?.name}</div>
-                  <div className="text-[11px] text-slate-500">→ {order.dropoffLocation?.commune}</div>
+                  <div className="font-bold text-slate-800 dark:text-slate-200">{order.pickupLocation?.name}</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">→ {order.dropoffLocation?.commune}</div>
                 </td>
                 <td className="px-4 py-3">
-                  <div className="font-semibold text-slate-800">{order.clientName}</div>
-                  <div className="text-[11px] text-slate-500">{order.clientPhone}</div>
+                  <div className="font-semibold text-slate-800 dark:text-slate-200">{order.clientName}</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">{order.clientPhone}</div>
                 </td>
                 <td className="px-4 py-3">
                   {order.courier?.name ? (
-                    <span className="font-bold text-blue-700">{order.courier.name}</span>
+                    <span className="font-bold text-blue-700 dark:text-blue-400">{order.courier.name}</span>
                   ) : (
-                    <span className="text-amber-700 italic">Non assignée</span>
+                    <span className="text-amber-700 dark:text-amber-400 italic">Non assignée</span>
                   )}
                 </td>
                 <td className="px-4 py-3 text-right">
-                  <div className="font-extrabold text-slate-900">{order.deliveryFee.toLocaleString('fr-FR')} F</div>
-                  <div className="text-[10px] text-slate-500">COD: {order.itemValueCOD.toLocaleString('fr-FR')} F</div>
+                  <div className="font-extrabold text-slate-900 dark:text-white">{order.deliveryFee.toLocaleString('fr-FR')} F</div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">COD: {order.itemValueCOD.toLocaleString('fr-FR')} F</div>
                 </td>
                 <td className="px-4 py-3 text-center">
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-slate-100 text-slate-800">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200">
                     {order.status}
                   </span>
                 </td>
@@ -597,7 +597,7 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
                     <button
                       type="button"
                       onClick={() => setInspectOrder(order)}
-                      className="px-2 py-1 bg-slate-900 text-white rounded-lg text-[10px] font-bold cursor-pointer"
+                      className="px-2 py-1 bg-slate-900 dark:bg-slate-700 text-white rounded-lg text-[10px] font-bold cursor-pointer"
                     >
                       Détails
                     </button>
@@ -609,7 +609,7 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
                           setReassignCourierId(order.courier?.id || '');
                           setReassignReason('');
                         }}
-                        className="px-2 py-1 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg text-[10px] font-bold cursor-pointer"
+                        className="px-2 py-1 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60 rounded-lg text-[10px] font-bold cursor-pointer"
                       >
                         Réattribuer
                       </button>
@@ -621,7 +621,7 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
                           setCancelTarget(order);
                           setCancelReason('');
                         }}
-                        className="px-2 py-1 bg-red-50 text-red-700 border border-red-200 rounded-lg text-[10px] font-bold cursor-pointer"
+                        className="px-2 py-1 bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800/60 rounded-lg text-[10px] font-bold cursor-pointer"
                       >
                         Annuler
                       </button>
@@ -634,7 +634,7 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
                             deleteDelivery(order.id);
                           }
                         }}
-                        className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                        className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
                         title="Supprimer"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -646,7 +646,7 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
             ))}
             {filteredDeliveries.length === 0 && (
               <tr>
-                <td colSpan={7} className="p-8 text-center text-slate-400">
+                <td colSpan={7} className="p-8 text-center text-slate-400 dark:text-slate-500">
                   Aucune course trouvée.
                 </td>
               </tr>
@@ -658,13 +658,13 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
       {/* Inspect Order Snapshot & POD Modal */}
       {inspectOrder && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4" onClick={() => setInspectOrder(null)}>
-          <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 text-xs shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div onClick={(e) => e.stopPropagation()} className="bg-white dark:bg-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 text-xs shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <div>
-                <h3 className="text-base font-extrabold text-slate-900">Inspection Course {inspectOrder.id}</h3>
-                <p className="text-slate-500">{inspectOrder.pickupLocation.name} → {inspectOrder.dropoffLocation.address}</p>
+                <h3 className="text-base font-extrabold text-slate-900 dark:text-white">Inspection Course {inspectOrder.id}</h3>
+                <p className="text-slate-500 dark:text-slate-400">{inspectOrder.pickupLocation.name} → {inspectOrder.dropoffLocation.address}</p>
               </div>
-              <button type="button" onClick={() => setInspectOrder(null)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
+              <button type="button" onClick={() => setInspectOrder(null)} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -681,14 +681,14 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
               return (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-slate-800">Suivi GPS &amp; Itinéraire Google Maps</span>
+                    <span className="font-bold text-slate-800 dark:text-slate-200">Suivi GPS &amp; Itinéraire Google Maps</span>
                     <span
                       className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                         gpsState === 'live'
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60'
                           : gpsState === 'terminal'
-                          ? 'bg-slate-100 text-slate-600 border-slate-200'
-                          : 'bg-amber-50 text-amber-800 border-amber-200'
+                          ? 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                          : 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800/60'
                       }`}
                     >
                       {gpsState === 'live'
@@ -715,22 +715,22 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
             })()}
 
             {inspectOrder.pricingSnapshot && (
-              <div className="p-4 rounded-2xl bg-blue-50/70 border border-blue-200 space-y-2">
-                <p className="font-extrabold text-blue-950">Instantané Tarifaire Immuable (au moment de la création)</p>
+              <div className="p-4 rounded-2xl bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/60 space-y-2">
+                <p className="font-extrabold text-blue-950 dark:text-blue-200">Instantané Tarifaire Immuable (au moment de la création)</p>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   <div>Distance: <strong>{inspectOrder.pricingSnapshot.distanceKm} km</strong></div>
                   <div>Tarif/km: <strong>{inspectOrder.pricingSnapshot.pricePerKmFCFA} F</strong></div>
                   <div>Prise en charge: <strong>{inspectOrder.pricingSnapshot.pickupFixedFeeFCFA} F</strong></div>
                   <div>Supp. type ({inspectOrder.pricingSnapshot.deliveryType}): <strong>{inspectOrder.pricingSnapshot.deliveryTypeSurchargeFCFA} F</strong></div>
                   <div>Remise/Promo: <strong>-{inspectOrder.pricingSnapshot.promoDiscountFCFA} F</strong></div>
-                  <div>Total frais: <strong className="text-blue-700">{inspectOrder.pricingSnapshot.finalDeliveryFeeFCFA.toLocaleString('fr-FR')} F</strong></div>
+                  <div>Total frais: <strong className="text-blue-700 dark:text-blue-300">{inspectOrder.pricingSnapshot.finalDeliveryFeeFCFA.toLocaleString('fr-FR')} F</strong></div>
                 </div>
               </div>
             )}
 
             {inspectOrder.remunerationSnapshot && (
-              <div className="p-4 rounded-2xl bg-purple-50/70 border border-purple-200 space-y-2">
-                <p className="font-extrabold text-purple-950">
+              <div className="p-4 rounded-2xl bg-purple-50/70 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800/60 space-y-2">
+                <p className="font-extrabold text-purple-950 dark:text-purple-200">
                   Instantané Rémunération Livreur ({inspectOrder.remunerationSnapshot.usedGeneralTariff ? 'Tarif Général' : 'Tarif Individuel'})
                 </p>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -738,14 +738,14 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
                   <div>Commission: <strong>{inspectOrder.remunerationSnapshot.platformCommissionFCFA.toLocaleString('fr-FR')} F</strong></div>
                   <div>Primes/Bonus: <strong>+{(inspectOrder.remunerationSnapshot.fixedBonusFCFA + inspectOrder.remunerationSnapshot.bonusFCFA).toLocaleString('fr-FR')} F</strong></div>
                   <div>Malus: <strong>-{inspectOrder.remunerationSnapshot.malusFCFA.toLocaleString('fr-FR')} F</strong></div>
-                  <div>Net Livreur: <strong className="text-emerald-700">{inspectOrder.remunerationSnapshot.netCourierEarningFCFA.toLocaleString('fr-FR')} F</strong></div>
+                  <div>Net Livreur: <strong className="text-emerald-700 dark:text-emerald-400">{inspectOrder.remunerationSnapshot.netCourierEarningFCFA.toLocaleString('fr-FR')} F</strong></div>
                 </div>
               </div>
             )}
 
             {inspectOrder.podData && (
-              <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2">
-                <p className="font-extrabold text-emerald-900">Preuve de Livraison (POD)</p>
+              <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 space-y-2">
+                <p className="font-extrabold text-emerald-900 dark:text-emerald-200">Preuve de Livraison (POD)</p>
                 <p>Signé par : <strong>{inspectOrder.podData.signedByName || 'Client'}</strong> · {inspectOrder.podData.validatedAt}</p>
               </div>
             )}
@@ -756,19 +756,19 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
       {/* Cancel Modal */}
       {cancelTarget && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4" onClick={() => setCancelTarget(null)}>
-          <form onSubmit={handleCancelOrder} onClick={(e) => e.stopPropagation()} className="bg-white rounded-3xl max-w-md w-full p-6 space-y-3 text-xs shadow-2xl">
-            <h3 className="text-base font-extrabold text-red-700">Annuler la course {cancelTarget.id}</h3>
-            <p className="text-slate-600">L’annulation notifie le vendeur et trace la décision dans le journal d’audit.</p>
+          <form onSubmit={handleCancelOrder} onClick={(e) => e.stopPropagation()} className="bg-white dark:bg-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 space-y-3 text-xs shadow-2xl">
+            <h3 className="text-base font-extrabold text-red-700 dark:text-red-400">Annuler la course {cancelTarget.id}</h3>
+            <p className="text-slate-600 dark:text-slate-300">L’annulation notifie le vendeur et trace la décision dans le journal d’audit.</p>
             <textarea
               required
               rows={3}
               value={cancelReason}
               onChange={(e) => setCancelReason(e.target.value)}
               placeholder="Motif officiel d’annulation *"
-              className="w-full px-3 py-2 border border-red-300 rounded-xl"
+              className="w-full px-3 py-2 border border-red-300 dark:border-red-800 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
             />
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setCancelTarget(null)} className="px-4 py-2 bg-slate-100 rounded-xl font-bold cursor-pointer">
+              <button type="button" onClick={() => setCancelTarget(null)} className="px-4 py-2 bg-slate-100 dark:bg-slate-800 dark:text-slate-300 rounded-xl font-bold cursor-pointer">
                 Fermer
               </button>
               <button type="submit" disabled={isProcessing} className="px-4 py-2 bg-red-600 text-white rounded-xl font-extrabold cursor-pointer">
@@ -782,15 +782,15 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
       {/* Reassign Modal */}
       {reassignTarget && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4" onClick={() => setReassignTarget(null)}>
-          <form onSubmit={handleReassignOrder} onClick={(e) => e.stopPropagation()} className="bg-white rounded-3xl max-w-md w-full p-6 space-y-3 text-xs shadow-2xl">
-            <h3 className="text-base font-extrabold text-slate-900">Réattribuer {reassignTarget.id}</h3>
+          <form onSubmit={handleReassignOrder} onClick={(e) => e.stopPropagation()} className="bg-white dark:bg-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 space-y-3 text-xs shadow-2xl">
+            <h3 className="text-base font-extrabold text-slate-900 dark:text-white">Réattribuer {reassignTarget.id}</h3>
             <div>
-              <label className="font-bold text-slate-700 block mb-1">Livreur cible (KYC vérifié uniquement)</label>
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Livreur cible (KYC vérifié uniquement)</label>
               <select
                 required
                 value={reassignCourierId}
                 onChange={(e) => setReassignCourierId(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold"
+                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl font-bold"
               >
                 <option value="">-- Choisir un livreur --</option>
                 {couriers.filter((c) => c.isKycVerified).map((c) => (
@@ -801,17 +801,17 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
               </select>
             </div>
             <div>
-              <label className="font-bold text-slate-700 block mb-1">Motif de réattribution *</label>
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Motif de réattribution *</label>
               <input
                 required
                 value={reassignReason}
                 onChange={(e) => setReassignReason(e.target.value)}
                 placeholder="Ex: Livreur initial indisponible / urgence client"
-                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
               />
             </div>
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setReassignTarget(null)} className="px-4 py-2 bg-slate-100 rounded-xl font-bold cursor-pointer">
+              <button type="button" onClick={() => setReassignTarget(null)} className="px-4 py-2 bg-slate-100 dark:bg-slate-800 dark:text-slate-300 rounded-xl font-bold cursor-pointer">
                 Annuler
               </button>
               <button type="submit" disabled={isProcessing} className="px-4 py-2 bg-blue-600 text-white rounded-xl font-extrabold cursor-pointer">

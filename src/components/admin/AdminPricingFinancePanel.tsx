@@ -241,10 +241,10 @@ export const AdminPricingFinancePanel: React.FC<{
     return (
       <div className="space-y-6 animate-in fade-in duration-200">
         {financeError && (
-          <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-900 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="p-4 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 text-red-900 dark:text-red-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <p className="font-extrabold">Impossible de charger le bilan financier serveur</p>
-              <p className="text-red-700 mt-0.5">{financeError}</p>
+              <p className="text-red-700 dark:text-red-300 mt-0.5">{financeError}</p>
             </div>
             <button
               type="button"
@@ -259,12 +259,12 @@ export const AdminPricingFinancePanel: React.FC<{
         {/* Financial KPIs */}
         <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
           {[
-            { label: 'CA COD Livré', val: kpis ? `${formatFCFA(kpis.totalTurnoverCOD)} F` : '—', cls: 'bg-white border-slate-200 text-slate-900' },
-            { label: 'Frais Livraison', val: kpis ? `${formatFCFA(kpis.totalDeliveryFees)} F` : '—', cls: 'bg-white border-slate-200 text-blue-700' },
-            { label: 'Comm. Plateforme', val: kpis ? `${formatFCFA(kpis.totalPlatformCommissions)} F` : '—', cls: 'bg-emerald-50 border-emerald-200 text-emerald-800' },
-            { label: 'Comm. Vendeurs', val: kpis ? `${formatFCFA(kpis.totalVendorCommissions)} F` : '—', cls: 'bg-indigo-50 border-indigo-200 text-indigo-800' },
-            { label: 'Revenus Livreurs', val: kpis ? `${formatFCFA(kpis.totalCourierEarnings)} F` : '—', cls: 'bg-purple-50 border-purple-200 text-purple-800' },
-            { label: 'Remboursements', val: kpis ? `${formatFCFA(kpis.totalRefundsFCFA)} F` : '—', cls: 'bg-red-50 border-red-200 text-red-800' },
+            { label: 'CA COD Livré', val: kpis ? `${formatFCFA(kpis.totalTurnoverCOD)} F` : '—', cls: 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white' },
+            { label: 'Frais Livraison', val: kpis ? `${formatFCFA(kpis.totalDeliveryFees)} F` : '—', cls: 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-blue-700 dark:text-blue-400' },
+            { label: 'Comm. Plateforme', val: kpis ? `${formatFCFA(kpis.totalPlatformCommissions)} F` : '—', cls: 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-300' },
+            { label: 'Comm. Vendeurs', val: kpis ? `${formatFCFA(kpis.totalVendorCommissions)} F` : '—', cls: 'bg-indigo-50 dark:bg-indigo-950/40 border-indigo-200 dark:border-indigo-800/60 text-indigo-800 dark:text-indigo-300' },
+            { label: 'Revenus Livreurs', val: kpis ? `${formatFCFA(kpis.totalCourierEarnings)} F` : '—', cls: 'bg-purple-50 dark:bg-purple-950/40 border-purple-200 dark:border-purple-800/60 text-purple-800 dark:text-purple-300' },
+            { label: 'Remboursements', val: kpis ? `${formatFCFA(kpis.totalRefundsFCFA)} F` : '—', cls: 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-800/60 text-red-800 dark:text-red-300' },
           ].map((k) => (
             <div key={k.label} className={`p-4 rounded-2xl border shadow-2xs ${k.cls}`}>
               <span className="text-[10px] font-bold uppercase opacity-75 block">{k.label}</span>
@@ -275,11 +275,11 @@ export const AdminPricingFinancePanel: React.FC<{
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Commissions & Fees Config */}
-          <form onSubmit={handleSaveCommissions} className="lg:col-span-6 bg-white p-5 rounded-3xl border border-slate-200 shadow-2xs space-y-4 text-xs">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <form onSubmit={handleSaveCommissions} className="lg:col-span-6 bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-4 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <div>
-                <h3 className="text-sm font-extrabold text-slate-900">Barème Commissions &amp; Frais Plateforme</h3>
-                <p className="text-slate-500">Taux appliqués aux nouvelles courses &amp; retraits</p>
+                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">Barème Commissions &amp; Frais Plateforme</h3>
+                <p className="text-slate-500 dark:text-slate-400">Taux appliqués aux nouvelles courses &amp; retraits</p>
               </div>
               {canManageFinance && (
                 <button
@@ -294,7 +294,7 @@ export const AdminPricingFinancePanel: React.FC<{
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Commission générale plateforme (%)</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Commission générale plateforme (%)</label>
                 <input
                   type="number"
                   min={0}
@@ -302,11 +302,11 @@ export const AdminPricingFinancePanel: React.FC<{
                   step={0.5}
                   value={commForm.platformCommissionPercent}
                   onChange={(e) => setCommForm({ ...commForm, platformCommissionPercent: Number(e.target.value) })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Commission vendeur (%)</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Commission vendeur (%)</label>
                 <input
                   type="number"
                   min={0}
@@ -314,11 +314,11 @@ export const AdminPricingFinancePanel: React.FC<{
                   step={0.5}
                   value={commForm.vendorCommissionPercent}
                   onChange={(e) => setCommForm({ ...commForm, vendorCommissionPercent: Number(e.target.value) })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Commission livreur (%)</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Commission livreur (%)</label>
                 <input
                   type="number"
                   min={0}
@@ -326,11 +326,11 @@ export const AdminPricingFinancePanel: React.FC<{
                   step={0.5}
                   value={commForm.courierCommissionPercent}
                   onChange={(e) => setCommForm({ ...commForm, courierCommissionPercent: Number(e.target.value) })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Frais de service (%)</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Frais de service (%)</label>
                 <input
                   type="number"
                   min={0}
@@ -338,11 +338,11 @@ export const AdminPricingFinancePanel: React.FC<{
                   step={0.5}
                   value={commForm.serviceFeePercent}
                   onChange={(e) => setCommForm({ ...commForm, serviceFeePercent: Number(e.target.value) })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Frais de retrait (%)</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Frais de retrait (%)</label>
                 <input
                   type="number"
                   min={0}
@@ -350,36 +350,36 @@ export const AdminPricingFinancePanel: React.FC<{
                   step={0.5}
                   value={commForm.withdrawalFeePercent}
                   onChange={(e) => setCommForm({ ...commForm, withdrawalFeePercent: Number(e.target.value) })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Frais fixe retrait (FCFA)</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Frais fixe retrait (FCFA)</label>
                 <input
                   type="number"
                   min={0}
                   value={commForm.withdrawalFixedFeeFCFA}
                   onChange={(e) => setCommForm({ ...commForm, withdrawalFixedFeeFCFA: Number(e.target.value) })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
             </div>
           </form>
 
           {/* Transactional Idempotent Refund Form */}
-          <form onSubmit={handleExecuteRefund} className="lg:col-span-6 bg-white p-5 rounded-3xl border border-slate-200 shadow-2xs space-y-4 text-xs">
-            <div className="border-b border-slate-100 pb-3">
-              <h3 className="text-sm font-extrabold text-red-700">Remboursement Transactionnel Sécurisé</h3>
-              <p className="text-slate-500">Crédit atomique du portefeuille bénéficiaire avec écriture au grand livre &amp; journal d’audit</p>
+          <form onSubmit={handleExecuteRefund} className="lg:col-span-6 bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-4 text-xs">
+            <div className="border-b border-slate-100 dark:border-slate-800 pb-3">
+              <h3 className="text-sm font-extrabold text-red-700 dark:text-red-400">Remboursement Transactionnel Sécurisé</h3>
+              <p className="text-slate-500 dark:text-slate-400">Crédit atomique du portefeuille bénéficiaire avec écriture au grand livre &amp; journal d’audit</p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Bénéficiaire (Vendeur ou Livreur) *</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Bénéficiaire (Vendeur ou Livreur) *</label>
                 <select
                   required
                   value={refundForm.targetUid}
                   onChange={(e) => setRefundForm({ ...refundForm, targetUid: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl font-bold"
                 >
                   <option value="">-- Sélectionner un compte --</option>
                   {merchants.map((m) => (
@@ -395,25 +395,25 @@ export const AdminPricingFinancePanel: React.FC<{
                 </select>
               </div>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Montant (FCFA) *</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Montant (FCFA) *</label>
                 <input
                   type="number"
                   required
                   min={50}
                   value={refundForm.amountFCFA}
                   onChange={(e) => setRefundForm({ ...refundForm, amountFCFA: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl font-bold"
                 />
               </div>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Référence course payée *</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Référence course payée *</label>
                 <input
                   required
                   list="refund-orders-list"
                   value={refundForm.orderId}
                   onChange={(e) => setRefundForm({ ...refundForm, orderId: e.target.value })}
                   placeholder="#LL-..."
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
                 <datalist id="refund-orders-list">
                   {deliveries.slice(0, 40).map((d) => (
@@ -422,13 +422,13 @@ export const AdminPricingFinancePanel: React.FC<{
                 </datalist>
               </div>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Motif officiel *</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Motif officiel *</label>
                 <input
                   required
                   value={refundForm.reason}
                   onChange={(e) => setRefundForm({ ...refundForm, reason: e.target.value })}
                   placeholder="Ex: Surfacturation / Colis annulé"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
             </div>
@@ -445,9 +445,9 @@ export const AdminPricingFinancePanel: React.FC<{
         </div>
 
         {/* Ledger & Export */}
-        <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-2xs space-y-4 text-xs">
+        <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-4 text-xs">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-extrabold text-slate-900">
+            <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
               Journal des Transactions &amp; Remboursements ({(normalizedFinance?.transactions || []).length})
             </h3>
             <button
@@ -468,14 +468,14 @@ export const AdminPricingFinancePanel: React.FC<{
                   rows
                 );
               }}
-              className="px-3 py-1.5 bg-slate-900 text-white font-bold rounded-xl cursor-pointer"
+              className="px-3 py-1.5 bg-slate-900 dark:bg-slate-800 dark:hover:bg-slate-700 text-white font-bold rounded-xl cursor-pointer"
             >
               Export CSV Financier
             </button>
           </div>
           <div className="overflow-x-auto max-h-72">
             <table className="w-full text-left">
-              <thead className="bg-slate-50 border-b border-slate-200 text-[10px] uppercase text-slate-500">
+              <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-700 text-[10px] uppercase text-slate-500 dark:text-slate-400">
                 <tr>
                   <th className="px-3 py-2">Réf</th>
                   <th className="px-3 py-2">Compte</th>
@@ -484,21 +484,21 @@ export const AdminPricingFinancePanel: React.FC<{
                   <th className="px-3 py-2 text-right">Montant</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {(normalizedFinance?.transactions || []).map((tx) => (
                   <tr key={tx.id}>
-                    <td className="px-3 py-2 font-mono text-[11px]">{tx.id}</td>
-                    <td className="px-3 py-2">{tx.uid}</td>
-                    <td className="px-3 py-2 font-bold">{tx.type}</td>
-                    <td className="px-3 py-2 text-slate-600">{tx.note}</td>
-                    <td className={`px-3 py-2 text-right font-extrabold ${tx.direction === 'credit' ? 'text-emerald-700' : 'text-red-700'}`}>
+                    <td className="px-3 py-2 font-mono text-[11px] dark:text-slate-300">{tx.id}</td>
+                    <td className="px-3 py-2 dark:text-slate-200">{tx.uid}</td>
+                    <td className="px-3 py-2 font-bold dark:text-white">{tx.type}</td>
+                    <td className="px-3 py-2 text-slate-600 dark:text-slate-400">{tx.note}</td>
+                    <td className={`px-3 py-2 text-right font-extrabold ${tx.direction === 'credit' ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'}`}>
                       {tx.direction === 'credit' ? '+' : '-'}{formatFCFA(tx.amountFCFA)} F
                     </td>
                   </tr>
                 ))}
                 {(!normalizedFinance || normalizedFinance.transactions.length === 0) && (
                   <tr>
-                    <td colSpan={5} className="p-6 text-center text-slate-400">
+                    <td colSpan={5} className="p-6 text-center text-slate-400 dark:text-slate-500">
                       {financeError ? 'Données indisponibles suite à une erreur serveur.' : 'Aucune transaction enregistrée dans le grand livre.'}
                     </td>
                   </tr>
@@ -514,8 +514,8 @@ export const AdminPricingFinancePanel: React.FC<{
   // MODE === 'pricing'
   return (
     <form onSubmit={handleSavePricing} className="space-y-6 animate-in fade-in duration-200">
-      <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="text-xs text-amber-950">
+      <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="text-xs text-amber-950 dark:text-amber-200">
           <p className="font-extrabold">Protection Historique des Commandes Activée</p>
           <p>
             Chaque modification des tarifs s’applique immédiatement aux <strong>nouvelles</strong> livraisons. Les courses déjà créées conservent définitivement leur <code className="font-mono">pricingSnapshot</code> d’origine.
@@ -525,7 +525,7 @@ export const AdminPricingFinancePanel: React.FC<{
           <button
             type="submit"
             disabled={isSaving}
-            className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-amber-300 font-extrabold rounded-xl text-xs shadow-sm cursor-pointer shrink-0 disabled:opacity-50"
+            className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 dark:bg-amber-400 dark:hover:bg-amber-300 text-amber-300 dark:text-slate-950 font-extrabold rounded-xl text-xs shadow-sm cursor-pointer shrink-0 disabled:opacity-50"
           >
             {isSaving ? 'Sauvegarde...' : 'Enregistrer toute la tarification'}
           </button>
@@ -535,108 +535,108 @@ export const AdminPricingFinancePanel: React.FC<{
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left: Core Per-Km & Surcharges + Tiers */}
         <div className="lg:col-span-7 space-y-5 text-xs">
-          <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-2xs space-y-4">
-            <h3 className="text-sm font-extrabold text-slate-900">1. Tarifs de base au kilomètre &amp; Plafonds</h3>
+          <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-4">
+            <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">1. Tarifs de base au kilomètre &amp; Plafonds</h3>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Prix / km (FCFA)</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Prix / km (FCFA)</label>
                 <input
                   type="number"
                   min={0}
                   value={pricingForm.pricePerKmFCFA}
                   onChange={(e) => setPricingForm({ ...pricingForm, pricePerKmFCFA: Number(e.target.value), extraPerKmFCFA: Number(e.target.value) })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl font-bold"
                 />
               </div>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Minimum (FCFA)</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Minimum (FCFA)</label>
                 <input
                   type="number"
                   min={50}
                   value={pricingForm.minDeliveryFeeFCFA}
                   onChange={(e) => setPricingForm({ ...pricingForm, minDeliveryFeeFCFA: Number(e.target.value), baseFeeFCFA: Number(e.target.value) })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Maximum (FCFA)</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Maximum (FCFA)</label>
                 <input
                   type="number"
                   min={500}
                   value={pricingForm.maxDeliveryFeeFCFA}
                   onChange={(e) => setPricingForm({ ...pricingForm, maxDeliveryFeeFCFA: Number(e.target.value) })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Prise en charge fixe</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Prise en charge fixe</label>
                 <input
                   type="number"
                   min={0}
                   value={pricingForm.fixedPickupFeeFCFA}
                   onChange={(e) => setPricingForm({ ...pricingForm, fixedPickupFeeFCFA: Number(e.target.value) })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Palier arrondi (FCFA)</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Palier arrondi (FCFA)</label>
                 <input
                   type="number"
                   min={1}
                   value={pricingForm.roundingStepFCFA}
                   onChange={(e) => setPricingForm({ ...pricingForm, roundingStepFCFA: Number(e.target.value) || 50 })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Supplément fragile</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Supplément fragile</label>
                 <input
                   type="number"
                   min={0}
                   value={pricingForm.fragileSurchargeFCFA}
                   onChange={(e) => setPricingForm({ ...pricingForm, fragileSurchargeFCFA: Number(e.target.value) })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Suppl. poids &gt;5kg (/kg)</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Suppl. poids &gt;5kg (/kg)</label>
                 <input
                   type="number"
                   min={0}
                   value={pricingForm.weightSurchargePerKgFCFA}
                   onChange={(e) => setPricingForm({ ...pricingForm, weightSurchargePerKgFCFA: Number(e.target.value) })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Majoration Nuit/Pointe (%)</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Majoration Nuit/Pointe (%)</label>
                 <input
                   type="number"
                   min={0}
                   max={100}
                   value={pricingForm.nightOrPeakSurchargePercent}
                   onChange={(e) => setPricingForm({ ...pricingForm, nightOrPeakSurchargePercent: Number(e.target.value) })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
             </div>
           </div>
 
           {/* Tranches de distance */}
-          <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-2xs space-y-3">
+          <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-extrabold text-slate-900">2. Tranches de Distance</h3>
-              <button type="button" onClick={addTier} className="px-3 py-1 bg-blue-50 text-blue-700 font-bold rounded-xl cursor-pointer">
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">2. Tranches de Distance</h3>
+              <button type="button" onClick={addTier} className="px-3 py-1 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-bold rounded-xl cursor-pointer">
                 + Ajouter tranche
               </button>
             </div>
             <div className="space-y-2">
               {pricingForm.distanceTiers.map((tier, idx) => (
-                <div key={tier.id} className="grid grid-cols-12 gap-2 items-center p-2.5 bg-slate-50 rounded-xl border border-slate-200">
+                <div key={tier.id} className="grid grid-cols-12 gap-2 items-center p-2.5 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700">
                   <input
                     value={tier.label}
                     onChange={(e) => updateTier(idx, { label: e.target.value })}
-                    className="col-span-4 px-2 py-1 border border-slate-300 rounded-lg bg-white"
+                    className="col-span-4 px-2 py-1 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 dark:text-slate-100"
                     placeholder="Libellé"
                   />
                   <input
@@ -644,7 +644,7 @@ export const AdminPricingFinancePanel: React.FC<{
                     min={0}
                     value={tier.minKm}
                     onChange={(e) => updateTier(idx, { minKm: Number(e.target.value) })}
-                    className="col-span-2 px-2 py-1 border border-slate-300 rounded-lg bg-white"
+                    className="col-span-2 px-2 py-1 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 dark:text-slate-100"
                     placeholder="Min km"
                   />
                   <input
@@ -652,7 +652,7 @@ export const AdminPricingFinancePanel: React.FC<{
                     min={0}
                     value={tier.maxKm ?? ''}
                     onChange={(e) => updateTier(idx, { maxKm: e.target.value === '' ? null : Number(e.target.value) })}
-                    className="col-span-2 px-2 py-1 border border-slate-300 rounded-lg bg-white"
+                    className="col-span-2 px-2 py-1 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 dark:text-slate-100"
                     placeholder="Max (∞)"
                   />
                   <input
@@ -660,13 +660,13 @@ export const AdminPricingFinancePanel: React.FC<{
                     min={0}
                     value={tier.ratePerKmFCFA}
                     onChange={(e) => updateTier(idx, { ratePerKmFCFA: Number(e.target.value) })}
-                    className="col-span-2 px-2 py-1 border border-slate-300 rounded-lg bg-white font-bold"
+                    className="col-span-2 px-2 py-1 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 dark:text-slate-100 font-bold"
                     placeholder="F/km"
                   />
                   <button
                     type="button"
                     onClick={() => removeTier(idx)}
-                    className="col-span-2 text-red-600 font-bold cursor-pointer text-center"
+                    className="col-span-2 text-red-600 dark:text-red-400 font-bold cursor-pointer text-center"
                   >
                     Retirer
                   </button>
@@ -676,11 +676,11 @@ export const AdminPricingFinancePanel: React.FC<{
           </div>
 
           {/* Delivery Types & Vehicle Multipliers & Promos */}
-          <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-2xs space-y-4">
-            <h3 className="text-sm font-extrabold text-slate-900">3. Types, Véhicules &amp; Promotions</h3>
+          <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-4">
+            <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">3. Types, Véhicules &amp; Promotions</h3>
             <div className="grid grid-cols-3 gap-3">
               <div>
-                <label className="font-bold text-slate-600 block mb-1">Coeff. Express</label>
+                <label className="font-bold text-slate-600 dark:text-slate-400 block mb-1">Coeff. Express</label>
                 <input
                   type="number"
                   step={0.05}
@@ -692,11 +692,11 @@ export const AdminPricingFinancePanel: React.FC<{
                       deliveryTypes: { ...pricingForm.deliveryTypes, expressMultiplier: Number(e.target.value) },
                     })
                   }
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
               <div>
-                <label className="font-bold text-slate-600 block mb-1">Coeff. Urgent</label>
+                <label className="font-bold text-slate-600 dark:text-slate-400 block mb-1">Coeff. Urgent</label>
                 <input
                   type="number"
                   step={0.05}
@@ -708,11 +708,11 @@ export const AdminPricingFinancePanel: React.FC<{
                       deliveryTypes: { ...pricingForm.deliveryTypes, urgentMultiplier: Number(e.target.value) },
                     })
                   }
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
               <div>
-                <label className="font-bold text-slate-600 block mb-1">Fixe Urgent (FCFA)</label>
+                <label className="font-bold text-slate-600 dark:text-slate-400 block mb-1">Fixe Urgent (FCFA)</label>
                 <input
                   type="number"
                   min={0}
@@ -723,7 +723,7 @@ export const AdminPricingFinancePanel: React.FC<{
                       deliveryTypes: { ...pricingForm.deliveryTypes, urgentFixedExtraFCFA: Number(e.target.value) },
                     })
                   }
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
             </div>
@@ -731,7 +731,7 @@ export const AdminPricingFinancePanel: React.FC<{
             <div className="grid grid-cols-4 gap-2">
               {(['moto', 'tricycle', 'voiture', 'camionnette'] as const).map((v) => (
                 <div key={v}>
-                  <label className="font-bold text-slate-600 capitalize block mb-1">{v} (x)</label>
+                  <label className="font-bold text-slate-600 dark:text-slate-400 capitalize block mb-1">{v} (x)</label>
                   <input
                     type="number"
                     step={0.05}
@@ -743,41 +743,41 @@ export const AdminPricingFinancePanel: React.FC<{
                         vehicleMultipliers: { ...pricingForm.vehicleMultipliers, [v]: Number(e.target.value) },
                       })
                     }
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl"
+                    className="w-full px-2.5 py-1.5 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                   />
                 </div>
               ))}
             </div>
 
-            <div className="grid grid-cols-3 gap-3 pt-2 border-t border-slate-100">
+            <div className="grid grid-cols-3 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
               <div>
-                <label className="font-bold text-slate-600 block mb-1">Code Promo Actif</label>
+                <label className="font-bold text-slate-600 dark:text-slate-400 block mb-1">Code Promo Actif</label>
                 <input
                   value={pricingForm.activePromoCode}
                   onChange={(e) => setPricingForm({ ...pricingForm, activePromoCode: e.target.value.toUpperCase() })}
                   placeholder="EX: LIVRA10"
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-xl font-mono"
+                  className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl font-mono"
                 />
               </div>
               <div>
-                <label className="font-bold text-slate-600 block mb-1">Réduction (%)</label>
+                <label className="font-bold text-slate-600 dark:text-slate-400 block mb-1">Réduction (%)</label>
                 <input
                   type="number"
                   min={0}
                   max={80}
                   value={pricingForm.promoDiscountPercent}
                   onChange={(e) => setPricingForm({ ...pricingForm, promoDiscountPercent: Number(e.target.value) })}
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
               <div>
-                <label className="font-bold text-slate-600 block mb-1">Plafond promo (F)</label>
+                <label className="font-bold text-slate-600 dark:text-slate-400 block mb-1">Plafond promo (F)</label>
                 <input
                   type="number"
                   min={0}
                   value={pricingForm.promoMaxDiscountFCFA}
                   onChange={(e) => setPricingForm({ ...pricingForm, promoMaxDiscountFCFA: Number(e.target.value) })}
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
             </div>
@@ -786,15 +786,15 @@ export const AdminPricingFinancePanel: React.FC<{
 
         {/* Right: General Courier Remuneration + Live Simulator */}
         <div className="lg:col-span-5 space-y-5 text-xs">
-          <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-2xs space-y-3">
-            <h3 className="text-sm font-extrabold text-slate-900">4. Rémunération Générale des Livreurs</h3>
-            <p className="text-slate-500">Appliquée par défaut à tous les livreurs sauf dérogation individuelle.</p>
+          <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-3">
+            <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">4. Rémunération Générale des Livreurs</h3>
+            <p className="text-slate-500 dark:text-slate-400">Appliquée par défaut à tous les livreurs sauf dérogation individuelle.</p>
             <div>
-              <label className="font-bold text-slate-700 block mb-1">Mode de calcul</label>
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Mode de calcul</label>
               <select
                 value={remunForm.mode}
                 onChange={(e) => setRemunForm({ ...remunForm, mode: e.target.value as any })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold"
+                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl font-bold"
               >
                 <option value="percentage_of_fee">Pourcentage du tarif course</option>
                 <option value="per_km_plus_base">Forfait fixe + Tarif / km livreur</option>
@@ -802,44 +802,44 @@ export const AdminPricingFinancePanel: React.FC<{
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Part livreur (%)</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Part livreur (%)</label>
                 <input
                   type="number"
                   min={10}
                   max={100}
                   value={remunForm.courierSharePercent}
                   onChange={(e) => setRemunForm({ ...remunForm, courierSharePercent: Number(e.target.value) })}
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Tarif / km livreur (F)</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Tarif / km livreur (F)</label>
                 <input
                   type="number"
                   min={0}
                   value={remunForm.perKmFCFA}
                   onChange={(e) => setRemunForm({ ...remunForm, perKmFCFA: Number(e.target.value) })}
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Minimum garanti (F)</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Minimum garanti (F)</label>
                 <input
                   type="number"
                   min={50}
                   value={remunForm.minEarningFCFA}
                   onChange={(e) => setRemunForm({ ...remunForm, minEarningFCFA: Number(e.target.value) })}
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Bonus pointe / course</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Bonus pointe / course</label>
                 <input
                   type="number"
                   min={0}
                   value={remunForm.peakBonusFCFA}
                   onChange={(e) => setRemunForm({ ...remunForm, peakBonusFCFA: Number(e.target.value) })}
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-xl"
+                  className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                 />
               </div>
             </div>

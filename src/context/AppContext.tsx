@@ -53,6 +53,7 @@ import {
   applyThemeToDocument,
 } from '../utils/themeUtils';
 import { sendPlatformNotification, sendKycSubmissionEmail, notifyClientDeliveryOtp } from '../services/emailService';
+import { isSingleSidedIdType } from '../utils/kycSlots';
 
 const secureRandomInt = (min: number, maxExclusive: number): number => {
   const span = Math.max(1, maxExclusive - min);
@@ -5313,14 +5314,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
-    // KYC-STEP-B : Téléversement privé des justificatifs (pièce d'identité obligatoire, permis recto/verso facultatif)
-    const slotOrder: KycDocumentSlotKey[] = [
-      'idFront',
-      'idBack',
-      'drivingLicenseFront',
-      'drivingLicenseBack',
-    ];
-    const requiredSlots = new Set<KycDocumentSlotKey>(['idFront', 'idBack']);
+    // KYC-STEP-B : Téléversement privé des justificatifs (CIP = 1 face unique, autres pièces = recto/verso, permis facultatif)
+    const isSingleFaceId = isSingleSidedIdType(data.idType);
+    const slotOrder: KycDocumentSlotKey[] = isSingleFaceId
+      ? ['idFront', 'drivingLicenseFront', 'drivingLicenseBack']
+      : ['idFront', 'idBack', 'drivingLicenseFront', 'drivingLicenseBack'];
+    const requiredSlots = new Set<KycDocumentSlotKey>(
+      isSingleFaceId ? ['idFront'] : ['idFront', 'idBack']
+    );
     const slotToDocType: Record<KycDocumentSlotKey, KycStorageDocType> = {
       idFront: 'id_front',
       idBack: 'id_back',
@@ -5328,7 +5329,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       drivingLicenseBack: 'driving_license_back',
     };
     const slotLabels: Record<KycDocumentSlotKey, string> = {
-      idFront: "Recto de la pièce d'identité",
+      idFront: isSingleFaceId ? 'Face unique du CIP' : "Recto de la pièce d'identité",
       idBack: "Verso de la pièce d'identité",
       drivingLicenseFront: 'Recto du permis de conduire',
       drivingLicenseBack: 'Verso du permis de conduire',
@@ -5438,9 +5439,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const idFrontMeta = finalDocsMeta.idFront!;
+    if (!isSingleFaceId && !finalDocsMeta.idBack) {
+      throw createKYCStepError(
+        'KYC-STEP-B',
+        `Justificatif obligatoire manquant : ${slotLabels.idBack}.`,
+        { uploadedAssetsBySlot }
+      );
+    }
     const firestoreDocumentsPayload: Record<string, KycUploadedDocumentMeta> = {
-      idFront: finalDocsMeta.idFront!,
-      idBack: finalDocsMeta.idBack!,
+      idFront: idFrontMeta,
+      ...(!isSingleFaceId && finalDocsMeta.idBack ? { idBack: finalDocsMeta.idBack } : {}),
       ...(finalDocsMeta.drivingLicenseFront ? { drivingLicenseFront: finalDocsMeta.drivingLicenseFront } : {}),
       ...(finalDocsMeta.drivingLicenseBack ? { drivingLicenseBack: finalDocsMeta.drivingLicenseBack } : {}),
     };

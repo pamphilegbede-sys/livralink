@@ -221,61 +221,61 @@ export const LivreurWallet: React.FC = () => {
 
           {/* 3 Metric Cards */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-xs space-y-1">
-              <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
+            <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-1">
+              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold">
                 <span>REVENUS COURSES JOUR</span>
-                <span className="p-1.5 bg-blue-50 text-blue-600 rounded-lg inline-flex items-center justify-center">
+                <span className="p-1.5 bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 rounded-lg inline-flex items-center justify-center">
                   <Bike className="w-4 h-4" />
                 </span>
               </div>
-              <div className="text-2xl font-black text-slate-900">
-                {totalEarnedMonth.toLocaleString('fr-FR')} <span className="text-xs text-slate-400">FCFA</span>
+              <div className="text-2xl font-black text-slate-900 dark:text-white">
+                {totalEarnedMonth.toLocaleString('fr-FR')} <span className="text-xs text-slate-400 dark:text-slate-500">FCFA</span>
               </div>
-              <p className="text-[11px] text-emerald-600 font-bold">
+              <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold">
                 {myCompletedDeliveries.length > 0 ? '+100% revenus conservés' : '0 FCFA pour le moment'}
               </p>
             </div>
 
-            <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-xs space-y-1">
-              <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
+            <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-1">
+              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold">
                 <span>ENCAISSEMENTS MARCHAND (COD)</span>
-                <span className="p-1.5 bg-amber-50 text-amber-600 rounded-lg inline-flex items-center justify-center">
+                <span className="p-1.5 bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 rounded-lg inline-flex items-center justify-center">
                   <CreditCard className="w-4 h-4" />
                 </span>
               </div>
-              <div className="text-2xl font-black text-amber-700">
-                {pendingCODToReturn.toLocaleString('fr-FR')} <span className="text-xs text-slate-400">FCFA</span>
+              <div className="text-2xl font-black text-amber-700 dark:text-amber-400">
+                {pendingCODToReturn.toLocaleString('fr-FR')} <span className="text-xs text-slate-400 dark:text-slate-500">FCFA</span>
               </div>
-              <p className="text-[11px] text-slate-500 font-medium">À reverser aux commerçants partenaires</p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">À reverser aux commerçants partenaires</p>
             </div>
 
-            <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-xs space-y-1">
-              <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
+            <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-1">
+              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold">
                 <span>COMMISSION PLATEFORME</span>
-                <span className="p-1.5 bg-emerald-50 text-emerald-600 rounded-lg inline-flex items-center justify-center">
+                <span className="p-1.5 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 rounded-lg inline-flex items-center justify-center">
                   <PiggyBank className="w-4 h-4" />
                 </span>
               </div>
-              <div className="text-2xl font-black text-emerald-700">0% <span className="text-xs font-bold text-emerald-600">(0 FCFA)</span></div>
-              <p className="text-[11px] text-emerald-700 font-bold">100% de la course vous revient intégralement</p>
+              <div className="text-2xl font-black text-emerald-700 dark:text-emerald-400">0% <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">(0 FCFA)</span></div>
+              <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-bold">100% de la course vous revient intégralement</p>
             </div>
           </div>
 
           {/* Transactions History */}
-          <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-4">
+          <div className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
               <div>
-                <h3 className="font-bold text-slate-900 text-sm">Historique des Transactions &amp; Règlements</h3>
-                <p className="text-xs text-slate-500">Revenus de courses et virements Mobile Money</p>
+                <h3 className="font-bold text-slate-900 dark:text-white text-sm">Historique des Transactions &amp; Règlements</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Revenus de courses et virements Mobile Money</p>
               </div>
-              <span className="px-3 py-1 bg-slate-100 text-slate-700 rounded-xl text-xs font-bold shrink-0">
+              <span className="px-3 py-1 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-bold shrink-0">
                 {myDeliveries.length} transaction{myDeliveries.length > 1 ? 's' : ''}
               </span>
             </div>
 
             <div className="space-y-3">
               {myDeliveries.length === 0 ? (
-                <div className="py-8 text-center text-xs text-slate-400 space-y-1">
+                <div className="py-8 text-center text-xs text-slate-400 dark:text-slate-500 space-y-1">
                   <p className="font-semibold text-slate-700 dark:text-slate-300">Aucune transaction pour ce livreur</p>
                   <p>Vos revenus de courses réelles apparaîtront ici au fur et à mesure.</p>
                 </div>
@@ -286,21 +286,21 @@ export const LivreurWallet: React.FC = () => {
                   const amountText = `+${(d.deliveryFee ?? 0).toLocaleString('fr-FR')} FCFA`;
 
                   return (
-                    <div key={d.id} className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-100 hover:border-slate-200 transition-colors">
+                    <div key={d.id} className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 hover:border-slate-200 dark:hover:border-slate-700 transition-colors">
                       <div className="flex items-center gap-3 min-w-0 flex-1">
-                        <span className={`w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0 ${isEarning ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-100 text-blue-700'}`}>
+                        <span className={`w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0 ${isEarning ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400' : 'bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-400'}`}>
                           {isEarning ? <ArrowDown className="w-4 h-4" /> : <ArrowUp className="w-4 h-4" />}
                         </span>
                         <div className="min-w-0 flex-1">
-                          <div className="text-xs font-bold text-slate-900 truncate">Course #{d.id} - {d.pickupLocation?.commune || 'Cotonou'}</div>
-                          <div className="text-[10px] text-slate-500 font-mono mt-0.5">{d.createdAt || 'Récemment'} • Réf : {txId}</div>
+                          <div className="text-xs font-bold text-slate-900 dark:text-white truncate">Course #{d.id} - {d.pickupLocation?.commune || 'Cotonou'}</div>
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono mt-0.5">{d.createdAt || 'Récemment'} • Réf : {txId}</div>
                         </div>
                       </div>
                       <div className="text-right shrink-0">
-                        <div className={`text-xs sm:text-sm font-black font-mono ${isEarning ? 'text-emerald-700' : 'text-slate-900'}`}>
+                        <div className={`text-xs sm:text-sm font-black font-mono ${isEarning ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}`}>
                           {amountText}
                         </div>
-                        <span className="text-[10px] font-bold text-slate-400 block">{d.status === 'livree' ? 'Encaissé' : 'En cours'}</span>
+                        <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 block">{d.status === 'livree' ? 'Encaissé' : 'En cours'}</span>
                       </div>
                     </div>
                   );

@@ -222,65 +222,65 @@ export const VendeurReports: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {/* Chiffre d'Affaires COD */}
             <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-2">
-              <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
+              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold">
                 <span>TOTAL ENCAISSÉ (COD)</span>
-                <span className="p-1.5 bg-emerald-50 text-emerald-600 rounded-lg inline-flex">
+                <span className="p-1.5 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 rounded-lg inline-flex">
                   <Banknote className="w-4 h-4" />
                 </span>
               </div>
-              <div className="text-xl sm:text-2xl lg:text-3xl font-black text-slate-900 leading-tight">
-                {totalCODCollected.toLocaleString('fr-FR')} <span className="text-xs font-bold text-slate-400">FCFA</span>
+              <div className="text-xl sm:text-2xl lg:text-3xl font-black text-slate-900 dark:text-white leading-tight">
+                {totalCODCollected.toLocaleString('fr-FR')} <span className="text-xs font-bold text-slate-400 dark:text-slate-500">FCFA</span>
               </div>
-              <div className="flex items-center gap-1 text-xs text-emerald-600 font-bold">
+              <div className="flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 font-bold">
                 <BadgeCheck className="w-3.5 h-3.5" />
                 <span>{deliveredOrders} commande{deliveredOrders > 1 ? 's' : ''} livrée{deliveredOrders > 1 ? 's' : ''}</span>
               </div>
             </div>
 
             {/* Taux de Réussite */}
-            <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-xs space-y-2">
-              <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
+            <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-2">
+              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold">
                 <span>TAUX DE RÉUSSITE</span>
-                <span className="p-1.5 bg-blue-50 text-blue-600 rounded-lg inline-flex">
+                <span className="p-1.5 bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 rounded-lg inline-flex">
                   <CheckCircle2 className="w-4 h-4" />
                 </span>
               </div>
-              <div className="text-xl sm:text-2xl lg:text-3xl font-black text-blue-900 leading-tight">
+              <div className="text-xl sm:text-2xl lg:text-3xl font-black text-blue-900 dark:text-blue-300 leading-tight">
                 {deliverySuccessRate}%
               </div>
-              <p className="text-[11px] text-slate-500 font-medium">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
                 {deliveredOrders} livrées avec preuve POD conforme
               </p>
             </div>
 
             {/* Total Courses */}
-            <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-xs space-y-2">
-              <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
+            <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-2">
+              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold">
                 <span>EXPÉDITIONS TRAITÉES</span>
-                <span className="p-1.5 bg-indigo-50 text-indigo-600 rounded-lg inline-flex">
+                <span className="p-1.5 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 rounded-lg inline-flex">
                   <Truck className="w-4 h-4" />
                 </span>
               </div>
-              <div className="text-xl sm:text-2xl lg:text-3xl font-black text-slate-900 leading-tight">
+              <div className="text-xl sm:text-2xl lg:text-3xl font-black text-slate-900 dark:text-white leading-tight">
                 {totalOrders}
               </div>
-              <p className="text-[11px] text-indigo-600 font-semibold">
+              <p className="text-[11px] text-indigo-600 dark:text-indigo-400 font-semibold">
                 {Math.max(0, totalOrders - deliveredOrders)} en cours / attente · {deliveredOrders} livrée{deliveredOrders > 1 ? 's' : ''}
               </p>
             </div>
 
             {/* Frais Logistiques */}
-            <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-xs space-y-2">
-              <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
+            <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-2">
+              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold">
                 <span>BUDGET LIVRAISON</span>
-                <span className="p-1.5 bg-amber-50 text-amber-600 rounded-lg inline-flex">
+                <span className="p-1.5 bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 rounded-lg inline-flex">
                   <Receipt className="w-4 h-4" />
                 </span>
               </div>
-              <div className="text-xl sm:text-2xl lg:text-3xl font-black text-slate-900 leading-tight">
-                {totalDeliveryFees.toLocaleString('fr-FR')} <span className="text-xs font-bold text-slate-400">FCFA</span>
+              <div className="text-xl sm:text-2xl lg:text-3xl font-black text-slate-900 dark:text-white leading-tight">
+                {totalDeliveryFees.toLocaleString('fr-FR')} <span className="text-xs font-bold text-slate-400 dark:text-slate-500">FCFA</span>
               </div>
-              <p className="text-[11px] text-amber-700 font-medium">
+              <p className="text-[11px] text-amber-700 dark:text-amber-400 font-medium">
                 Commission LivraLink : 0% (Offre de lancement)
               </p>
             </div>
@@ -289,39 +289,39 @@ export const VendeurReports: React.FC = () => {
           {/* Breakdown Charts Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Performance par Canal Social & E-commerce */}
-            <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-4">
+            <div className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <h3 className="font-bold text-slate-900 text-sm">Ventes par Canal d'Acquisition</h3>
-                  <p className="text-xs text-slate-500">Volume de commandes expédiées par réseau</p>
+                  <h3 className="font-bold text-slate-900 dark:text-white text-sm">Ventes par Canal d'Acquisition</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Volume de commandes expédiées par réseau</p>
                 </div>
-                <span className="p-2 bg-slate-50 rounded-xl text-slate-600 inline-flex">
+                <span className="p-2 bg-slate-50 dark:bg-slate-800 rounded-xl text-slate-600 dark:text-slate-300 inline-flex">
                   <Share2 className="w-4 h-4" />
                 </span>
               </div>
 
               <div className="space-y-3.5 pt-2">
                 {Object.keys(channelCounts).length === 0 ? (
-                  <div className="py-6 text-center text-xs text-slate-400">
+                  <div className="py-6 text-center text-xs text-slate-400 dark:text-slate-500">
                     <p className="font-semibold text-slate-700 dark:text-slate-300">Aucune expédition pour le moment</p>
                     <p>Vos ventes par canal s'afficheront au fur et à mesure.</p>
                   </div>
                 ) : (
                   Object.entries(channelCounts).map(([ch, vol], idx) => {
                     const pct = totalChannelVolume > 0 ? Math.round((vol / totalChannelVolume) * 100) : 0;
-                    const colors = ['bg-emerald-500', 'bg-pink-500', 'bg-slate-900', 'bg-blue-500'];
+                    const colors = ['bg-emerald-500', 'bg-pink-500', 'bg-slate-900 dark:bg-slate-400', 'bg-blue-500'];
                     const color = colors[idx % colors.length];
 
                     return (
                       <div key={ch}>
-                        <div className="flex items-center justify-between text-xs font-semibold text-slate-700 mb-1">
+                        <div className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                           <span className="flex items-center gap-1.5">
                             <span className={`w-2.5 h-2.5 rounded-full ${color}`}></span>
                             <span>{ch} ({pct}%)</span>
                           </span>
-                          <span className="font-bold text-slate-900">{vol.toLocaleString('fr-FR')} FCFA</span>
+                          <span className="font-bold text-slate-900 dark:text-white">{vol.toLocaleString('fr-FR')} FCFA</span>
                         </div>
-                        <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
+                        <div className="w-full bg-slate-100 dark:bg-slate-800 h-2.5 rounded-full overflow-hidden">
                           <div className={`${color} h-full rounded-full`} style={{ width: `${pct}%` }}></div>
                         </div>
                       </div>
@@ -332,20 +332,20 @@ export const VendeurReports: React.FC = () => {
             </div>
 
             {/* Répartition par Zone Géographique */}
-            <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-4">
+            <div className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <h3 className="font-bold text-slate-900 text-sm">Top Communes de Destination</h3>
-                  <p className="text-xs text-slate-500">Concentration géographique de vos acheteurs</p>
+                  <h3 className="font-bold text-slate-900 dark:text-white text-sm">Top Communes de Destination</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Concentration géographique de vos acheteurs</p>
                 </div>
-                <span className="p-2 bg-slate-50 rounded-xl text-slate-600 inline-flex">
+                <span className="p-2 bg-slate-50 dark:bg-slate-800 rounded-xl text-slate-600 dark:text-slate-300 inline-flex">
                   <MapPin className="w-4 h-4" />
                 </span>
               </div>
 
               <div className="space-y-3 pt-2">
                 {sortedCommunes.length === 0 ? (
-                  <div className="py-6 text-center text-xs text-slate-400">
+                  <div className="py-6 text-center text-xs text-slate-400 dark:text-slate-500">
                     <p className="font-semibold text-slate-700 dark:text-slate-300">Aucune zone enregistrée</p>
                     <p>Vos top communes de livraison apparaîtront après vos premières ventes.</p>
                   </div>
@@ -353,17 +353,17 @@ export const VendeurReports: React.FC = () => {
                   sortedCommunes.map(([commune, count], idx) => {
                     const pct = totalOrders > 0 ? Math.round((count / totalOrders) * 100) : 0;
                     return (
-                      <div key={commune} className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-slate-50 border border-slate-100">
+                      <div key={commune} className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-100 dark:border-slate-700">
                         <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                          <span className="w-7 h-7 rounded-xl bg-blue-100 text-blue-700 font-extrabold text-xs flex items-center justify-center shrink-0">
+                          <span className="w-7 h-7 rounded-xl bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-extrabold text-xs flex items-center justify-center shrink-0">
                             {idx + 1}
                           </span>
                           <div className="min-w-0 flex-1">
-                            <div className="text-xs font-bold text-slate-900 truncate">{commune}</div>
-                            <div className="text-[10px] text-slate-500">{count} commande{count > 1 ? 's' : ''}</div>
+                            <div className="text-xs font-bold text-slate-900 dark:text-white truncate">{commune}</div>
+                            <div className="text-[10px] text-slate-500 dark:text-slate-400">{count} commande{count > 1 ? 's' : ''}</div>
                           </div>
                         </div>
-                        <span className="text-xs font-black text-blue-700 shrink-0 bg-blue-50 px-2 py-1 rounded-lg border border-blue-100">{pct}% des colis</span>
+                        <span className="text-xs font-black text-blue-700 dark:text-blue-300 shrink-0 bg-blue-50 dark:bg-blue-950/50 px-2 py-1 rounded-lg border border-blue-100 dark:border-blue-800">{pct}% des colis</span>
                       </div>
                     );
                   })

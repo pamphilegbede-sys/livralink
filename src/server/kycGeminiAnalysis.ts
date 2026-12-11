@@ -1286,9 +1286,11 @@ export async function runKycGeminiAnalysis(options: RunKycGeminiAnalysisOptions)
   try {
     // 2. Téléchargement privé des documents disponibles depuis Firebase Storage
     const docsMap = kycData.documents && typeof kycData.documents === 'object' ? kycData.documents : {};
+    const isSingleFaceCip = String(kycData.idType || '').trim().toUpperCase() === 'CIP';
     const slotInputs: DownloadedSlotInput[] = [];
 
     for (const def of SLOT_DESCRIPTORS) {
+      const isSlotOptional = Boolean(def.optional) || (isSingleFaceCip && def.slotKey === 'idBack');
       const slotMeta = docsMap[def.slotKey];
       // Rétrocompatibilité lecture pour ancien dossier mono-document ou ancien permis unique
       const resolvedMeta =
@@ -1310,7 +1312,7 @@ export async function runKycGeminiAnalysis(options: RunKycGeminiAnalysisOptions)
           slotKey: def.slotKey,
           docType: def.docType,
           label: def.label,
-          optional: Boolean(def.optional),
+          optional: isSlotOptional,
           presentInDossier: false,
         });
         continue;
@@ -1322,7 +1324,7 @@ export async function runKycGeminiAnalysis(options: RunKycGeminiAnalysisOptions)
           slotKey: def.slotKey,
           docType: def.docType,
           label: def.label,
-          optional: Boolean(def.optional),
+          optional: isSlotOptional,
           presentInDossier: true,
           storagePath,
           preFailureAnomaly: `${def.label} : chemin Storage invalide ou hors périmètre utilisateur.`,
@@ -1338,7 +1340,7 @@ export async function runKycGeminiAnalysis(options: RunKycGeminiAnalysisOptions)
             slotKey: def.slotKey,
             docType: def.docType,
             label: def.label,
-            optional: Boolean(def.optional),
+            optional: isSlotOptional,
             presentInDossier: false,
             storagePath,
             preFailureAnomaly: `${def.label} introuvable dans Firebase Storage.`,
@@ -1355,7 +1357,7 @@ export async function runKycGeminiAnalysis(options: RunKycGeminiAnalysisOptions)
             slotKey: def.slotKey,
             docType: def.docType,
             label: def.label,
-            optional: Boolean(def.optional),
+            optional: isSlotOptional,
             presentInDossier: true,
             storagePath,
             preFailureAnomaly: `${def.label} : format MIME non supporté (${resolvedMime || 'inconnu'}).`,
@@ -1368,7 +1370,7 @@ export async function runKycGeminiAnalysis(options: RunKycGeminiAnalysisOptions)
             slotKey: def.slotKey,
             docType: def.docType,
             label: def.label,
-            optional: Boolean(def.optional),
+            optional: isSlotOptional,
             presentInDossier: true,
             storagePath,
             preFailureAnomaly: `${def.label} : taille invalide (vide ou supérieure à 10 Mo).`,
@@ -1381,7 +1383,7 @@ export async function runKycGeminiAnalysis(options: RunKycGeminiAnalysisOptions)
             slotKey: def.slotKey,
             docType: def.docType,
             label: def.label,
-            optional: Boolean(def.optional),
+            optional: isSlotOptional,
             presentInDossier: true,
             storagePath,
             preFailureAnomaly: `${def.label} : signature binaire corrompue ou non conforme au type ${resolvedMime}.`,
@@ -1393,7 +1395,7 @@ export async function runKycGeminiAnalysis(options: RunKycGeminiAnalysisOptions)
           slotKey: def.slotKey,
           docType: def.docType,
           label: def.label,
-          optional: Boolean(def.optional),
+          optional: isSlotOptional,
           presentInDossier: true,
           storagePath,
           mimeType: resolvedMime,
@@ -1404,7 +1406,7 @@ export async function runKycGeminiAnalysis(options: RunKycGeminiAnalysisOptions)
           slotKey: def.slotKey,
           docType: def.docType,
           label: def.label,
-          optional: Boolean(def.optional),
+          optional: isSlotOptional,
           presentInDossier: true,
           storagePath,
           preFailureAnomaly: `${def.label} : lecture Storage impossible (${redactSensitiveForLogs(storageErr?.message || 'erreur')}).`,
@@ -1450,6 +1452,7 @@ export async function runKycGeminiAnalysis(options: RunKycGeminiAnalysisOptions)
         text: [
           'Analyse les documents KYC fournis ci-après pour ce livreur LivraLink.',
           'Note importante : le permis de conduire (recto et verso) est facultatif ; ne signale aucune erreur si ces emplacements facultatifs sont absents.',
+          "Note importante Bénin : si idType vaut CIP (Certificat d'Identification Personnelle), il s'agit d'une pièce à 1 seule face (idFront uniquement) ; ne signale aucune erreur ni document manquant si idBack est absent.",
           'Données déclarées par le candidat (à comparer avec les pièces) :',
           '<declared_dossier_json>',
           JSON.stringify(declaredMetadata, null, 2),

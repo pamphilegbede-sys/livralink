@@ -292,9 +292,9 @@ export const RegisterPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-full flex-1 flex flex-col justify-between bg-slate-50 text-slate-800 antialiased font-['Plus_Jakarta_Sans']">
+    <div className="min-h-full flex-1 flex flex-col justify-between bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 antialiased font-['Plus_Jakarta_Sans']">
       {/* Top Header - Mobile Optimized */}
-      <header className="w-full bg-white/95 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-40 px-3.5 sm:px-6 py-3 sm:py-4 shadow-2xs">
+      <header className="w-full bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 sticky top-0 z-40 px-3.5 sm:px-6 py-3 sm:py-4 shadow-2xs">
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 sm:gap-3">
             <BackButton />
@@ -309,7 +309,7 @@ export const RegisterPage: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 text-xs">
-            <span className="text-slate-500 hidden md:inline">Déjà inscrit ?</span>
+            <span className="text-slate-500 dark:text-slate-400 hidden md:inline">Déjà inscrit ?</span>
             <button
               onClick={() => {
                 if (selectedRole === 'vendeur') {
@@ -320,7 +320,7 @@ export const RegisterPage: React.FC = () => {
                   setCurrentView('login_livreur');
                 }
               }}
-              className="min-h-[40px] px-3 sm:px-3.5 py-1.5 rounded-xl border border-slate-300 font-semibold text-slate-700 hover:bg-slate-100 active:scale-95 transition-all text-xs whitespace-nowrap shrink-0 flex items-center gap-1.5"
+              className="min-h-[40px] px-3 sm:px-3.5 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition-all text-xs whitespace-nowrap shrink-0 flex items-center gap-1.5"
             >
               <LogIn className="w-3.5 h-3.5" />
               <span>Connexion</span>
@@ -335,28 +335,28 @@ export const RegisterPage: React.FC = () => {
           
           {/* Registration Form Card */}
           <div className="w-full">
-            <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-7 border border-slate-200/90 shadow-sm space-y-4 sm:space-y-5">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl p-4 sm:p-7 border border-slate-200/90 dark:border-slate-800 shadow-sm space-y-4 sm:space-y-5">
               
               {/* Back Shortcut & Card Category */}
               <div className="flex items-center justify-between pb-1">
                 <BackButton variant="subtle" />
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                   Nouveau Compte
                 </span>
               </div>
 
               <div>
-                <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
+                <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">
                   Créer votre compte {platformConfig.general.appName}
                 </h1>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   Rejoignez la plateforme logistique et démarrez en 2 minutes.
                 </p>
               </div>
 
               {/* Role Selection Dual Cards - Balanced & Symmetrical */}
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-1.5">
                   Choisissez votre activité
                 </label>
                 <div className="grid grid-cols-2 gap-2.5">
@@ -365,12 +365,12 @@ export const RegisterPage: React.FC = () => {
                     onClick={() => setSelectedRole('vendeur')}
                     className={`min-h-[80px] p-3 rounded-xl border text-left flex flex-col justify-between transition-all ${
                       selectedRole === 'vendeur'
-                        ? 'border-2 border-blue-600 bg-blue-50/50 shadow-2xs ring-2 ring-blue-600/10'
-                        : 'border-slate-200 bg-white hover:bg-slate-50'
+                        ? 'border-2 border-blue-600 bg-blue-50/50 dark:bg-blue-950/40 shadow-2xs ring-2 ring-blue-600/10'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 hover:bg-slate-50 dark:hover:bg-slate-800'
                     }`}
                   >
                     <div className="flex items-center justify-between w-full">
-                      <span className="w-9 h-9 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+                      <span className="w-9 h-9 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center">
                         <Store className="w-5 h-5" />
                       </span>
                       {selectedRole === 'vendeur' ? (
@@ -378,12 +378,12 @@ export const RegisterPage: React.FC = () => {
                           <Check className="w-3 h-3" strokeWidth={3} />
                         </span>
                       ) : (
-                        <span className="w-4 h-4 rounded-full border border-slate-300"></span>
+                        <span className="w-4 h-4 rounded-full border border-slate-300 dark:border-slate-600"></span>
                       )}
                     </div>
                     <div>
-                      <span className="font-bold text-xs text-slate-900 block truncate">Je suis vendeur</span>
-                      <span className="text-[10px] text-slate-500 block truncate mt-0.5">
+                      <span className="font-bold text-xs text-slate-900 dark:text-white block truncate">Je suis vendeur</span>
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400 block truncate mt-0.5">
                         {featureFlags.allowVendorRegistration ? 'Boutiques & Réseaux' : 'Inscriptions fermées'}
                       </span>
                     </div>
@@ -394,12 +394,12 @@ export const RegisterPage: React.FC = () => {
                     onClick={() => setSelectedRole('livreur')}
                     className={`min-h-[80px] p-3 rounded-xl border text-left flex flex-col justify-between transition-all ${
                       selectedRole === 'livreur'
-                        ? 'border-2 border-emerald-600 bg-emerald-50/50 shadow-2xs ring-2 ring-emerald-600/10'
-                        : 'border-slate-200 bg-white hover:bg-slate-50'
+                        ? 'border-2 border-emerald-600 bg-emerald-50/50 dark:bg-emerald-950/40 shadow-2xs ring-2 ring-emerald-600/10'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 hover:bg-slate-50 dark:hover:bg-slate-800'
                     }`}
                   >
                     <div className="flex items-center justify-between w-full">
-                      <span className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                      <span className="w-9 h-9 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
                         <Bike className="w-5 h-5" />
                       </span>
                       {selectedRole === 'livreur' ? (
@@ -407,12 +407,12 @@ export const RegisterPage: React.FC = () => {
                           <Check className="w-3 h-3" strokeWidth={3} />
                         </span>
                       ) : (
-                        <span className="w-4 h-4 rounded-full border border-slate-300"></span>
+                        <span className="w-4 h-4 rounded-full border border-slate-300 dark:border-slate-600"></span>
                       )}
                     </div>
                     <div>
-                      <span className="font-bold text-xs text-slate-900 block truncate">Je suis livreur</span>
-                      <span className="text-[10px] text-slate-500 block truncate mt-0.5">
+                      <span className="font-bold text-xs text-slate-900 dark:text-white block truncate">Je suis livreur</span>
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400 block truncate mt-0.5">
                         {featureFlags.allowCourierRegistration ? 'Courses & Flotte' : 'Inscriptions fermées'}
                       </span>
                     </div>
@@ -421,8 +421,8 @@ export const RegisterPage: React.FC = () => {
               </div>
 
               {isRegistrationBlockedForRole && (
-                <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-semibold flex items-start gap-2">
-                  <Lock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs font-semibold flex items-start gap-2">
+                  <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                   <span>
                     Les nouvelles inscriptions pour le rôle <strong>{selectedRole}</strong> sont temporairement suspendues par l&apos;administrateur ({platformConfig.emails.supportEmail}).
                   </span>
@@ -434,7 +434,7 @@ export const RegisterPage: React.FC = () => {
                 type="button"
                 disabled={isLoading || isRegistrationBlockedForRole}
                 onClick={handleGoogleRegister}
-                className="w-full min-h-[44px] py-2.5 px-3 bg-white hover:bg-slate-50 disabled:opacity-50 border border-slate-300 hover:border-slate-400 rounded-xl text-xs font-bold text-slate-800 shadow-2xs transition-all active:scale-[0.99] flex items-center justify-center gap-2"
+                className="w-full min-h-[44px] py-2.5 px-3 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/80 disabled:opacity-50 border border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-600 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-100 shadow-2xs transition-all active:scale-[0.99] flex items-center justify-center gap-2"
               >
                 <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
                   <path
@@ -454,14 +454,14 @@ export const RegisterPage: React.FC = () => {
                     d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
                   />
                 </svg>
-                <span className="truncate">S'inscrire en 1 clic avec Google</span>
+                <span className="truncate">S&apos;inscrire en 1 clic avec Google</span>
               </button>
 
               {/* Quiet Divider */}
               <div className="relative py-1 flex items-center justify-center">
-                <div className="border-t border-slate-200 w-full"></div>
-                <span className="bg-white px-2.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider absolute">
-                  ou formulaire d'inscription
+                <div className="border-t border-slate-200 dark:border-slate-800 w-full"></div>
+                <span className="bg-white dark:bg-slate-900 px-2.5 text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider absolute">
+                  ou formulaire d&apos;inscription
                 </span>
               </div>
 
@@ -469,15 +469,15 @@ export const RegisterPage: React.FC = () => {
               {/* Form Body */}
               <form onSubmit={handleRegister} className="space-y-3.5">
                 {errorMessage && (
-                  <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium flex items-center gap-2 animate-in fade-in">
-                    <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
+                  <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-xs font-medium flex items-center gap-2 animate-in fade-in">
+                    <AlertCircle className="w-4 h-4 text-red-500 dark:text-red-400 shrink-0" />
                     <span className="leading-snug">{errorMessage}</span>
                   </div>
                 )}
 
                 {/* Name */}
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="fullname">
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1" htmlFor="fullname">
                     {selectedRole === 'vendeur' ? 'Nom du propriétaire ou gérant *' : 'Nom complet *'}
                   </label>
                   <div className="relative">
@@ -491,26 +491,26 @@ export const RegisterPage: React.FC = () => {
                       onChange={(e) => setFullName(e.target.value)}
                       required
                       placeholder={selectedRole === 'vendeur' ? 'Sarah Kouamé' : 'Ibrahim Touré'}
-                      className="w-full min-h-[44px] pl-8 pr-3 py-2 text-xs text-slate-900 bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
+                      className="w-full min-h-[44px] pl-8 pr-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
                     />
                   </div>
                 </div>
 
                 {/* Vendor Store Location Block */}
                 {selectedRole === 'vendeur' && (
-                  <div className="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200/80 space-y-2.5">
+                  <div className="p-3.5 rounded-xl bg-blue-50/60 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-900/60 space-y-2.5">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-blue-900 flex items-center gap-1.5">
-                        <Store className="w-4 h-4 text-blue-600" />
+                      <span className="text-xs font-bold text-blue-900 dark:text-blue-200 flex items-center gap-1.5">
+                        <Store className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                         <span>Emplacement de la Boutique</span>
                       </span>
-                      <span className="text-[10px] font-bold text-blue-700 bg-blue-100 px-2 py-0.5 rounded-full">
+                      <span className="text-[10px] font-bold text-blue-700 dark:text-blue-300 bg-blue-100 dark:bg-blue-900/60 px-2 py-0.5 rounded-full">
                         77 Communes
                       </span>
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                         Nom de la boutique *
                       </label>
                       <input
@@ -518,19 +518,19 @@ export const RegisterPage: React.FC = () => {
                         value={storeName}
                         onChange={(e) => setStoreName(e.target.value)}
                         placeholder="ex: Glam Chic Cotonou"
-                        className="w-full min-h-[40px] px-3 py-2 text-xs bg-white text-slate-900 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
+                        className="w-full min-h-[40px] px-3 py-2 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
                       />
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <div>
-                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                        <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                           Commune *
                         </label>
                         <select
                           value={storeCommune}
                           onChange={(e) => setStoreCommune(e.target.value)}
-                          className="w-full min-h-[40px] px-2.5 py-2 text-xs bg-white text-slate-900 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none font-medium"
+                          className="w-full min-h-[40px] px-2.5 py-2 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none font-medium"
                         >
                           <option value="">-- Choisir la commune --</option>
                           {BENIN_DEPARTMENTS.map((dept) => (
@@ -546,7 +546,7 @@ export const RegisterPage: React.FC = () => {
                       </div>
 
                       <div>
-                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                        <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                           Adresse / Quartier *
                         </label>
                         <input
@@ -554,7 +554,7 @@ export const RegisterPage: React.FC = () => {
                           value={storeAddress}
                           onChange={(e) => setStoreAddress(e.target.value)}
                           placeholder="Haie Vive, Rue 320"
-                          className="w-full min-h-[40px] px-3 py-2 text-xs bg-white text-slate-900 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
+                          className="w-full min-h-[40px] px-3 py-2 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
                         />
                       </div>
                     </div>
@@ -564,16 +564,16 @@ export const RegisterPage: React.FC = () => {
                 {/* Phone */}
                 <div>
                   <div className="flex justify-between items-center mb-1">
-                    <label className="text-xs font-bold text-slate-700" htmlFor="reg-phone">
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-200" htmlFor="reg-phone">
                       Téléphone WhatsApp *
                     </label>
-                    <span className="text-[10px] text-emerald-600 font-bold">
+                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold">
                       Alerte instantanée
                     </span>
                   </div>
-                  <div className="flex rounded-xl overflow-hidden border border-slate-300 bg-white min-h-[44px]">
-                    <div className="px-3 bg-slate-50 border-r border-slate-300 flex items-center gap-1.5 text-xs font-bold text-slate-700 select-none">
-                      <span className="text-[10px] font-extrabold text-slate-500">BJ</span>
+                  <div className="flex rounded-xl overflow-hidden border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 min-h-[44px]">
+                    <div className="px-3 bg-slate-50 dark:bg-slate-900 border-r border-slate-300 dark:border-slate-700 flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-300 select-none">
+                      <span className="text-[10px] font-extrabold text-slate-500 dark:text-slate-400">BJ</span>
                       <span>+229</span>
                     </div>
                     <input
@@ -583,14 +583,14 @@ export const RegisterPage: React.FC = () => {
                       onChange={(e) => setPhone(e.target.value)}
                       required
                       placeholder="97 00 00 00"
-                      className="w-full px-3 py-2 text-xs text-slate-900 outline-none"
+                      className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 outline-none"
                     />
                   </div>
                 </div>
 
                 {/* Email */}
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="reg-email">
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1" htmlFor="reg-email">
                     Adresse e-mail *
                   </label>
                   <div className="relative">
@@ -604,7 +604,7 @@ export const RegisterPage: React.FC = () => {
                       onChange={(e) => setEmail(e.target.value)}
                       required
                       placeholder="votre-compte@gmail.com"
-                      className="w-full min-h-[44px] pl-8 pr-3 py-2 text-xs text-slate-900 bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
+                      className="w-full min-h-[44px] pl-8 pr-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
                     />
                   </div>
                 </div>
@@ -612,7 +612,7 @@ export const RegisterPage: React.FC = () => {
                 {/* Passwords */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="reg-pwd">
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1" htmlFor="reg-pwd">
                       Mot de passe *
                     </label>
                     <input
@@ -623,11 +623,11 @@ export const RegisterPage: React.FC = () => {
                       required
                       minLength={6}
                       placeholder="Min. 6 caractères"
-                      className="w-full min-h-[44px] px-3 py-2 text-xs text-slate-900 bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
+                      className="w-full min-h-[44px] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="reg-cpwd">
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1" htmlFor="reg-cpwd">
                       Confirmer mot de passe *
                     </label>
                     <input
@@ -638,29 +638,29 @@ export const RegisterPage: React.FC = () => {
                       required
                       minLength={6}
                       placeholder="Répétez le mot de passe"
-                      className="w-full min-h-[44px] px-3 py-2 text-xs text-slate-900 bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
+                      className="w-full min-h-[44px] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none"
                     />
                   </div>
                 </div>
 
                 {/* Terms checkbox */}
                 <div className="pt-0.5">
-                  <label className="flex items-start gap-2 text-xs text-slate-600 cursor-pointer min-h-[36px]">
+                  <label className="flex items-start gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer min-h-[36px]">
                     <input
                       type="checkbox"
                       checked={acceptTerms}
                       onChange={(e) => setAcceptTerms(e.target.checked)}
-                      className="mt-0.5 w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 shrink-0"
+                      className="mt-0.5 w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-500 shrink-0"
                     />
                     <span className="leading-tight">
-                      J'ai lu et j'accepte obligatoirement la{' '}
+                      J&apos;ai lu et j&apos;accepte obligatoirement la{' '}
                       <button
                         type="button"
                         onClick={(e) => {
                           e.preventDefault();
                           setIsPrivacyModalOpen(true);
                         }}
-                        className="text-blue-600 font-bold hover:underline inline-flex items-center gap-0.5"
+                        className="text-blue-600 dark:text-blue-400 font-bold hover:underline inline-flex items-center gap-0.5"
                       >
                         <span>Politique de Confidentialité</span>
                         <ExternalLink className="w-3 h-3" />
@@ -672,7 +672,7 @@ export const RegisterPage: React.FC = () => {
                           e.preventDefault();
                           setIsPrivacyModalOpen(true);
                         }}
-                        className="text-blue-600 font-bold hover:underline inline-flex items-center gap-0.5"
+                        className="text-blue-600 dark:text-blue-400 font-bold hover:underline inline-flex items-center gap-0.5"
                       >
                         <span>CGU</span>
                       </button>
@@ -705,7 +705,7 @@ export const RegisterPage: React.FC = () => {
                 </button>
               </form>
 
-              <div className="pt-2 text-center text-xs text-slate-500">
+              <div className="pt-2 text-center text-xs text-slate-500 dark:text-slate-400">
                 <span>Déjà membre ? </span>
                 <button
                   onClick={() => {
@@ -717,7 +717,7 @@ export const RegisterPage: React.FC = () => {
                       setCurrentView('login_livreur');
                     }
                   }}
-                  className="text-blue-600 font-bold hover:underline min-h-[36px] inline-flex items-center"
+                  className="text-blue-600 dark:text-blue-400 font-bold hover:underline min-h-[36px] inline-flex items-center"
                 >
                   Se connecter à mon espace
                 </button>
@@ -735,7 +735,7 @@ export const RegisterPage: React.FC = () => {
       />
 
       {/* Footer */}
-      <footer className="w-full bg-white border-t border-slate-200/80 py-4 px-4 text-center text-xs text-slate-500">
+      <footer className="w-full bg-white dark:bg-slate-900 border-t border-slate-200/80 dark:border-slate-800 py-4 px-4 text-center text-xs text-slate-500 dark:text-slate-400">
         <p>© {new Date().getFullYear()} LivraLink Bénin — Tous droits réservés.</p>
       </footer>
     </div>

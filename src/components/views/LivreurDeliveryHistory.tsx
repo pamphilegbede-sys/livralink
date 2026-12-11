@@ -635,7 +635,7 @@ export const LivreurDeliveryHistory: React.FC<{
                     className="w-full h-20 object-contain bg-white rounded-xl border border-slate-200 p-2"
                   />
                 ) : (
-                  <div className="p-2 bg-white rounded-xl text-slate-700 font-serif italic text-center font-bold flex items-center justify-center gap-1.5">
+                  <div className="p-2 bg-white dark:bg-slate-900 rounded-xl text-slate-700 dark:text-slate-200 font-serif italic text-center font-bold flex items-center justify-center gap-1.5">
                     <PenLine className="w-3.5 h-3.5" />
                     <span>Signature manuscrite validée par {inspectPodOrder.clientName}</span>
                   </div>
