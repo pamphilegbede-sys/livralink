@@ -71,22 +71,55 @@ export const AdminOverviewDashboard: React.FC<AdminOverviewDashboardProps> = ({ 
   }, [deliveredOrders, disputeOrders]);
 
   const totalVolumeCOD = useMemo(() => {
-    return filteredDeliveries.reduce((acc, curr) => acc + (curr.itemValueCOD || 0), 0);
-  }, [filteredDeliveries]);
+    return deliveredOrders.reduce((acc, curr) => acc + (curr.itemValueCOD || 0), 0);
+  }, [deliveredOrders]);
 
   const totalDeliveryFees = useMemo(() => {
-    return filteredDeliveries.reduce((acc, curr) => acc + (curr.deliveryFee || 0), 0);
-  }, [filteredDeliveries]);
+    return deliveredOrders.reduce((acc, curr) => acc + (curr.deliveryFee || 0), 0);
+  }, [deliveredOrders]);
 
-  const totalPlatformCommissions = useMemo(() => {
-    const defaultRate = (platformConfig?.commissions?.platformCommissionPercent ?? pricingRules?.commissionRatePercent ?? 0) / 100;
-    return filteredDeliveries.reduce((acc, curr) => {
-      if (typeof curr.commissionSnapshot?.platformCommissionFCFA === 'number') {
-        return acc + curr.commissionSnapshot.platformCommissionFCFA;
+  const { totalPlatformCommissions, estimatedPlatformCommissions } = useMemo(() => {
+    const isCommissionEnabled = platformConfig?.commissions?.commissionEnabled === true;
+    const configuredRatePct =
+      platformConfig?.commissions?.platformCommissionPercent ?? pricingRules?.commissionRatePercent ?? 5;
+    const activeRate = isCommissionEnabled ? Math.max(0, configuredRatePct) / 100 : 0;
+
+    // Commissions réellement enregistrées (aucun calcul rétroactif sur les anciennes commandes livrées)
+    const realized = deliveredOrders.reduce((acc, curr) => {
+      if (curr.commissionSnapshot?.calculatedOnConfirmation === true) {
+        if (curr.commissionSnapshot.commissionEnabled === false) return acc;
+        return acc + Number(curr.commissionSnapshot.platformCommissionFCFA || 0);
       }
-      return acc + Math.round((curr.deliveryFee || 0) * defaultRate);
+      if (curr.commissionApplied === true && typeof curr.commissionAmountFCFA === 'number') {
+        return acc + Number(curr.commissionAmountFCFA || 0);
+      }
+      return acc;
     }, 0);
-  }, [filteredDeliveries, platformConfig?.commissions?.platformCommissionPercent, pricingRules]);
+
+    // Estimation uniquement sur les courses non terminées lorsque la commission est activée
+    const estimated = isCommissionEnabled
+      ? activeDeliveries.reduce((acc, curr) => {
+          if (
+            typeof curr.commissionSnapshot?.platformCommissionFCFA === 'number' &&
+            curr.commissionSnapshot.commissionEnabled === true
+          ) {
+            return acc + Number(curr.commissionSnapshot.platformCommissionFCFA || 0);
+          }
+          return acc + Math.round((curr.deliveryFee || 0) * activeRate);
+        }, 0)
+      : 0;
+
+    return {
+      totalPlatformCommissions: realized,
+      estimatedPlatformCommissions: estimated,
+    };
+  }, [
+    deliveredOrders,
+    activeDeliveries,
+    platformConfig?.commissions?.commissionEnabled,
+    platformConfig?.commissions?.platformCommissionPercent,
+    pricingRules,
+  ]);
 
   const totalUsersCount = useMemo(() => {
     return merchants.length + couriers.length;
@@ -195,7 +228,11 @@ export const AdminOverviewDashboard: React.FC<AdminOverviewDashboardProps> = ({ 
             Tour de Contrôle Admin
           </h1>
           <p className="text-xs text-slate-400 mt-0.5">
-            {activeCouriers.length} coursiers actifs · Tarification {platformConfig.pricing.pricePerKmFCFA} {platformConfig.general.currency}/km · Commission {platformConfig.commissions.platformCommissionPercent}% · Validation POD Tri-Factor
+            {activeCouriers.length} coursiers actifs · Tarification {platformConfig.pricing.pricePerKmFCFA} {platformConfig.general.currency}/km · Commission{' '}
+            {platformConfig.commissions.commissionEnabled
+              ? `${platformConfig.commissions.platformCommissionPercent}% active`
+              : `désactivée (0% · taux configuré ${platformConfig.commissions.platformCommissionPercent}%)`}{' '}
+            · Validation POD
           </p>
         </div>
 
@@ -302,25 +339,32 @@ export const AdminOverviewDashboard: React.FC<AdminOverviewDashboardProps> = ({ 
           </div>
         </div>
 
-        {/* Hub 2: Volume Total COD */}
+        {/* Hub 2: Volume Total COD Livré */}
         <div
           onClick={() => navigateToTab('pricing')}
           className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 hover:border-emerald-500 transition-colors cursor-pointer flex flex-col justify-between"
         >
           <div>
             <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-2">
-              <span className="font-medium">ÉCONOMIE PLATEFORME</span>
+              <span className="font-medium">CA COD LIVRÉ</span>
               <CreditCard className="w-4 h-4 text-emerald-600" />
             </div>
             <div className="text-3xl font-bold font-mono tabular-nums text-slate-900 dark:text-white">
               {totalVolumeCOD.toLocaleString('fr-FR')} <span className="text-sm font-normal text-slate-400">FCFA</span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Frais générés : {totalDeliveryFees.toLocaleString('fr-FR')} FCFA · Com ({pricingRules?.commissionRatePercent ?? 0}%) : +{totalPlatformCommissions.toLocaleString('fr-FR')} FCFA
+              Frais livrés : {totalDeliveryFees.toLocaleString('fr-FR')} FCFA · Comm. encaissée (
+              {platformConfig.commissions.commissionEnabled
+                ? `${platformConfig.commissions.platformCommissionPercent}% ON`
+                : 'OFF'}
+              ) : +{totalPlatformCommissions.toLocaleString('fr-FR')} FCFA
+              {estimatedPlatformCommissions > 0
+                ? ` · Estimée (en cours) : ~${estimatedPlatformCommissions.toLocaleString('fr-FR')} FCFA`
+                : ''}
             </p>
           </div>
           <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500">
-            <span>Mode d'encaissement :</span>
+            <span>Mode d&apos;encaissement :</span>
             <span className="font-semibold text-slate-700 dark:text-slate-300">100% Cash &amp; MoMo</span>
           </div>
         </div>

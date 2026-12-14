@@ -2,6 +2,8 @@ import React from 'react';
 import { ArrowRight, CheckCircle2, Clock, MapPin, Zap } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
+import { calculatePostDeliveryCommission } from '../../utils/pricingCalculator';
+
 export const UrgentMissionModal: React.FC = () => {
   const { 
     isUrgentOfferOpen, 
@@ -11,8 +13,14 @@ export const UrgentMissionModal: React.FC = () => {
     currentRole,
     currentView,
     firebaseUser,
-    userProfile
+    userProfile,
+    platformConfig,
   } = useApp();
+
+  const urgentQuote = calculatePostDeliveryCommission({
+    deliveryFeeFCFA: 750,
+    commissionsConfig: platformConfig?.commissions,
+  });
 
   const isCourierActive = (currentRole === 'livreur' || currentView.startsWith('livreur_')) && (firebaseUser != null || userProfile != null);
 
@@ -55,8 +63,12 @@ export const UrgentMissionModal: React.FC = () => {
               </p>
             </div>
             <div className="text-right shrink-0">
-              <div className="text-2xl font-black tracking-tight text-white leading-none">750 F</div>
-              <span className="text-[11px] text-amber-100 font-medium">Revenu net garanti</span>
+              <div className="text-2xl font-black tracking-tight text-white leading-none">
+                {urgentQuote.netCourierFCFA} F
+              </div>
+              <span className="text-[11px] text-amber-100 font-medium">
+                {urgentQuote.commissionEnabled ? 'Revenu net estimé' : 'Revenu net garanti'}
+              </span>
             </div>
           </div>
 
@@ -68,11 +80,15 @@ export const UrgentMissionModal: React.FC = () => {
             </div>
             <div className="flex justify-between">
               <span>Commission LivraLink Bénin :</span>
-              <span className="font-bold text-emerald-300">0 FCFA (Offre Spéciale 0%)</span>
+              <span className="font-bold text-emerald-300">
+                {urgentQuote.commissionEnabled
+                  ? `-${urgentQuote.commissionFCFA} FCFA (${urgentQuote.ratePercent}% après POD)`
+                  : '0 FCFA (Désactivée)'}
+              </span>
             </div>
             <div className="flex justify-between border-t border-white/10 pt-1 font-bold text-white">
               <span>Votre gain net direct :</span>
-              <span className="text-emerald-300 font-black">750 FCFA</span>
+              <span className="text-emerald-300 font-black">{urgentQuote.netCourierFCFA} FCFA</span>
             </div>
           </div>
         </div>

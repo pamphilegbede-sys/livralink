@@ -177,9 +177,25 @@ export const VendeurFAQSection: React.FC<{
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [expandedId, setExpandedId] = useState<string | null>('faq-1');
 
-  // Filter items based on search and category
+  // Filter items based on search and category with dynamic commission wording
   const filteredFAQ = useMemo(() => {
-    return VENDEUR_FAQ_DATA.filter((item) => {
+    const isCommissionOn = platformConfig?.commissions?.commissionEnabled === true;
+    const ratePct = platformConfig?.commissions?.platformCommissionPercent ?? 5;
+    const resolvedItems = VENDEUR_FAQ_DATA.map((item) => {
+      if (item.id !== 'faq-2') return item;
+      return {
+        ...item,
+        keyPoints: [
+          isCommissionOn
+            ? `Commission plateforme transparente de ${ratePct}% calculée uniquement après confirmation POD`
+            : `Commission LivraLink actuellement désactivée (0% appliqué — taux configuré ${ratePct}%)`,
+          'Encaissement direct sans intermédiaire complexe',
+          'Transparence totale des montants affichés dans vos rapports',
+        ],
+      };
+    });
+
+    return resolvedItems.filter((item) => {
       const matchesCategory = selectedCategory === 'all' || item.category === selectedCategory;
       const q = searchQuery.toLowerCase().trim();
       const matchesSearch =
@@ -189,7 +205,12 @@ export const VendeurFAQSection: React.FC<{
         (item.keyPoints && item.keyPoints.some((kp) => kp.toLowerCase().includes(q)));
       return matchesCategory && matchesSearch;
     });
-  }, [selectedCategory, searchQuery]);
+  }, [
+    selectedCategory,
+    searchQuery,
+    platformConfig?.commissions?.commissionEnabled,
+    platformConfig?.commissions?.platformCommissionPercent,
+  ]);
 
   const toggleAccordion = (id: string) => {
     setExpandedId((prev) => (prev === id ? null : id));

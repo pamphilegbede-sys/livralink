@@ -3098,10 +3098,17 @@ app.post('/api/deliveries/:orderId/complete-pod', requireVerifiedUser as any, as
       statusNote: result.statusNote,
       walletCreditApplied: result.walletCreditApplied,
       walletCreditAmountFCFA: result.walletCreditAmountFCFA,
+      commissionApplied: result.commissionApplied,
+      commissionAmountFCFA: result.commissionAmountFCFA,
+      commissionRatePercent: result.commissionRatePercent,
+      commissionEnabled: result.commissionEnabled,
+      ...(result.commissionSnapshot ? { commissionSnapshot: result.commissionSnapshot } : {}),
+      ...(result.remunerationSnapshot ? { remunerationSnapshot: result.remunerationSnapshot } : {}),
       ...(typeof result.walletBalanceAfterFCFA === 'number'
         ? { walletBalanceAfterFCFA: result.walletBalanceAfterFCFA }
         : {}),
       ...(result.walletCreditTxId ? { walletCreditTxId: result.walletCreditTxId } : {}),
+      ...(result.commissionTxId ? { commissionTxId: result.commissionTxId } : {}),
       ...(typeof result.courierReleasedOnline === 'boolean'
         ? { courierReleasedOnline: result.courierReleasedOnline }
         : {}),
@@ -6832,7 +6839,9 @@ app.get('/api/platform/config', requireAuthenticatedUser as any, async (_req: Au
         baseFeeFCFA: bundle.pricing.baseFeeFCFA,
         extraPerKmFCFA: bundle.pricing.pricePerKmFCFA,
         fragileSurchargeFCFA: bundle.pricing.fragileSurchargeFCFA,
-        commissionRatePercent: bundle.commissions.platformCommissionPercent,
+        commissionRatePercent: bundle.commissions.commissionEnabled
+          ? bundle.commissions.platformCommissionPercent
+          : 0,
       },
       featureFlags: bundle.featureFlags,
       updatedAt: bundle.updatedAt || null,
@@ -6889,6 +6898,35 @@ app.post('/api/platform/config', requireAdminAuthorization as any, async (req: A
       return res.status(403).json({ success: false, error: 'Permission settings.manage requise.' });
     }
 
+    if (commissions !== undefined) {
+      if (typeof commissions !== 'object' || commissions === null || Array.isArray(commissions)) {
+        return res.status(400).json({ success: false, error: 'Objet commissions invalide.' });
+      }
+      if (commissions.commissionEnabled !== undefined && typeof commissions.commissionEnabled !== 'boolean') {
+        return res.status(400).json({ success: false, error: 'Le paramètre commissionEnabled doit être un booléen.' });
+      }
+      for (const pctField of ['platformCommissionPercent', 'vendorCommissionPercent', 'courierCommissionPercent', 'transactionFeePercent'] as const) {
+        if (commissions[pctField] !== undefined) {
+          const val = Number(commissions[pctField]);
+          if (!Number.isFinite(val) || val < 0 || val > 50) {
+            return res.status(400).json({ success: false, error: `Le taux ${pctField} doit être compris entre 0 et 50%.` });
+          }
+        }
+      }
+      if (commissions.serviceFeePercent !== undefined) {
+        const val = Number(commissions.serviceFeePercent);
+        if (!Number.isFinite(val) || val < 0 || val > 30) {
+          return res.status(400).json({ success: false, error: 'Les frais de service doivent être compris entre 0 et 30%.' });
+        }
+      }
+      if (commissions.withdrawalFeePercent !== undefined) {
+        const val = Number(commissions.withdrawalFeePercent);
+        if (!Number.isFinite(val) || val < 0 || val > 15) {
+          return res.status(400).json({ success: false, error: 'Les frais de retrait doivent être compris entre 0 et 15%.' });
+        }
+      }
+    }
+
     const before = (await loadPlatformConfigBundle(activeDb)).bundle;
     const saved = await savePlatformConfigSection(
       activeDb,
@@ -6909,11 +6947,13 @@ app.post('/api/platform/config', requireAdminAuthorization as any, async (req: A
       targetId: 'platform_settings',
       oldValue: {
         pricePerKmFCFA: before.pricing.pricePerKmFCFA,
+        commissionEnabled: before.commissions.commissionEnabled === true,
         platformCommissionPercent: before.commissions.platformCommissionPercent,
         appName: before.general.appName,
       },
       newValue: {
         pricePerKmFCFA: saved.pricing.pricePerKmFCFA,
+        commissionEnabled: saved.commissions.commissionEnabled === true,
         platformCommissionPercent: saved.commissions.platformCommissionPercent,
         appName: saved.general.appName,
         sectionsChanged,
@@ -6928,7 +6968,9 @@ app.post('/api/platform/config', requireAdminAuthorization as any, async (req: A
         baseFeeFCFA: saved.pricing.baseFeeFCFA,
         extraPerKmFCFA: saved.pricing.pricePerKmFCFA,
         fragileSurchargeFCFA: saved.pricing.fragileSurchargeFCFA,
-        commissionRatePercent: saved.commissions.platformCommissionPercent,
+        commissionRatePercent: saved.commissions.commissionEnabled
+          ? saved.commissions.platformCommissionPercent
+          : 0,
       },
       featureFlags: saved.featureFlags,
       updatedAt: saved.updatedAt,
@@ -7580,6 +7622,61 @@ app.patch('/api/deliveries/:orderId', requireVerifiedUser as any, async (req: Au
         ? orderData.promoCode
         : undefined;
 
+    if (isAdmin && body.status === 'livree' && orderData.status !== 'livree') {
+      recordSecurityAnomaly(
+        getClientIp(req),
+        'POD_BYPASS_ATTEMPT',
+        `Tentative de passage direct au statut livree via PATCH sur ${cleanDocId} par ${callerUid}`
+      );
+      return res.status(409).json({
+        success: false,
+        code: 'POD_ENDPOINT_REQUIRED',
+        error: 'La clôture au statut livree doit passer obligatoirement par /api/deliveries/:orderId/complete-pod pour la certification POD, la commission et le crédit portefeuille.',
+      });
+    }
+
+    if (orderData.status === 'livree') {
+      const triesMutateFinancialOrStatus =
+        (body.status !== undefined && body.status !== 'livree') ||
+        (body.deliveryFee !== undefined && Math.round(Number(body.deliveryFee)) !== Math.round(Number(orderData.deliveryFee || 0))) ||
+        (body.itemValueCOD !== undefined && Math.round(Number(body.itemValueCOD)) !== Math.round(Number(orderData.itemValueCOD || 0))) ||
+        body.remunerationSnapshot !== undefined ||
+        body.commissionSnapshot !== undefined;
+      if (triesMutateFinancialOrStatus) {
+        return res.status(409).json({
+          success: false,
+          code: 'DELIVERY_ALREADY_COMPLETED',
+          error: 'Course déjà clôturée (POD) : le statut et les montants financiers sont définitivement verrouillés.',
+        });
+      }
+    }
+
+    let adminStatusChanged = false;
+    let requestedAdminStatus: string | undefined;
+    if (isAdmin && typeof body.status === 'string' && body.status !== orderData.status) {
+      if (!['en_attente', 'assignee', 'acceptee', 'colis_recupere', 'en_cours', 'echec'].includes(body.status)) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_STATUS_TRANSITION',
+          error: 'Statut cible invalide sur PATCH.',
+        });
+      }
+      const canArbitrateStatus =
+        Boolean(req.adminContext) &&
+        (hasAdminPermission(req.adminContext!, 'deliveries.reassign') ||
+          hasAdminPermission(req.adminContext!, 'disputes.resolve') ||
+          hasAdminPermission(req.adminContext!, 'deliveries.cancel'));
+      if (!canArbitrateStatus) {
+        return res.status(403).json({
+          success: false,
+          code: 'RBAC_PERMISSION_DENIED',
+          error: 'Permission insuffisante pour modifier le statut d’une livraison.',
+        });
+      }
+      adminStatusChanged = true;
+      requestedAdminStatus = body.status;
+    }
+
     const financials = await computeAuthoritativeOrderFinancials(activeDb, {
       distanceKm: validatedRoute.distanceKm,
       isFragile: nextIsFragile,
@@ -7593,7 +7690,7 @@ app.patch('/api/deliveries/:orderId', requireVerifiedUser as any, async (req: Au
 
     let finalFee = financials.pricingSnapshot.finalDeliveryFeeFCFA;
     let adminManualFeeApplied = false;
-    if (isAdmin && body.deliveryFee !== undefined) {
+    if (isAdmin && body.deliveryFee !== undefined && orderData.status !== 'livree') {
       const parsedFee = Math.round(Number(body.deliveryFee));
       if (!Number.isFinite(parsedFee) || parsedFee < 100 || parsedFee > 500_000) {
         return res.status(400).json({ success: false, error: 'Tarif administratif invalide (100 - 500 000 FCFA).' });
@@ -7604,33 +7701,41 @@ app.patch('/api/deliveries/:orderId', requireVerifiedUser as any, async (req: Au
 
     const totalCustomerPayable = nextCod + finalFee;
     const nowEpoch = Date.now();
-    const patch: Record<string, any> = {
-      clientName: nextClientName,
-      clientPhone: nextClientPhone,
-      itemDescription: nextItemDesc,
-      pickupLocation: validatedRoute.pickupLocation,
-      dropoffLocation: validatedRoute.dropoffLocation,
-      distanceKm: validatedRoute.distanceKm,
-      itemWeightKg: nextWeight,
-      isFragile: nextIsFragile,
-      itemValueCOD: nextCod,
-      deliveryFee: finalFee,
-      totalCustomerPayable,
-      deliveryType: nextDeliveryType,
-      vehicleCategory: nextVehicleCategory,
-      ...(typeof nextPromoCode === 'string' ? { promoCode: nextPromoCode || null } : {}),
-      promoDiscountFCFA: financials.pricingSnapshot.promoDiscountFCFA,
-      pricingSnapshot: {
-        ...financials.pricingSnapshot,
-        finalDeliveryFeeFCFA: finalFee,
-        ...(adminManualFeeApplied ? { adminManualOverride: true } : {}),
-      },
-      remunerationSnapshot: financials.remunerationSnapshot,
-      commissionSnapshot: financials.commissionSnapshot,
-      updatedAt: nowEpoch,
-    };
-    if (isAdmin && typeof body.status === 'string' && ['en_attente', 'assignee', 'acceptee', 'colis_recupere', 'en_cours', 'livree', 'echec'].includes(body.status)) {
-      patch.status = body.status;
+    const isCompletedLocked = orderData.status === 'livree';
+    const patch: Record<string, any> = isCompletedLocked
+      ? {
+          clientName: nextClientName,
+          clientPhone: nextClientPhone,
+          itemDescription: nextItemDesc,
+          updatedAt: nowEpoch,
+        }
+      : {
+          clientName: nextClientName,
+          clientPhone: nextClientPhone,
+          itemDescription: nextItemDesc,
+          pickupLocation: validatedRoute.pickupLocation,
+          dropoffLocation: validatedRoute.dropoffLocation,
+          distanceKm: validatedRoute.distanceKm,
+          itemWeightKg: nextWeight,
+          isFragile: nextIsFragile,
+          itemValueCOD: nextCod,
+          deliveryFee: finalFee,
+          totalCustomerPayable,
+          deliveryType: nextDeliveryType,
+          vehicleCategory: nextVehicleCategory,
+          ...(typeof nextPromoCode === 'string' ? { promoCode: nextPromoCode || null } : {}),
+          promoDiscountFCFA: financials.pricingSnapshot.promoDiscountFCFA,
+          pricingSnapshot: {
+            ...financials.pricingSnapshot,
+            finalDeliveryFeeFCFA: finalFee,
+            ...(adminManualFeeApplied ? { adminManualOverride: true } : {}),
+          },
+          remunerationSnapshot: financials.remunerationSnapshot,
+          commissionSnapshot: financials.commissionSnapshot,
+          updatedAt: nowEpoch,
+        };
+    if (adminStatusChanged && requestedAdminStatus) {
+      patch.status = requestedAdminStatus;
     }
     if (isAdmin && typeof body.statusNote === 'string') {
       patch.statusNote = body.statusNote.trim().slice(0, 300);
@@ -7650,9 +7755,11 @@ app.patch('/api/deliveries/:orderId', requireVerifiedUser as any, async (req: Au
         if (latestData.status !== 'en_attente' || getAssignedCourierIdFromOrder(latestData)) {
           return { ok: false as const, status: 409, error: 'Modification verrouillée : cette course a déjà été prise en charge.' };
         }
+      } else if (latestData.status === 'livree' && adminStatusChanged) {
+        return { ok: false as const, status: 409, error: 'Course déjà clôturée (POD) : impossible de modifier son statut.' };
       }
       tx.set(deliveryRef, patch, { merge: true });
-      if (latestMissionSnap.exists) {
+      if (latestMissionSnap.exists && !isCompletedLocked) {
         tx.set(
           missionRef,
           {
@@ -7685,6 +7792,21 @@ app.patch('/api/deliveries/:orderId', requireVerifiedUser as any, async (req: Au
         targetId: cleanDocId,
         oldValue: { deliveryFee: orderData.deliveryFee },
         newValue: { deliveryFee: finalFee },
+      }).catch(() => {});
+    }
+
+    if (adminStatusChanged && requestedAdminStatus && req.adminContext) {
+      await recordAdminAuditLog(activeDb, {
+        adminUid: req.adminContext.uid,
+        adminEmail: req.adminContext.email,
+        adminRole: req.adminContext.roleId || 'admin',
+        category: 'delivery',
+        action: 'ADMIN_DELIVERY_STATUS_UPDATED',
+        targetType: 'delivery',
+        targetId: cleanDocId,
+        oldValue: { status: orderData.status },
+        newValue: { status: requestedAdminStatus },
+        reason: typeof body.statusNote === 'string' ? body.statusNote.trim().slice(0, 300) : undefined,
       }).catch(() => {});
     }
 
@@ -8442,7 +8564,11 @@ app.get('/api/admin/couriers/:uid/details', requireAdminPermission('couriers.rea
       .reduce((acc, o) => acc + Number(o.remunerationSnapshot?.netCourierEarningFCFA ?? o.deliveryFee ?? 0), 0);
     const totalCommissionPaid = orders
       .filter((o) => o.status === 'livree')
-      .reduce((acc, o) => acc + Number(o.remunerationSnapshot?.platformCommissionFCFA ?? 0), 0);
+      .reduce(
+        (acc, o) =>
+          acc + Number(o.commissionSnapshot?.platformCommissionFCFA ?? o.remunerationSnapshot?.platformCommissionFCFA ?? 0),
+        0
+      );
 
     return res.json({
       success: true,
@@ -8995,36 +9121,12 @@ app.get('/api/admin/finance/summary', requireAdminPermission('finance.read') as 
       loadPlatformConfigBundle(activeDb),
     ]);
 
-    let totalTurnoverCOD = 0;
-    let totalDeliveryFees = 0;
-    let totalPlatformCommissions = 0;
-    let totalVendorCommissions = 0;
-    let totalCourierEarnings = 0;
-    let deliveredCount = 0;
-
-    deliveriesSnap.forEach((d: any) => {
-      const o = d.data() || {};
-      const fee = Number(o.deliveryFee || 0);
-      const cod = Number(o.itemValueCOD || 0);
-      totalDeliveryFees += fee;
-      totalTurnoverCOD += cod;
-      if (o.status === 'livree') {
-        deliveredCount += 1;
-        const pComm =
-          o.commissionSnapshot?.totalPlatformRevenueFCFA ??
-          Math.round((fee * Number(cfgRes.bundle.commissions.platformCommissionPercent || 0)) / 100);
-        const vComm = Number(o.commissionSnapshot?.vendorCommissionFCFA || 0);
-        const cNet = Number(o.remunerationSnapshot?.netCourierEarningFCFA ?? Math.max(0, fee - pComm));
-        totalPlatformCommissions += Number(pComm);
-        totalVendorCommissions += vComm;
-        totalCourierEarnings += cNet;
-      }
-    });
-
     const transactions: any[] = [];
     let payoutsSucceeded = 0;
     let payoutsPending = 0;
     let payoutsFailed = 0;
+    const ledgerCommissionsByOrderDocId = new Map<string, number>();
+    let unlinkedLedgerCommissions = 0;
 
     if (typeof (txSnap as any).forEach === 'function') {
       (txSnap as any).forEach((t: any) => {
@@ -9046,13 +9148,105 @@ app.get('/api/admin/finance/summary', requireAdminPermission('finance.read') as 
               : ''),
         };
         transactions.push(tx);
-        const amt = Number(tx.amountFCFA || 0);
+        const amt = Math.max(0, Number(tx.amountFCFA || 0));
         if (tx.type === 'payout' || tx.type === 'withdrawal' || tx.type === 'payout_debit') {
           if (tx.status === 'succeeded' || tx.status === 'completed' || tx.status === 'committed') payoutsSucceeded += amt;
           else if (tx.status === 'failed' || tx.status === 'compensated' || tx.status === 'reversed') payoutsFailed += amt;
           else payoutsPending += amt;
         }
+        if (
+          tx.type === 'platform_commission' &&
+          tx.status !== 'failed' &&
+          tx.status !== 'reversed' &&
+          tx.status !== 'compensated'
+        ) {
+          const orderDocKey = typeof raw.orderDocId === 'string' && raw.orderDocId.trim() ? raw.orderDocId.trim() : '';
+          if (orderDocKey) {
+            ledgerCommissionsByOrderDocId.set(
+              orderDocKey,
+              (ledgerCommissionsByOrderDocId.get(orderDocKey) || 0) + amt
+            );
+          } else {
+            unlinkedLedgerCommissions += amt;
+          }
+        }
       });
+    }
+
+    let totalTurnoverCOD = 0;
+    let totalDeliveryFees = 0;
+    let totalAllOrdersCOD = 0;
+    let totalAllDeliveryFees = 0;
+    let totalPlatformCommissions = unlinkedLedgerCommissions;
+    let estimatedPlatformCommissions = 0;
+    let totalVendorCommissions = 0;
+    let totalCourierEarnings = 0;
+    let deliveredCount = 0;
+    const deliveryStatusByDocId = new Map<string, string>();
+    const activeNonTerminalStatuses = new Set([
+      'en_attente',
+      'assignee',
+      'acceptee',
+      'colis_recupere',
+      'en_cours',
+    ]);
+
+    deliveriesSnap.forEach((d: any) => {
+      const o = d.data() || {};
+      const fee = Math.max(0, Number(o.deliveryFee || 0));
+      const cod = Math.max(0, Number(o.itemValueCOD || 0));
+      const st = String(o.status || '');
+      deliveryStatusByDocId.set(d.id, st);
+      totalAllDeliveryFees += fee;
+      totalAllOrdersCOD += cod;
+
+      if (st === 'livree') {
+        deliveredCount += 1;
+        totalTurnoverCOD += cod;
+        totalDeliveryFees += fee;
+
+        let confirmedComm = 0;
+        if (ledgerCommissionsByOrderDocId.has(d.id)) {
+          confirmedComm = ledgerCommissionsByOrderDocId.get(d.id)!;
+        } else if (o.commissionSnapshot?.calculatedOnConfirmation === true) {
+          confirmedComm = Math.max(0, Number(o.commissionSnapshot.platformCommissionFCFA || 0));
+        } else if (o.commissionApplied === true && typeof o.commissionAmountFCFA === 'number') {
+          confirmedComm = Math.max(0, Number(o.commissionAmountFCFA || 0));
+        }
+
+        const vComm =
+          o.commissionSnapshot?.calculatedOnConfirmation === true
+            ? Math.max(0, Number(o.commissionSnapshot.vendorCommissionFCFA || 0))
+            : 0;
+        const cNet = Math.max(
+          0,
+          Number(o.remunerationSnapshot?.netCourierEarningFCFA ?? Math.max(0, fee - confirmedComm))
+        );
+        totalPlatformCommissions += confirmedComm;
+        totalVendorCommissions += vComm;
+        totalCourierEarnings += cNet;
+      } else if (activeNonTerminalStatuses.has(st)) {
+        if (
+          o.commissionSnapshot?.confirmationStatus === 'estimated' &&
+          o.commissionSnapshot?.commissionEnabled === true
+        ) {
+          estimatedPlatformCommissions += Math.max(0, Number(o.commissionSnapshot.platformCommissionFCFA || 0));
+        } else if (
+          cfgRes.bundle.commissions.commissionEnabled === true &&
+          fee > 0 &&
+          o.commissionSnapshot?.confirmationStatus !== 'disabled'
+        ) {
+          estimatedPlatformCommissions += Math.round(
+            (fee * Number(cfgRes.bundle.commissions.platformCommissionPercent || 0)) / 100
+          );
+        }
+      }
+    });
+
+    for (const [orderDocKey, amt] of ledgerCommissionsByOrderDocId.entries()) {
+      if (!deliveryStatusByDocId.has(orderDocKey)) {
+        totalPlatformCommissions += amt;
+      }
     }
 
     const refunds: any[] = [];
@@ -9073,7 +9267,10 @@ app.get('/api/admin/finance/summary', requireAdminPermission('finance.read') as 
       kpis: {
         totalTurnoverCOD,
         totalDeliveryFees,
+        totalAllOrdersCOD,
+        totalAllDeliveryFees,
         totalPlatformCommissions,
+        estimatedPlatformCommissions,
         totalVendorCommissions,
         totalVendorRevenue: Math.max(0, totalTurnoverCOD - totalVendorCommissions),
         totalCourierEarnings,

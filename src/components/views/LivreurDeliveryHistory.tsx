@@ -31,7 +31,19 @@ const DeliveryHistoryCard = React.memo<{
   order: DeliveryOrder;
   onInspectPod: (order: DeliveryOrder) => void;
 }>(({ order, onInspectPod }) => {
-  const netEarning = order.deliveryFee || 0;
+  const confirmedCommission =
+    order.commissionSnapshot?.calculatedOnConfirmation === true
+      ? order.commissionSnapshot.commissionEnabled === false
+        ? 0
+        : Number(order.commissionSnapshot.platformCommissionFCFA || 0)
+      : order.commissionApplied === true && typeof order.commissionAmountFCFA === 'number'
+      ? Number(order.commissionAmountFCFA || 0)
+      : 0;
+  const netEarning =
+    order.remunerationSnapshot?.netCourierEarningFCFA ??
+    order.walletCreditAmountFCFA ??
+    Math.max(0, (order.deliveryFee || 0) - confirmedCommission);
+  const grossFee = order.deliveryFee || 0;
   const podValidatedAt = order.podData?.validatedAt || order.createdAt;
 
   return (
@@ -53,8 +65,13 @@ const DeliveryHistoryCard = React.memo<{
         </div>
 
         {/* Net Earning Badge */}
-        <div className="flex items-center gap-2 shrink-0">
-          <span className="text-xs font-bold text-slate-500 dark:text-slate-400">Gain :</span>
+        <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+          {confirmedCommission > 0 && (
+            <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+              Brut {grossFee.toLocaleString('fr-FR')} F · Comm. -{confirmedCommission.toLocaleString('fr-FR')} F
+            </span>
+          )}
+          <span className="text-xs font-bold text-slate-500 dark:text-slate-400">Gain net :</span>
           <span className="px-3 py-1 rounded-xl bg-emerald-600 text-white font-extrabold text-sm shadow-xs">
             +{netEarning.toLocaleString('fr-FR')} FCFA
           </span>
@@ -149,6 +166,7 @@ export const LivreurDeliveryHistory: React.FC<{
     firebaseUser,
     isAdminAuthenticated,
     isUserMasterAdmin,
+    platformConfig,
   } = useApp();
 
   // Filters state
@@ -206,7 +224,7 @@ export const LivreurDeliveryHistory: React.FC<{
       }
 
       // 2. Amount Filter
-      const netFee = d.deliveryFee || 0;
+      const netFee = d.remunerationSnapshot?.netCourierEarningFCFA ?? d.deliveryFee ?? 0;
       if (amountMin > 0 && netFee < amountMin) {
         return false;
       }
@@ -244,8 +262,8 @@ export const LivreurDeliveryHistory: React.FC<{
 
       return true;
     }).sort((a, b) => {
-      const feeA = a.deliveryFee || 0;
-      const feeB = b.deliveryFee || 0;
+      const feeA = a.remunerationSnapshot?.netCourierEarningFCFA ?? a.deliveryFee ?? 0;
+      const feeB = b.remunerationSnapshot?.netCourierEarningFCFA ?? b.deliveryFee ?? 0;
 
       if (sortBy === 'montant_desc') return feeB - feeA;
       if (sortBy === 'montant_asc') return feeA - feeB;
@@ -255,17 +273,32 @@ export const LivreurDeliveryHistory: React.FC<{
   }, [rawCompleted, debouncedSearchQuery, amountMin, period, startDate, endDate, sortBy]);
 
   // Aggregate Metrics for filtered list (single-pass memoized)
-  const { totalCount, totalEarnedNet, totalCODCollected, avgEarning } = useMemo(() => {
+  const { totalCount, totalEarnedNet, totalConfirmedCommission, totalCODCollected, avgEarning } = useMemo(() => {
     let earned = 0;
+    let commission = 0;
     let cod = 0;
     for (const d of filteredDeliveries) {
-      earned += d.deliveryFee || 0;
+      const confirmedComm =
+        d.commissionSnapshot?.calculatedOnConfirmation === true
+          ? d.commissionSnapshot.commissionEnabled === false
+            ? 0
+            : Number(d.commissionSnapshot.platformCommissionFCFA || 0)
+          : d.commissionApplied === true && typeof d.commissionAmountFCFA === 'number'
+          ? Number(d.commissionAmountFCFA || 0)
+          : 0;
+      const net =
+        d.remunerationSnapshot?.netCourierEarningFCFA ??
+        d.walletCreditAmountFCFA ??
+        Math.max(0, (d.deliveryFee || 0) - confirmedComm);
+      earned += net;
+      commission += confirmedComm;
       cod += d.itemValueCOD || 0;
     }
     const count = filteredDeliveries.length;
     return {
       totalCount: count,
       totalEarnedNet: earned,
+      totalConfirmedCommission: commission,
       totalCODCollected: cod,
       avgEarning: count > 0 ? Math.round(earned / count) : 0,
     };
@@ -281,18 +314,46 @@ export const LivreurDeliveryHistory: React.FC<{
       return;
     }
 
-    const headers = ['ID Commande', 'Date / Heure', 'Client', 'Commune Depart', 'Commune Arrivee', 'Objet', 'Montant Gagne (FCFA)', 'COD Recouvre (FCFA)', 'Preuve POD'];
-    const rows = filteredDeliveries.map((d) => [
-      d.id,
-      d.podData?.validatedAt || d.createdAt,
-      d.clientName,
-      d.pickupLocation.commune,
-      d.dropoffLocation.commune,
-      d.itemDescription,
-      d.deliveryFee || 0,
-      d.itemValueCOD || 0,
-      d.podData ? 'Validée (POD)' : 'Livrée',
-    ]);
+    const headers = [
+      'ID Commande',
+      'Date / Heure',
+      'Client',
+      'Commune Depart',
+      'Commune Arrivee',
+      'Objet',
+      'Frais Bruts (FCFA)',
+      'Commission Plateforme (FCFA)',
+      'Gain Net Livreur (FCFA)',
+      'COD Recouvre (FCFA)',
+      'Preuve POD',
+    ];
+    const rows = filteredDeliveries.map((d) => {
+      const confirmedComm =
+        d.commissionSnapshot?.calculatedOnConfirmation === true
+          ? d.commissionSnapshot.commissionEnabled === false
+            ? 0
+            : Number(d.commissionSnapshot.platformCommissionFCFA || 0)
+          : d.commissionApplied === true && typeof d.commissionAmountFCFA === 'number'
+          ? Number(d.commissionAmountFCFA || 0)
+          : 0;
+      const netEarning =
+        d.remunerationSnapshot?.netCourierEarningFCFA ??
+        d.walletCreditAmountFCFA ??
+        Math.max(0, (d.deliveryFee || 0) - confirmedComm);
+      return [
+        d.id,
+        d.podData?.validatedAt || d.createdAt,
+        d.clientName,
+        d.pickupLocation.commune,
+        d.dropoffLocation.commune,
+        d.itemDescription,
+        d.deliveryFee || 0,
+        confirmedComm,
+        netEarning,
+        d.itemValueCOD || 0,
+        d.podData ? 'Validée (POD)' : 'Livrée',
+      ];
+    });
 
     downloadCsvFile(
       `historique_livraisons_${activeCourierName.replace(/\s+/g, '_')}_${new Date().toISOString().split('T')[0]}.csv`,
@@ -362,7 +423,11 @@ export const LivreurDeliveryHistory: React.FC<{
             {totalEarnedNet.toLocaleString('fr-FR')} <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400">FCFA</span>
           </p>
           <p className="text-[10px] text-emerald-700 dark:text-emerald-400 font-semibold">
-            100% conservés (0% commission)
+            {totalConfirmedCommission > 0
+              ? `Net après ${totalConfirmedCommission.toLocaleString('fr-FR')} FCFA de commission confirmée`
+              : platformConfig?.commissions?.commissionEnabled
+              ? `Taux actif ${platformConfig.commissions.platformCommissionPercent || 5}% · 0 FCFA prélevé sur ces courses`
+              : '100% conservés (commission désactivée — 0%)'}
           </p>
         </div>
 

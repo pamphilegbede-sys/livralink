@@ -1670,10 +1670,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const c = data.config;
         setPlatformConfig((prev) => ({
           ...prev,
+          ...(typeof data.updatedAt === 'string' && data.updatedAt ? { updatedAt: data.updatedAt } : {}),
           general: { ...prev.general, ...(c.general || {}) },
           contacts: { ...prev.contacts, ...(c.contacts || {}) },
           emails: { ...prev.emails, ...(c.emails || {}) },
           pricing: normalizePricingConfig({ ...prev.pricing, ...(c.pricing || {}) }),
+          commissions: { ...prev.commissions, ...(c.commissions || {}) },
           featureFlags: { ...prev.featureFlags, ...(c.featureFlags || {}) },
         }));
         if (c.pricing) {
@@ -4418,7 +4420,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 signedByName: orderToUpdate?.clientName || 'Destinataire',
               }),
             });
-            if (res.ok) return;
+            const data = await res.json().catch(() => null);
+            if (res.ok && data?.success) {
+              const targetCourierId = orderToUpdate?.courierId || orderToUpdate?.courier?.id;
+              setDeliveries((prev) =>
+                prev.map((ord) =>
+                  ord.id === orderId
+                    ? {
+                        ...ord,
+                        status: 'livree' as const,
+                        ...(data.statusNote ? { statusNote: data.statusNote } : {}),
+                        ...(data.podData ? { podData: data.podData } : {}),
+                        ...(data.remunerationSnapshot ? { remunerationSnapshot: data.remunerationSnapshot } : {}),
+                        ...(data.commissionSnapshot ? { commissionSnapshot: data.commissionSnapshot } : {}),
+                        ...(typeof data.commissionApplied === 'boolean' ? { commissionApplied: data.commissionApplied } : {}),
+                        ...(typeof data.commissionAmountFCFA === 'number' ? { commissionAmountFCFA: data.commissionAmountFCFA } : {}),
+                        ...(typeof data.commissionRatePercent === 'number' ? { commissionRatePercent: data.commissionRatePercent } : {}),
+                        ...(typeof data.commissionEnabled === 'boolean' ? { commissionEnabled: data.commissionEnabled } : {}),
+                        ...(typeof data.walletCreditApplied === 'boolean' ? { walletCreditApplied: data.walletCreditApplied } : {}),
+                        ...(typeof data.walletCreditAmountFCFA === 'number' ? { walletCreditAmountFCFA: data.walletCreditAmountFCFA } : {}),
+                        ...(data.deliveredAt !== undefined ? { deliveredAt: data.deliveredAt } : {}),
+                      }
+                    : ord
+                )
+              );
+              if (targetCourierId) {
+                setCouriers((prev) =>
+                  prev.map((c) =>
+                    c.id === targetCourierId
+                      ? {
+                          ...c,
+                          ...(typeof data.walletBalanceAfterFCFA === 'number'
+                            ? { walletBalanceFCFA: data.walletBalanceAfterFCFA }
+                            : {}),
+                          totalDeliveries: (c.totalDeliveries || 0) + 1,
+                          completedDeliveries: (c.completedDeliveries ?? c.totalDeliveries ?? 0) + 1,
+                          ...(data.courierReleasedOnline === true
+                            ? { status: 'en_ligne' as const, isAvailable: true }
+                            : {}),
+                        }
+                      : c
+                  )
+                );
+              }
+              return;
+            }
           }
 
           await setDoc(doc(db, 'deliveries', cleanDocId), {
@@ -4631,6 +4677,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     let finalSigUrl = isTriFactorObject ? methodOrData.signatureDataUrl : '';
     let serverPodData: DeliveryOrder['podData'] | undefined;
+    let serverCompletePodPayload: {
+      deliveredAt?: string;
+      walletCreditApplied?: boolean;
+      walletCreditAmountFCFA?: number;
+      commissionApplied?: boolean;
+      commissionAmountFCFA?: number;
+      commissionRatePercent?: number;
+      commissionEnabled?: boolean;
+      commissionSnapshot?: DeliveryOrder['commissionSnapshot'];
+      remunerationSnapshot?: DeliveryOrder['remunerationSnapshot'];
+      walletBalanceAfterFCFA?: number;
+      courierReleasedOnline?: boolean;
+    } | null = null;
     let resolvedStatusNote = isTriFactorObject
       ? `Livrée avec succès (Preuve OTP & Signature certifiée • ${methodOrData.signedByName})`
       : `Livrée avec succès (Preuve ${String(methodOrData).toUpperCase()} validée)`;
@@ -4695,6 +4754,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return { success: false, reason };
         }
         serverPodData = data.podData;
+        serverCompletePodPayload = {
+          deliveredAt: data.deliveredAt,
+          walletCreditApplied: data.walletCreditApplied,
+          walletCreditAmountFCFA: data.walletCreditAmountFCFA,
+          commissionApplied: data.commissionApplied,
+          commissionAmountFCFA: data.commissionAmountFCFA,
+          commissionRatePercent: data.commissionRatePercent,
+          commissionEnabled: data.commissionEnabled,
+          commissionSnapshot: data.commissionSnapshot,
+          remunerationSnapshot: data.remunerationSnapshot,
+          walletBalanceAfterFCFA:
+            typeof data.walletBalanceAfterFCFA === 'number' ? data.walletBalanceAfterFCFA : undefined,
+          courierReleasedOnline:
+            typeof data.courierReleasedOnline === 'boolean' ? data.courierReleasedOnline : undefined,
+        };
         if (data.statusNote) {
           resolvedStatusNote = data.statusNote;
         }
@@ -4722,6 +4796,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
     );
 
+    const serverOrderPatch: Partial<DeliveryOrder> = serverCompletePodPayload
+      ? {
+          ...(serverCompletePodPayload.deliveredAt ? { deliveredAt: serverCompletePodPayload.deliveredAt } : {}),
+          ...(typeof serverCompletePodPayload.walletCreditApplied === 'boolean'
+            ? { walletCreditApplied: serverCompletePodPayload.walletCreditApplied }
+            : {}),
+          ...(typeof serverCompletePodPayload.walletCreditAmountFCFA === 'number'
+            ? { walletCreditAmountFCFA: serverCompletePodPayload.walletCreditAmountFCFA }
+            : {}),
+          ...(typeof serverCompletePodPayload.commissionApplied === 'boolean'
+            ? { commissionApplied: serverCompletePodPayload.commissionApplied }
+            : {}),
+          ...(typeof serverCompletePodPayload.commissionAmountFCFA === 'number'
+            ? { commissionAmountFCFA: serverCompletePodPayload.commissionAmountFCFA }
+            : {}),
+          ...(typeof serverCompletePodPayload.commissionRatePercent === 'number'
+            ? { commissionRatePercent: serverCompletePodPayload.commissionRatePercent }
+            : {}),
+          ...(typeof serverCompletePodPayload.commissionEnabled === 'boolean'
+            ? { commissionEnabled: serverCompletePodPayload.commissionEnabled }
+            : {}),
+          ...(serverCompletePodPayload.commissionSnapshot
+            ? { commissionSnapshot: serverCompletePodPayload.commissionSnapshot }
+            : {}),
+          ...(serverCompletePodPayload.remunerationSnapshot
+            ? { remunerationSnapshot: serverCompletePodPayload.remunerationSnapshot }
+            : {}),
+        }
+      : {};
+
     setDeliveries(prev =>
       prev.map(ord => {
         if (ord.id === orderId) {
@@ -4742,6 +4846,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
           return {
             ...ord,
+            ...serverOrderPatch,
             status: 'livree' as const,
             statusNote: resolvedStatusNote,
             podData,
@@ -4755,11 +4860,50 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (selectedDelivery && selectedDelivery.id === orderId) {
       setSelectedDelivery(prev => prev ? {
         ...prev,
+        ...serverOrderPatch,
         status: 'livree' as const,
         statusNote: resolvedStatusNote,
         podData,
         timeline: prev.timeline.map(s => ({ ...s, status: 'completed' as const }))
       } : null);
+    }
+
+    const assignedCourierId =
+      orderToUpdate?.courier?.id ||
+      orderToUpdate?.courierId ||
+      (activeRole === 'livreur' ? userProfile?.uid || firebaseUser?.uid : undefined);
+
+    if (
+      assignedCourierId &&
+      serverCompletePodPayload &&
+      (typeof serverCompletePodPayload.walletBalanceAfterFCFA === 'number' ||
+        serverCompletePodPayload.courierReleasedOnline)
+    ) {
+      setCouriers(prev =>
+        prev.map(c => {
+          if (c.id !== assignedCourierId) return c;
+          return {
+            ...c,
+            ...(typeof serverCompletePodPayload?.walletBalanceAfterFCFA === 'number'
+              ? { walletBalanceFCFA: serverCompletePodPayload.walletBalanceAfterFCFA }
+              : {}),
+            ...(serverCompletePodPayload?.courierReleasedOnline ? { status: 'en_ligne' as const } : {}),
+          };
+        })
+      );
+
+      if (userProfile?.uid === assignedCourierId) {
+        if (typeof serverCompletePodPayload.walletBalanceAfterFCFA === 'number') {
+          setUserProfile(prev =>
+            prev
+              ? { ...prev, walletBalanceFCFA: serverCompletePodPayload!.walletBalanceAfterFCFA }
+              : prev
+          );
+        }
+        if (serverCompletePodPayload.courierReleasedOnline) {
+          setCourierSettings(prev => ({ ...prev, isAvailable: true }));
+        }
+      }
     }
 
     setIsPODModalOpen(false);

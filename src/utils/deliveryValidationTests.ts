@@ -7,6 +7,7 @@ import {
 import {
   calculateCourierRemuneration,
   calculateDynamicDeliveryQuote,
+  calculatePostDeliveryCommission,
 } from './pricingCalculator';
 
 export interface AutomatedTestResult {
@@ -372,14 +373,28 @@ export async function executeIsolatedAdminValidationSuite(
       commissionsConfig: snapshot.commissionsConfig,
       pricingConfig: snapshot.pricingConfig,
     });
-    const valid = quote.finalDeliveryFeeFCFA >= 100 && remun.netCourierEarningFCFA >= 0;
+    const postCommOn = calculatePostDeliveryCommission({
+      deliveryFeeFCFA: 1000,
+      commissionsConfig: { commissionEnabled: true, platformCommissionPercent: 5 },
+    });
+    const postCommOff = calculatePostDeliveryCommission({
+      deliveryFeeFCFA: 1000,
+      commissionsConfig: { commissionEnabled: false, platformCommissionPercent: 5 },
+    });
+    const valid =
+      quote.finalDeliveryFeeFCFA >= 100 &&
+      remun.netCourierEarningFCFA >= 0 &&
+      postCommOn.commissionFCFA === 50 &&
+      postCommOn.netCourierFCFA === 950 &&
+      postCommOff.commissionFCFA === 0 &&
+      postCommOff.netCourierFCFA === 1000;
     results.push({
       id: 't-pricing-commission',
-      name: 'Moteur Tarifaire & Rémunération (Calcul Pur)',
+      name: 'Moteur Tarifaire & Commission 5% Post-Livraison (Calcul Pur Sandbox)',
       category: 'pricing',
       status: valid ? 'SUCCESS' : 'FAILED',
       durationMs: Date.now() - t6Start,
-      message: `Calcul pur vérifié (${quote.pricePerKmFCFA} F/km → ${quote.finalDeliveryFeeFCFA} F client, ${remun.netCourierEarningFCFA} F livreur) sans modifier la config réelle.`,
+      message: `Calcul pur vérifié (${quote.pricePerKmFCFA} F/km → ${quote.finalDeliveryFeeFCFA} F client | Comm. ON 5%: 50 F / 950 F net | Comm. OFF: 0 F / 1000 F) sans modifier la config réelle.`,
     });
   } catch (e: any) {
     results.push({

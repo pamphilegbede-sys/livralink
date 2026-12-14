@@ -9,6 +9,7 @@ import { PaginationControls } from '../common/PaginationControls';
 import { GoogleMapDelivery } from '../maps/GoogleMapDelivery';
 import { GoogleMapsGroundingAssistant } from '../maps/GoogleMapsGroundingAssistant';
 import { getLiveOrderCourierPosition } from '../../utils/dispatchEngine';
+import { calculatePostDeliveryCommission } from '../../utils/pricingCalculator';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import {
   calculateDistanceKm,
@@ -58,6 +59,7 @@ export const LivreurMissions: React.FC = () => {
     isUserMasterAdmin,
     gpsTrackingStatus,
     syncCourierGpsPosition,
+    platformConfig,
   } = useApp();
 
   const activeUid = userProfile?.uid || firebaseUser?.uid || '';
@@ -483,7 +485,66 @@ export const LivreurMissions: React.FC = () => {
                           COD à percevoir : <strong className="text-emerald-700 dark:text-emerald-300">{order.itemValueCOD.toLocaleString('fr-FR')} FCFA</strong>
                         </span>
                         <span className="bg-blue-50 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60 px-2.5 py-1 rounded-lg text-[11px]">
-                          Frais course : <strong className="text-blue-700 dark:text-blue-300">+{order.deliveryFee.toLocaleString('fr-FR')} FCFA</strong>
+                          {order.status === 'livree' ? (
+                            (() => {
+                              const confirmedComm =
+                                order.commissionSnapshot?.calculatedOnConfirmation === true
+                                  ? order.commissionSnapshot.commissionEnabled === false
+                                    ? 0
+                                    : Number(order.commissionSnapshot.platformCommissionFCFA || 0)
+                                  : order.commissionApplied === true
+                                  ? Number(order.commissionAmountFCFA || 0)
+                                  : 0;
+                              const confirmedNet =
+                                order.remunerationSnapshot?.netCourierEarningFCFA ??
+                                order.walletCreditAmountFCFA ??
+                                Math.max(0, (order.deliveryFee || 0) - confirmedComm);
+                              return (
+                                <>
+                                  Gain net crédité :{' '}
+                                  <strong className="text-blue-700 dark:text-blue-300">
+                                    +{confirmedNet.toLocaleString('fr-FR')} FCFA
+                                  </strong>
+                                  {confirmedComm > 0 ? (
+                                    <span className="opacity-75">
+                                      {' '}
+                                      (brut {(order.deliveryFee || 0).toLocaleString('fr-FR')} F · -{confirmedComm.toLocaleString('fr-FR')} F)
+                                    </span>
+                                  ) : null}
+                                </>
+                              );
+                            })()
+                          ) : order.status === 'echec' ? (
+                            <>
+                              Course échouée : <strong className="text-slate-600 dark:text-slate-300">0 FCFA crédité</strong>
+                            </>
+                          ) : platformConfig?.commissions?.commissionEnabled ? (
+                            <>
+                              Gain net estimé :{' '}
+                              <strong className="text-blue-700 dark:text-blue-300">
+                                +
+                                {(
+                                  order.remunerationSnapshot?.netCourierEarningFCFA ??
+                                  calculatePostDeliveryCommission({
+                                    deliveryFeeFCFA: order.deliveryFee,
+                                    commissionsConfig: platformConfig.commissions,
+                                  }).netCourierFCFA
+                                ).toLocaleString('fr-FR')}{' '}
+                                FCFA
+                              </strong>{' '}
+                              <span className="opacity-75">
+                                (brut {order.deliveryFee.toLocaleString('fr-FR')} F · -{platformConfig.commissions.platformCommissionPercent}% après POD)
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              Gain estimé :{' '}
+                              <strong className="text-blue-700 dark:text-blue-300">
+                                +{(order.remunerationSnapshot?.netCourierEarningFCFA ?? order.deliveryFee).toLocaleString('fr-FR')} FCFA
+                              </strong>{' '}
+                              <span className="opacity-75">(0% commission)</span>
+                            </>
+                          )}
                         </span>
                       </div>
                     </div>

@@ -62,7 +62,8 @@ export const DEFAULT_COURIER_REMUNERATION_CONFIG: CourierRemunerationGeneralConf
 };
 
 export const DEFAULT_COMMISSIONS_CONFIG: CommissionsConfig = {
-  platformCommissionPercent: 0,
+  commissionEnabled: false, // Désactivée par défaut tant que la validation admin n'est pas faite
+  platformCommissionPercent: 5, // Taux configurable par défaut à 5% (appliqué uniquement si commissionEnabled = true)
   vendorCommissionPercent: 0,
   courierCommissionPercent: 0,
   serviceFeePercent: 0,
@@ -289,6 +290,102 @@ export function calculateDynamicDeliveryQuote(
   };
 }
 
+export function applyCommissionToCourierBase(params: {
+  deliveryFeeFCFA: number;
+  eligibleBasePayFCFA: number;
+  minEarningFCFA?: number;
+  commissionEnabled: boolean;
+  commissionRatePercent: number;
+  fixedBonusFCFA?: number;
+  bonusFCFA?: number;
+  malusFCFA?: number;
+}): {
+  eligibleBasePayFCFA: number;
+  minEarningFCFA: number;
+  commissionFCFA: number;
+  netBasePayFCFA: number;
+  fixedBonusFCFA: number;
+  bonusFCFA: number;
+  malusFCFA: number;
+  netCourierEarningFCFA: number;
+} {
+  const deliveryFeeFCFA = Math.max(0, Math.round(Number(params.deliveryFeeFCFA) || 0));
+  const eligibleBasePayFCFA = Math.max(0, Math.round(Number(params.eligibleBasePayFCFA) || 0));
+  const minEarningFCFA = Math.max(0, Math.round(Number(params.minEarningFCFA) || 0));
+  const fixedBonusFCFA = Math.max(0, Math.round(Number(params.fixedBonusFCFA) || 0));
+  const bonusFCFA = Math.max(0, Math.round(Number(params.bonusFCFA) || 0));
+  const malusFCFA = Math.max(0, Math.round(Number(params.malusFCFA) || 0));
+  const rate = Math.min(50, Math.max(0, Number(params.commissionRatePercent) || 0));
+
+  let netBasePayFCFA = eligibleBasePayFCFA;
+  let commissionFCFA = 0;
+
+  if (params.commissionEnabled && rate > 0 && deliveryFeeFCFA > 0 && eligibleBasePayFCFA > 0) {
+    const commissionableBase = Math.min(deliveryFeeFCFA, eligibleBasePayFCFA);
+    const rawCommission = Math.round((commissionableBase * rate) / 100);
+    netBasePayFCFA = Math.max(0, eligibleBasePayFCFA - rawCommission);
+    if (minEarningFCFA > 0 && eligibleBasePayFCFA >= minEarningFCFA && netBasePayFCFA < minEarningFCFA) {
+      netBasePayFCFA = minEarningFCFA;
+    }
+    commissionFCFA = Math.max(0, eligibleBasePayFCFA - netBasePayFCFA);
+  }
+
+  const netCourierEarningFCFA = Math.max(0, netBasePayFCFA + fixedBonusFCFA + bonusFCFA - malusFCFA);
+
+  return {
+    eligibleBasePayFCFA,
+    minEarningFCFA,
+    commissionFCFA,
+    netBasePayFCFA,
+    fixedBonusFCFA,
+    bonusFCFA,
+    malusFCFA,
+    netCourierEarningFCFA,
+  };
+}
+
+export function resolveEffectiveCourierCommissionRate(params: {
+  commissionsConfig?: Partial<CommissionsConfig> | null;
+  pricingConfig?: Partial<ExtendedPricingConfig> | null;
+  individualConfig?: CourierIndividualRemunerationConfig | null;
+}): { commissionEnabled: boolean; ratePercent: number } {
+  const comm: CommissionsConfig = {
+    ...DEFAULT_COMMISSIONS_CONFIG,
+    ...(params.commissionsConfig || {}),
+  };
+  const commissionEnabled = comm.commissionEnabled === true;
+  if (!commissionEnabled) {
+    return { commissionEnabled: false, ratePercent: 0 };
+  }
+  const indiv = params.individualConfig || null;
+  if (
+    indiv &&
+    indiv.useGeneralTariff === false &&
+    typeof indiv.customCommissionRatePercent === 'number' &&
+    Number.isFinite(indiv.customCommissionRatePercent) &&
+    indiv.customCommissionRatePercent >= 0
+  ) {
+    return {
+      commissionEnabled: true,
+      ratePercent: Math.min(50, Math.max(0, indiv.customCommissionRatePercent)),
+    };
+  }
+  const hasCourierOverride =
+    typeof comm.courierCommissionPercent === 'number' &&
+    Number.isFinite(comm.courierCommissionPercent) &&
+    comm.courierCommissionPercent > 0;
+  const rawRate = hasCourierOverride
+    ? comm.courierCommissionPercent
+    : typeof comm.platformCommissionPercent === 'number' && Number.isFinite(comm.platformCommissionPercent)
+    ? comm.platformCommissionPercent
+    : Number(params.pricingConfig?.commissionRatePercent ?? DEFAULT_COMMISSIONS_CONFIG.platformCommissionPercent);
+
+  return {
+    commissionEnabled: true,
+    ratePercent: Math.min(50, Math.max(0, Number.isFinite(rawRate) ? rawRate : 0)),
+  };
+}
+
 export function calculateCourierRemuneration(params: {
   deliveryFeeFCFA: number;
   distanceKm: number;
@@ -304,47 +401,57 @@ export function calculateCourierRemuneration(params: {
     ...DEFAULT_COURIER_REMUNERATION_CONFIG,
     ...(params.generalConfig || {}),
   };
-  const comm: CommissionsConfig = {
-    ...DEFAULT_COMMISSIONS_CONFIG,
-    ...(params.commissionsConfig || {}),
-  };
+  const { commissionEnabled: isCommissionEnabled, ratePercent: commissionRate } =
+    resolveEffectiveCourierCommissionRate({
+      commissionsConfig: params.commissionsConfig,
+      pricingConfig: params.pricingConfig,
+      individualConfig: params.individualConfig,
+    });
   const indiv = params.individualConfig || null;
   const useGeneral = !indiv || indiv.useGeneralTariff !== false;
 
   if (useGeneral) {
-    const commissionRate = Math.min(
-      50,
-      Math.max(
-        0,
-        Number(
-          comm.courierCommissionPercent ||
-            comm.platformCommissionPercent ||
-            params.pricingConfig?.commissionRatePercent ||
-            0
-        )
-      )
-    );
-    let courierGross = 0;
-    if (gen.mode === 'per_km_plus_base') {
-      courierGross = Math.round(gen.baseFixedFCFA + distanceKm * gen.perKmFCFA + (gen.peakBonusFCFA || 0));
-    } else {
-      const effectiveSharePct = commissionRate > 0 ? Math.max(0, 100 - commissionRate) : gen.courierSharePercent;
-      courierGross = Math.round((deliveryFeeFCFA * Math.min(100, Math.max(10, effectiveSharePct))) / 100) + (gen.peakBonusFCFA || 0);
+    const minEarning = Math.max(0, Math.round(Number(gen.minEarningFCFA ?? 100) || 0));
+    const peakBonus = deliveryFeeFCFA > 0 ? Math.max(0, Math.round(Number(gen.peakBonusFCFA) || 0)) : 0;
+    let eligibleBasePay = 0;
+
+    if (deliveryFeeFCFA > 0) {
+      if (gen.mode === 'per_km_plus_base') {
+        const rawPerKm = Math.round((Number(gen.baseFixedFCFA) || 0) + distanceKm * (Number(gen.perKmFCFA) || 0));
+        eligibleBasePay = Math.max(minEarning, rawPerKm);
+      } else {
+        const sharePct = Math.min(100, Math.max(10, Number(gen.courierSharePercent ?? 100) || 100));
+        const rawShare = Math.round((deliveryFeeFCFA * sharePct) / 100);
+        eligibleBasePay = Math.max(minEarning, rawShare);
+      }
     }
-    courierGross = Math.max(gen.minEarningFCFA || 100, courierGross);
-    const platformCommissionFCFA = Math.max(0, deliveryFeeFCFA - Math.min(deliveryFeeFCFA, courierGross));
+
+    const applied = applyCommissionToCourierBase({
+      deliveryFeeFCFA,
+      eligibleBasePayFCFA: eligibleBasePay,
+      minEarningFCFA: minEarning,
+      commissionEnabled: isCommissionEnabled,
+      commissionRatePercent: commissionRate,
+      fixedBonusFCFA: 0,
+      bonusFCFA: peakBonus,
+      malusFCFA: 0,
+    });
+
     return {
       calculatedAt: new Date().toISOString(),
       usedGeneralTariff: true,
       ...(params.courierId ? { courierId: params.courierId } : {}),
       grossDeliveryFeeFCFA: deliveryFeeFCFA,
-      courierGrossEarningFCFA: courierGross,
-      platformCommissionFCFA,
+      courierGrossEarningFCFA: applied.eligibleBasePayFCFA,
+      eligibleBasePayFCFA: applied.eligibleBasePayFCFA,
+      minEarningFCFA: applied.minEarningFCFA,
+      platformCommissionFCFA: applied.commissionFCFA,
       platformCommissionRatePercent: commissionRate,
+      commissionEnabled: isCommissionEnabled,
       fixedBonusFCFA: 0,
-      bonusFCFA: gen.peakBonusFCFA || 0,
+      bonusFCFA: applied.bonusFCFA,
       malusFCFA: 0,
-      netCourierEarningFCFA: courierGross,
+      netCourierEarningFCFA: applied.netCourierEarningFCFA,
     };
   }
 
@@ -353,37 +460,92 @@ export function calculateCourierRemuneration(params: {
     typeof indiv.customPricePerKmFCFA === 'number' && indiv.customPricePerKmFCFA >= 0
       ? indiv.customPricePerKmFCFA
       : gen.perKmFCFA;
-  const customMin =
-    typeof indiv.customMinEarningFCFA === 'number' && indiv.customMinEarningFCFA >= 0
-      ? indiv.customMinEarningFCFA
-      : gen.minEarningFCFA;
-  const fixedBonusFCFA = Math.max(0, Number(indiv.customFixedBonusFCFA) || 0);
-  const bonusFCFA = Math.max(0, Number(indiv.bonusFCFA) || 0);
-  const malusFCFA = Math.max(0, Number(indiv.malusFCFA) || 0);
-  const commissionRate =
-    typeof indiv.customCommissionRatePercent === 'number' && indiv.customCommissionRatePercent >= 0
-      ? Math.min(50, indiv.customCommissionRatePercent)
-      : Math.min(50, Math.max(0, comm.courierCommissionPercent || comm.platformCommissionPercent || 0));
+  const customMin = Math.max(
+    0,
+    Math.round(
+      typeof indiv.customMinEarningFCFA === 'number' && indiv.customMinEarningFCFA >= 0
+        ? indiv.customMinEarningFCFA
+        : gen.minEarningFCFA ?? 100
+    )
+  );
+  const fixedBonusFCFA = Math.max(0, Math.round(Number(indiv.customFixedBonusFCFA) || 0));
+  const bonusFCFA = Math.max(0, Math.round(Number(indiv.bonusFCFA) || 0));
+  const malusFCFA = Math.max(0, Math.round(Number(indiv.malusFCFA) || 0));
 
   const distanceEarning = Math.round(distanceKm * customRatePerKm);
-  const commissionCut = Math.round((deliveryFeeFCFA * commissionRate) / 100);
-  const feeBasedEarning = Math.max(0, deliveryFeeFCFA - commissionCut);
-  const baseCoursePay = Math.max(customMin, distanceEarning > 0 ? distanceEarning : feeBasedEarning);
-  const net = Math.max(0, baseCoursePay + fixedBonusFCFA + bonusFCFA - malusFCFA);
+  const rawIndividualBase = distanceEarning > 0 ? distanceEarning : deliveryFeeFCFA;
+  const eligibleBasePay =
+    deliveryFeeFCFA > 0 || distanceEarning > 0 ? Math.max(customMin, rawIndividualBase) : 0;
+
+  const applied = applyCommissionToCourierBase({
+    deliveryFeeFCFA,
+    eligibleBasePayFCFA: eligibleBasePay,
+    minEarningFCFA: customMin,
+    commissionEnabled: isCommissionEnabled,
+    commissionRatePercent: commissionRate,
+    fixedBonusFCFA,
+    bonusFCFA,
+    malusFCFA,
+  });
 
   return {
     calculatedAt: new Date().toISOString(),
     usedGeneralTariff: false,
     ...(params.courierId ? { courierId: params.courierId } : {}),
     grossDeliveryFeeFCFA: deliveryFeeFCFA,
-    courierGrossEarningFCFA: baseCoursePay,
-    platformCommissionFCFA: commissionCut,
+    courierGrossEarningFCFA: applied.eligibleBasePayFCFA,
+    eligibleBasePayFCFA: applied.eligibleBasePayFCFA,
+    minEarningFCFA: applied.minEarningFCFA,
+    platformCommissionFCFA: applied.commissionFCFA,
     platformCommissionRatePercent: commissionRate,
-    fixedBonusFCFA,
-    bonusFCFA,
-    malusFCFA,
+    commissionEnabled: isCommissionEnabled,
+    fixedBonusFCFA: applied.fixedBonusFCFA,
+    bonusFCFA: applied.bonusFCFA,
+    malusFCFA: applied.malusFCFA,
     ...(indiv.malusReason ? { malusReason: indiv.malusReason } : {}),
-    netCourierEarningFCFA: net,
+    netCourierEarningFCFA: applied.netCourierEarningFCFA,
+  };
+}
+
+export function calculatePostDeliveryCommission(params: {
+  deliveryFeeFCFA: number;
+  commissionsConfig?: Partial<CommissionsConfig> | null;
+  overrideRatePercent?: number;
+}): {
+  commissionEnabled: boolean;
+  ratePercent: number;
+  deliveryFeeFCFA: number;
+  commissionFCFA: number;
+  netCourierFCFA: number;
+} {
+  const deliveryFeeFCFA = Math.max(0, Math.round(Number(params.deliveryFeeFCFA) || 0));
+  const comm: CommissionsConfig = {
+    ...DEFAULT_COMMISSIONS_CONFIG,
+    ...(params.commissionsConfig || {}),
+  };
+  const commissionEnabled = comm.commissionEnabled === true;
+  if (!commissionEnabled || deliveryFeeFCFA <= 0) {
+    return {
+      commissionEnabled,
+      ratePercent: 0,
+      deliveryFeeFCFA,
+      commissionFCFA: 0,
+      netCourierFCFA: deliveryFeeFCFA,
+    };
+  }
+  const rawRate =
+    typeof params.overrideRatePercent === 'number' && Number.isFinite(params.overrideRatePercent)
+      ? params.overrideRatePercent
+      : Number(comm.platformCommissionPercent ?? 5);
+  const ratePercent = Math.min(50, Math.max(0, Number.isFinite(rawRate) ? rawRate : 0));
+  const commissionFCFA = Math.round((deliveryFeeFCFA * ratePercent) / 100);
+  const netCourierFCFA = Math.max(0, deliveryFeeFCFA - commissionFCFA);
+  return {
+    commissionEnabled: true,
+    ratePercent,
+    deliveryFeeFCFA,
+    commissionFCFA,
+    netCourierFCFA,
   };
 }
 
@@ -394,22 +556,42 @@ export function calculateCommissionBreakdown(params: {
   commissionsConfig?: Partial<CommissionsConfig> | null;
   pricingConfig?: Partial<ExtendedPricingConfig> | null;
   vendorDiscountFCFA?: number;
+  courierCommissionFCFAOverride?: number;
+  platformCommissionRateOverridePercent?: number;
 }): DeliveryCommissionSnapshot {
   const deliveryFeeFCFA = Math.max(0, Math.round(Number(params.deliveryFeeFCFA) || 0));
   const comm: CommissionsConfig = {
     ...DEFAULT_COMMISSIONS_CONFIG,
     ...(params.commissionsConfig || {}),
   };
+  const isCommissionEnabled = comm.commissionEnabled === true;
+
+  if (!isCommissionEnabled || deliveryFeeFCFA <= 0) {
+    return {
+      calculatedAt: new Date().toISOString(),
+      confirmationStatus: isCommissionEnabled ? 'confirmed' : 'disabled',
+      commissionEnabled: isCommissionEnabled,
+      platformCommissionRatePercent: 0,
+      deliveryFeeFCFA,
+      platformCommissionFCFA: 0,
+      vendorCommissionFCFA: 0,
+      courierCommissionFCFA: 0,
+      serviceFeeFCFA: 0,
+      totalPlatformRevenueFCFA: 0,
+      vendorDiscountFCFA: Math.max(0, Number(params.vendorDiscountFCFA) || 0),
+    };
+  }
 
   const vendorRatePct =
     typeof params.vendorConfig?.customCommissionRatePercent === 'number'
       ? Math.max(0, Math.min(50, params.vendorConfig.customCommissionRatePercent))
       : Math.max(0, Math.min(50, comm.vendorCommissionPercent || 0));
 
-  const courierRatePct =
-    params.courierConfig && params.courierConfig.useGeneralTariff === false && typeof params.courierConfig.customCommissionRatePercent === 'number'
-      ? Math.max(0, Math.min(50, params.courierConfig.customCommissionRatePercent))
-      : Math.max(0, Math.min(50, comm.courierCommissionPercent || comm.platformCommissionPercent || params.pricingConfig?.commissionRatePercent || 0));
+  const { ratePercent: effectiveCourierRatePct } = resolveEffectiveCourierCommissionRate({
+    commissionsConfig: comm,
+    pricingConfig: params.pricingConfig,
+    individualConfig: params.courierConfig,
+  });
 
   const servicePct =
     typeof params.vendorConfig?.serviceFeePercent === 'number'
@@ -418,16 +600,24 @@ export function calculateCommissionBreakdown(params: {
 
   const vendorFixed = Math.max(0, Number(params.vendorConfig?.fixedOrderFeeFCFA) || 0);
   const vendorCommissionFCFA = Math.round((deliveryFeeFCFA * vendorRatePct) / 100) + vendorFixed;
-  const courierCommissionFCFA = Math.round((deliveryFeeFCFA * courierRatePct) / 100);
+  const courierCommissionFCFA =
+    typeof params.courierCommissionFCFAOverride === 'number' && Number.isFinite(params.courierCommissionFCFAOverride)
+      ? Math.max(0, Math.round(params.courierCommissionFCFAOverride))
+      : Math.round((deliveryFeeFCFA * effectiveCourierRatePct) / 100);
   const serviceFeeFCFA = Math.round((deliveryFeeFCFA * servicePct) / 100);
-  const platformCommissionFCFA = Math.max(
-    courierCommissionFCFA,
-    Math.round((deliveryFeeFCFA * Math.max(0, comm.platformCommissionPercent || 0)) / 100)
-  );
-  const totalPlatformRevenueFCFA = vendorCommissionFCFA + Math.max(courierCommissionFCFA, platformCommissionFCFA) + serviceFeeFCFA;
+  const platformRatePct =
+    typeof params.platformCommissionRateOverridePercent === 'number' &&
+    Number.isFinite(params.platformCommissionRateOverridePercent)
+      ? Math.max(0, Math.min(50, params.platformCommissionRateOverridePercent))
+      : effectiveCourierRatePct;
+  const platformCommissionFCFA = courierCommissionFCFA;
+  const totalPlatformRevenueFCFA = vendorCommissionFCFA + platformCommissionFCFA + serviceFeeFCFA;
 
   return {
     calculatedAt: new Date().toISOString(),
+    confirmationStatus: 'estimated',
+    commissionEnabled: true,
+    platformCommissionRatePercent: platformRatePct,
     deliveryFeeFCFA,
     platformCommissionFCFA,
     vendorCommissionFCFA,

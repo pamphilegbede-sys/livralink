@@ -246,6 +246,8 @@ export async function computeAuthoritativeOrderFinancials(
     commissionsConfig: bundle.commissions,
     pricingConfig: bundle.pricing,
     vendorDiscountFCFA: pricingSnapshot.promoDiscountFCFA,
+    courierCommissionFCFAOverride: remunerationSnapshot.platformCommissionFCFA,
+    platformCommissionRateOverridePercent: remunerationSnapshot.platformCommissionRatePercent,
   });
 
   return {

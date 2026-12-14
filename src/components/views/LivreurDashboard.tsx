@@ -6,6 +6,7 @@ import { MobileBottomNav } from '../common/MobileBottomNav';
 import { GoogleMapDelivery } from '../maps/GoogleMapDelivery';
 import { getLocationForCommune, calculateDistanceKm } from '../../config/maps';
 import { getLiveOrderCourierPosition, isValidGpsCoordinate } from '../../utils/dispatchEngine';
+import { calculatePostDeliveryCommission } from '../../utils/pricingCalculator';
 import { DeliveryOrder } from '../../types';
 
 import { OnboardingGuideModal } from '../modals/OnboardingGuideModal';
@@ -189,10 +190,18 @@ export const LivreurDashboard: React.FC = () => {
     return false;
   });
 
-  const myEstimatedEarnings = myCompletedDeliveries.reduce(
-    (sum, d) => sum + (d.deliveryFee || 2500),
-    0
-  );
+  const myConfirmedEarnings = myCompletedDeliveries.reduce((sum, d) => {
+    if (typeof d.remunerationSnapshot?.netCourierEarningFCFA === 'number') {
+      return sum + d.remunerationSnapshot.netCourierEarningFCFA;
+    }
+    if (typeof d.walletCreditAmountFCFA === 'number') {
+      return sum + d.walletCreditAmountFCFA;
+    }
+    if (d.commissionSnapshot?.calculatedOnConfirmation === true && d.commissionSnapshot.commissionEnabled !== false) {
+      return sum + Math.max(0, (d.deliveryFee || 0) - Number(d.commissionSnapshot.platformCommissionFCFA || 0));
+    }
+    return sum + (d.deliveryFee || 0);
+  }, 0);
 
   return (
     <div className="flex h-full min-h-[100dvh] md:h-screen overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-['Plus_Jakarta_Sans'] transition-colors duration-200">
@@ -371,9 +380,9 @@ export const LivreurDashboard: React.FC = () => {
             </div>
 
             <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-              <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">Revenus estimés</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">Revenus nets confirmés</span>
               <div className="mt-2 text-2xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
-                {myEstimatedEarnings.toLocaleString('fr-FR')} <span className="text-xs text-slate-400 font-normal">FCFA</span>
+                {myConfirmedEarnings.toLocaleString('fr-FR')} <span className="text-xs text-slate-400 font-normal">FCFA</span>
               </div>
             </div>
 
@@ -466,7 +475,15 @@ export const LivreurDashboard: React.FC = () => {
                           <span className="text-slate-700 dark:text-slate-200 font-medium">{order.itemDescription} ({order.itemWeightKg || 1} kg)</span>
                         </div>
                         <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm sm:text-right">
-                          {price.toLocaleString('fr-FR')} FCFA <span className="text-xs font-normal text-slate-400">({distKm} km)</span>
+                          {(
+                            order.remunerationSnapshot?.netCourierEarningFCFA ??
+                            calculatePostDeliveryCommission({
+                              deliveryFeeFCFA: price,
+                              commissionsConfig: platformConfig?.commissions,
+                            }).netCourierFCFA
+                          ).toLocaleString('fr-FR')}{' '}
+                          FCFA net estimé{' '}
+                          <span className="text-xs font-normal text-slate-400">({distKm} km)</span>
                         </div>
                       </div>
 
@@ -536,8 +553,20 @@ export const LivreurDashboard: React.FC = () => {
                     Course <span className="font-mono">{activeOrder.id}</span>
                   </h2>
                 </div>
-                <div className="font-mono font-bold text-emerald-600 text-sm">
-                  {(activeOrder.deliveryFee || activeFee).toLocaleString('fr-FR')} FCFA
+                <div className="font-mono font-bold text-emerald-600 text-sm text-right">
+                  {(
+                    activeOrder.remunerationSnapshot?.netCourierEarningFCFA ??
+                    calculatePostDeliveryCommission({
+                      deliveryFeeFCFA: activeOrder.deliveryFee || activeFee,
+                      commissionsConfig: platformConfig?.commissions,
+                    }).netCourierFCFA
+                  ).toLocaleString('fr-FR')}{' '}
+                  FCFA net estimé
+                  {platformConfig?.commissions?.commissionEnabled && (
+                    <span className="block text-[10px] font-normal text-slate-400">
+                      Brut {(activeOrder.deliveryFee || activeFee).toLocaleString('fr-FR')} F · Comm. {platformConfig.commissions.platformCommissionPercent}% à la validation POD
+                    </span>
+                  )}
                 </div>
               </div>
 

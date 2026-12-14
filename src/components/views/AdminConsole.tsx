@@ -1324,6 +1324,7 @@ export const AdminConsole: React.FC = () => {
       : null;
     const feeManuallyChanged = feeVal !== (editingDelivery.deliveryFee || 0);
 
+    const isAlreadyDelivered = editingDelivery.status === 'livree';
     const updated = await updateDeliveryDetails(editingDelivery.id, {
       clientName: editDeliveryClientName.trim(),
       clientPhone: editDeliveryClientPhone.trim(),
@@ -1339,9 +1340,9 @@ export const AdminConsole: React.FC = () => {
         address: editDeliveryDropoffAddress.trim(),
         ...(nextDropoffPos ? { coordinates: [nextDropoffPos.lat, nextDropoffPos.lng] as [number, number] } : {}),
       },
-      itemValueCOD: codVal,
-      ...(feeManuallyChanged ? { deliveryFee: feeVal } : {}),
-      status: editDeliveryStatus,
+      ...(!isAlreadyDelivered ? { itemValueCOD: codVal } : {}),
+      ...(!isAlreadyDelivered && feeManuallyChanged ? { deliveryFee: feeVal } : {}),
+      ...(!isAlreadyDelivered && editDeliveryStatus !== 'livree' ? { status: editDeliveryStatus } : {}),
       itemDescription: editDeliveryItemDesc.trim()
     });
     if (updated) {
@@ -5093,13 +5094,18 @@ export const AdminConsole: React.FC = () => {
                   <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Statut Course</label>
                   <select
                     value={editDeliveryStatus}
+                    disabled={editingDelivery.status === 'livree'}
                     onChange={(e) => setEditDeliveryStatus(e.target.value as any)}
-                    className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-bold"
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-bold disabled:opacity-60"
                   >
                     <option value="en_attente">En attente</option>
                     <option value="assignee">Assignée</option>
+                    <option value="acceptee">Acceptée</option>
+                    <option value="colis_recupere">Colis récupéré</option>
                     <option value="en_cours">En cours</option>
-                    <option value="livree">Livrée (POD)</option>
+                    <option value="livree" disabled={editingDelivery.status !== 'livree'}>
+                      Livrée (Validation POD requise)
+                    </option>
                     <option value="echec">Litige / Échec</option>
                   </select>
                 </div>

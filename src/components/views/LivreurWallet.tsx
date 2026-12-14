@@ -5,6 +5,7 @@ import { Sidebar } from '../common/Sidebar';
 import { MobileBottomNav } from '../common/MobileBottomNav';
 import { BackButton } from '../common/BackButton';
 import { auth } from '../../firebase/config';
+import { calculatePostDeliveryCommission } from '../../utils/pricingCalculator';
 import {
   ArrowDown,
   ArrowUp,
@@ -26,6 +27,7 @@ export const LivreurWallet: React.FC = () => {
     firebaseUser,
     isAdminAuthenticated,
     isUserMasterAdmin,
+    platformConfig,
   } = useApp();
   const [payoutAmount, setPayoutAmount] = useState('5000');
   const [payoutOperator, setPayoutOperator] = useState<'wave' | 'orange' | 'mtn' | 'moov'>('wave');
@@ -55,15 +57,51 @@ export const LivreurWallet: React.FC = () => {
 
   const myCompletedDeliveries = myDeliveries.filter((d) => d.status === 'livree');
 
+  const getConfirmedOrderCommissionFCFA = (d: (typeof myDeliveries)[number]): number => {
+    if (d.status !== 'livree') return 0;
+    if (d.commissionSnapshot?.calculatedOnConfirmation === true) {
+      if (d.commissionSnapshot.commissionEnabled === false) return 0;
+      return Number(d.commissionSnapshot.platformCommissionFCFA || 0);
+    }
+    if (d.commissionApplied === true && typeof d.commissionAmountFCFA === 'number') {
+      return Number(d.commissionAmountFCFA || 0);
+    }
+    return 0;
+  };
+
+  const getConfirmedOrderNetFCFA = (d: (typeof myDeliveries)[number]): number => {
+    if (d.status !== 'livree') return 0;
+    if (typeof d.remunerationSnapshot?.netCourierEarningFCFA === 'number') {
+      return d.remunerationSnapshot.netCourierEarningFCFA;
+    }
+    if (typeof d.walletCreditAmountFCFA === 'number') {
+      return d.walletCreditAmountFCFA;
+    }
+    return Math.max(0, (d.deliveryFee || 0) - getConfirmedOrderCommissionFCFA(d));
+  };
+
   const pendingCODToReturn = myCompletedDeliveries.reduce(
     (sum, d) => sum + (d.itemValueCOD || 0),
     0
   );
 
-  const totalEarnedMonth = myCompletedDeliveries.reduce(
+  const totalConfirmedNetEarnings = myCompletedDeliveries.reduce(
+    (sum, d) => sum + getConfirmedOrderNetFCFA(d),
+    0
+  );
+
+  const totalGrossCompletedFees = myCompletedDeliveries.reduce(
     (sum, d) => sum + (d.deliveryFee || 0),
     0
   );
+
+  const totalConfirmedCommission = myCompletedDeliveries.reduce(
+    (sum, d) => sum + getConfirmedOrderCommissionFCFA(d),
+    0
+  );
+
+  const isCommissionEnabled = platformConfig?.commissions?.commissionEnabled === true;
+  const configuredCommissionPercent = platformConfig?.commissions?.platformCommissionPercent ?? 5;
 
   const handleRequestPayout = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -170,7 +208,9 @@ export const LivreurWallet: React.FC = () => {
               <div className="space-y-2">
                 <div className="flex items-center gap-2">
                   <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-xs font-bold">
-                    0% Commission • 100% Revenus
+                    {isCommissionEnabled
+                      ? `Commission ${configuredCommissionPercent}% après POD • Gains nets calculés`
+                      : '0% Commission (Désactivée) • 100% Revenus'}
                   </span>
                   <span className="text-xs text-slate-400 font-mono">Cotonou Hub</span>
                 </div>
@@ -182,7 +222,7 @@ export const LivreurWallet: React.FC = () => {
                   <span className="text-sm font-bold text-blue-300">FCFA</span>
                 </div>
                 <p className="text-xs text-slate-300">
-                  Total des gains ce mois : <strong className="text-white">{totalEarnedMonth.toLocaleString('fr-FR')} FCFA</strong>
+                  Total des gains nets confirmés : <strong className="text-white">{totalConfirmedNetEarnings.toLocaleString('fr-FR')} FCFA</strong>
                 </p>
               </div>
 
@@ -223,16 +263,18 @@ export const LivreurWallet: React.FC = () => {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-1">
               <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold">
-                <span>REVENUS COURSES JOUR</span>
+                <span>REVENUS NETS CONFIRMÉS</span>
                 <span className="p-1.5 bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 rounded-lg inline-flex items-center justify-center">
                   <Bike className="w-4 h-4" />
                 </span>
               </div>
               <div className="text-2xl font-black text-slate-900 dark:text-white">
-                {totalEarnedMonth.toLocaleString('fr-FR')} <span className="text-xs text-slate-400 dark:text-slate-500">FCFA</span>
+                {totalConfirmedNetEarnings.toLocaleString('fr-FR')} <span className="text-xs text-slate-400 dark:text-slate-500">FCFA</span>
               </div>
               <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold">
-                {myCompletedDeliveries.length > 0 ? '+100% revenus conservés' : '0 FCFA pour le moment'}
+                {myCompletedDeliveries.length > 0
+                  ? `${myCompletedDeliveries.length} course(s) créditée(s) · Brut ${totalGrossCompletedFees.toLocaleString('fr-FR')} F`
+                  : '0 FCFA crédité pour le moment'}
               </p>
             </div>
 
@@ -256,8 +298,17 @@ export const LivreurWallet: React.FC = () => {
                   <PiggyBank className="w-4 h-4" />
                 </span>
               </div>
-              <div className="text-2xl font-black text-emerald-700 dark:text-emerald-400">0% <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">(0 FCFA)</span></div>
-              <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-bold">100% de la course vous revient intégralement</p>
+              <div className="text-2xl font-black text-emerald-700 dark:text-emerald-400">
+                {isCommissionEnabled ? `${configuredCommissionPercent}%` : '0%'}{' '}
+                <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                  ({totalConfirmedCommission.toLocaleString('fr-FR')} FCFA prélevés)
+                </span>
+              </div>
+              <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-bold">
+                {isCommissionEnabled
+                  ? `Active : prélevée uniquement après confirmation POD`
+                  : `Commission désactivée (taux ${configuredCommissionPercent}% en veille)`}
+              </p>
             </div>
           </div>
 
@@ -282,25 +333,51 @@ export const LivreurWallet: React.FC = () => {
               ) : (
                 myDeliveries.map((d) => {
                   const txId = `TR-${d.id.replace('LL-', '')}`;
-                  const isEarning = d.status === 'livree' || d.status === 'en_cours';
-                  const amountText = `+${(d.deliveryFee ?? 0).toLocaleString('fr-FR')} FCFA`;
+                  const isDelivered = d.status === 'livree';
+                  const isFailed = d.status === 'echec';
+                  const confirmedNet = getConfirmedOrderNetFCFA(d);
+                  const confirmedComm = getConfirmedOrderCommissionFCFA(d);
+                  const estimatedNet =
+                    typeof d.remunerationSnapshot?.netCourierEarningFCFA === 'number'
+                      ? d.remunerationSnapshot.netCourierEarningFCFA
+                      : calculatePostDeliveryCommission({
+                          deliveryFeeFCFA: d.deliveryFee || 0,
+                          commissionsConfig: platformConfig?.commissions,
+                        }).netCourierFCFA;
+
+                  const amountText = isDelivered
+                    ? `+${confirmedNet.toLocaleString('fr-FR')} FCFA`
+                    : isFailed
+                    ? '0 FCFA'
+                    : `~+${estimatedNet.toLocaleString('fr-FR')} FCFA`;
+
+                  const statusLabel = isDelivered
+                    ? confirmedComm > 0
+                      ? `Crédité (POD) • Comm. -${confirmedComm.toLocaleString('fr-FR')} F`
+                      : 'Crédité (POD)'
+                    : isFailed
+                    ? 'Échec • Non créditée'
+                    : 'Estimé (avant POD)';
 
                   return (
                     <div key={d.id} className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 hover:border-slate-200 dark:hover:border-slate-700 transition-colors">
                       <div className="flex items-center gap-3 min-w-0 flex-1">
-                        <span className={`w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0 ${isEarning ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400' : 'bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-400'}`}>
-                          {isEarning ? <ArrowDown className="w-4 h-4" /> : <ArrowUp className="w-4 h-4" />}
+                        <span className={`w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0 ${isDelivered ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400' : isFailed ? 'bg-slate-200 dark:bg-slate-800 text-slate-500' : 'bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-400'}`}>
+                          {isDelivered ? <ArrowDown className="w-4 h-4" /> : <ArrowUp className="w-4 h-4" />}
                         </span>
                         <div className="min-w-0 flex-1">
                           <div className="text-xs font-bold text-slate-900 dark:text-white truncate">Course #{d.id} - {d.pickupLocation?.commune || 'Cotonou'}</div>
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono mt-0.5">{d.createdAt || 'Récemment'} • Réf : {txId}</div>
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono mt-0.5">
+                            {d.createdAt || 'Récemment'} • Réf : {txId}
+                            {isDelivered && confirmedComm > 0 ? ` • Brut ${(d.deliveryFee ?? 0).toLocaleString('fr-FR')} F` : ''}
+                          </div>
                         </div>
                       </div>
                       <div className="text-right shrink-0">
-                        <div className={`text-xs sm:text-sm font-black font-mono ${isEarning ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}`}>
+                        <div className={`text-xs sm:text-sm font-black font-mono ${isDelivered ? 'text-emerald-700 dark:text-emerald-400' : isFailed ? 'text-slate-400' : 'text-blue-700 dark:text-blue-300'}`}>
                           {amountText}
                         </div>
-                        <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 block">{d.status === 'livree' ? 'Encaissé' : 'En cours'}</span>
+                        <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 block">{statusLabel}</span>
                       </div>
                     </div>
                   );

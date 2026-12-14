@@ -2,6 +2,7 @@ export interface NormalizedFinanceKpis {
   totalTurnoverCOD: number;
   totalDeliveryFees: number;
   totalPlatformCommissions: number;
+  estimatedPlatformCommissions?: number;
   totalVendorCommissions: number;
   totalCourierEarnings: number;
   totalRefundsFCFA: number;
@@ -91,6 +92,7 @@ export function normalizeFinanceSummary(raw: any): NormalizedFinanceSummary | nu
       totalTurnoverCOD: safeFiniteNumber(rawKpis.totalTurnoverCOD ?? rawKpis.turnoverCODFCFA),
       totalDeliveryFees: safeFiniteNumber(rawKpis.totalDeliveryFees ?? rawKpis.deliveryFeesFCFA),
       totalPlatformCommissions: safeFiniteNumber(rawKpis.totalPlatformCommissions ?? rawKpis.platformCommissionsFCFA),
+      estimatedPlatformCommissions: safeFiniteNumber(rawKpis.estimatedPlatformCommissions),
       totalVendorCommissions: safeFiniteNumber(rawKpis.totalVendorCommissions ?? rawKpis.vendorCommissionsFCFA),
       totalCourierEarnings: safeFiniteNumber(rawKpis.totalCourierEarnings ?? rawKpis.courierEarningsFCFA),
       totalRefundsFCFA: safeFiniteNumber(rawKpis.totalRefundsFCFA),

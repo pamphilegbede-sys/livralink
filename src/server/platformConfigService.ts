@@ -302,10 +302,15 @@ export function mergePlatformConfigBundle(raw?: Record<string, any> | null): Pla
     commissions: {
       ...DEFAULT_PLATFORM_CONFIG_BUNDLE.commissions,
       ...(data.commissions || {}),
+      commissionEnabled:
+        typeof data.commissions?.commissionEnabled === 'boolean'
+          ? data.commissions.commissionEnabled
+          : false,
       platformCommissionPercent:
-        typeof data.commissions?.platformCommissionPercent === 'number'
-          ? data.commissions.platformCommissionPercent
-          : pricing.commissionRatePercent,
+        typeof data.commissions?.platformCommissionPercent === 'number' &&
+        Number.isFinite(data.commissions.platformCommissionPercent)
+          ? Math.min(50, Math.max(0, data.commissions.platformCommissionPercent))
+          : DEFAULT_PLATFORM_CONFIG_BUNDLE.commissions.platformCommissionPercent,
     },
     featureFlags: {
       ...DEFAULT_PLATFORM_FEATURE_FLAGS,
@@ -414,7 +419,9 @@ export async function savePlatformConfigSection(
     baseFeeFCFA: merged.pricing.baseFeeFCFA,
     extraPerKmFCFA: merged.pricing.pricePerKmFCFA,
     fragileSurchargeFCFA: merged.pricing.fragileSurchargeFCFA,
-    commissionRatePercent: merged.commissions.platformCommissionPercent ?? merged.pricing.commissionRatePercent,
+    commissionRatePercent: merged.commissions.commissionEnabled
+      ? (merged.commissions.platformCommissionPercent ?? 5)
+      : 0,
   };
 
   const nowIso = new Date().toISOString();
@@ -482,6 +489,10 @@ export function extractPublicPlatformConfig(bundle: PlatformConfigBundle) {
       vehicleMultipliers: bundle.pricing.vehicleMultipliers,
       promoDiscountPercent: bundle.pricing.promoDiscountPercent,
       promoMaxDiscountFCFA: bundle.pricing.promoMaxDiscountFCFA,
+    },
+    commissions: {
+      commissionEnabled: bundle.commissions.commissionEnabled === true,
+      platformCommissionPercent: Number(bundle.commissions.platformCommissionPercent ?? 5),
     },
     featureFlags: {
       vendeurSpaceEnabled: bundle.featureFlags.vendeurSpaceEnabled,

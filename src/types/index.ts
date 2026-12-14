@@ -139,21 +139,30 @@ export interface DeliveryPricingSnapshot {
 
 export interface DeliveryRemunerationSnapshot {
   calculatedAt: string;
+  confirmedAt?: string;
   usedGeneralTariff: boolean;
   courierId?: string;
   grossDeliveryFeeFCFA: number;
   courierGrossEarningFCFA: number;
   platformCommissionFCFA: number;
   platformCommissionRatePercent: number;
+  commissionEnabled?: boolean;
   fixedBonusFCFA: number;
   bonusFCFA: number;
   malusFCFA: number;
   malusReason?: string;
+  eligibleBasePayFCFA?: number;
+  minEarningFCFA?: number;
   netCourierEarningFCFA: number;
 }
 
 export interface DeliveryCommissionSnapshot {
   calculatedAt: string;
+  confirmedAt?: string;
+  calculatedOnConfirmation?: boolean;
+  confirmationStatus?: 'estimated' | 'confirmed' | 'disabled';
+  commissionEnabled?: boolean;
+  platformCommissionRatePercent?: number;
   deliveryFeeFCFA: number;
   platformCommissionFCFA: number;
   vendorCommissionFCFA: number;
@@ -199,6 +208,13 @@ export interface DeliveryOrder {
   pricingSnapshot?: DeliveryPricingSnapshot;
   remunerationSnapshot?: DeliveryRemunerationSnapshot;
   commissionSnapshot?: DeliveryCommissionSnapshot;
+  commissionApplied?: boolean;
+  commissionAmountFCFA?: number;
+  commissionRatePercent?: number;
+  commissionEnabled?: boolean;
+  walletCreditApplied?: boolean;
+  walletCreditAmountFCFA?: number;
+  deliveredAt?: string | number;
   courier?: Courier;
   courierId?: string;
   courierName?: string;
@@ -475,6 +491,7 @@ export interface CourierRemunerationGeneralConfig {
 }
 
 export interface CommissionsConfig {
+  commissionEnabled: boolean;
   platformCommissionPercent: number;
   vendorCommissionPercent: number;
   courierCommissionPercent: number;

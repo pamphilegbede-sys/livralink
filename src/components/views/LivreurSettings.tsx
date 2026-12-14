@@ -606,17 +606,29 @@ export const LivreurSettings: React.FC = () => {
                 </div>
               </div>
 
-              <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex items-center justify-between text-xs">
+              <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex items-center justify-between text-xs gap-3">
                 <div className="flex items-center gap-2">
                   <Award className="w-5 h-5 text-emerald-600 shrink-0" />
                   <div>
-                    <strong className="text-slate-900 dark:text-white">0% Commission LivraLink</strong>
-                    <p className="text-slate-600 dark:text-slate-300 text-[11px]">100% de la course vous revient intégralement.</p>
+                    <strong className="text-slate-900 dark:text-white">
+                      {platformConfig?.commissions?.commissionEnabled
+                        ? `Commission LivraLink : ${platformConfig.commissions.platformCommissionPercent}% après POD`
+                        : 'Commission plateforme désactivée (0% appliqué)'}
+                    </strong>
+                    <p className="text-slate-600 dark:text-slate-300 text-[11px]">
+                      {platformConfig?.commissions?.commissionEnabled
+                        ? 'Calculée uniquement lors de la confirmation finale de la livraison (hors bonus).'
+                        : `100% des frais de livraison vous reviennent (taux ${platformConfig?.commissions?.platformCommissionPercent ?? 5}% en veille).`}
+                    </p>
                   </div>
                 </div>
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-200 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-100 font-extrabold text-[10px]">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-200 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-100 font-extrabold text-[10px] shrink-0">
                   <Check className="w-3 h-3" />
-                  <span>100% Pour Vous</span>
+                  <span>
+                    {platformConfig?.commissions?.commissionEnabled
+                      ? `${Math.max(0, 100 - (platformConfig.commissions.platformCommissionPercent ?? 5))}% Net Base`
+                      : '0% Prélevé'}
+                  </span>
                 </span>
               </div>
 

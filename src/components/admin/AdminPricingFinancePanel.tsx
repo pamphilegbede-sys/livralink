@@ -60,7 +60,7 @@ export const AdminPricingFinancePanel: React.FC<{
     setPricingForm(platformConfig.pricing);
     setRemunForm(platformConfig.courierRemuneration);
     setCommForm(platformConfig.commissions);
-  }, [platformConfig.updatedAt]);
+  }, [platformConfig]);
 
   const loadFinanceSummary = async () => {
     setLoadingFinance(true);
@@ -145,6 +145,39 @@ export const AdminPricingFinancePanel: React.FC<{
         showToast('Configuration des tarifs enregistrée. Les commandes passées conservent leur tarif historique.', 'success');
       } else {
         showToast(res.error || 'Erreur lors de la sauvegarde tarifaire.', 'error');
+      }
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleToggleCommissionEnabled = async () => {
+    if (!canManageFinance && !canManagePricing) return;
+    const nextEnabled = !(commForm.commissionEnabled === true);
+    const updatedComm: CommissionsConfig = {
+      ...commForm,
+      commissionEnabled: nextEnabled,
+    };
+    setCommForm(updatedComm);
+    setIsSaving(true);
+    try {
+      const res = await savePlatformConfigSection(
+        { commissions: updatedComm },
+        nextEnabled
+          ? `Activation de la commission plateforme (${updatedComm.platformCommissionPercent}%) après confirmation de livraison`
+          : `Désactivation de la commission plateforme (taux ${updatedComm.platformCommissionPercent}% conservé en attente)`
+      );
+      if (res.success) {
+        showToast(
+          nextEnabled
+            ? `Commission de ${updatedComm.platformCommissionPercent}% activée sur les livraisons confirmées.`
+            : `Commission désactivée (0% appliqué — taux ${updatedComm.platformCommissionPercent}% conservé).`,
+          'success'
+        );
+        void loadFinanceSummary();
+      } else {
+        setCommForm((prev) => ({ ...prev, commissionEnabled: !nextEnabled }));
+        showToast(res.error || 'Erreur lors du changement d’état de la commission.', 'error');
       }
     } finally {
       setIsSaving(false);
@@ -259,16 +292,24 @@ export const AdminPricingFinancePanel: React.FC<{
         {/* Financial KPIs */}
         <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
           {[
-            { label: 'CA COD Livré', val: kpis ? `${formatFCFA(kpis.totalTurnoverCOD)} F` : '—', cls: 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white' },
-            { label: 'Frais Livraison', val: kpis ? `${formatFCFA(kpis.totalDeliveryFees)} F` : '—', cls: 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-blue-700 dark:text-blue-400' },
-            { label: 'Comm. Plateforme', val: kpis ? `${formatFCFA(kpis.totalPlatformCommissions)} F` : '—', cls: 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-300' },
+            { label: 'CA COD Livré', val: kpis ? `${formatFCFA(kpis.totalTurnoverCOD)} F` : '—', sub: kpis ? `${kpis.deliveredCount} livrée(s)` : undefined, cls: 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white' },
+            { label: 'Frais Livrés', val: kpis ? `${formatFCFA(kpis.totalDeliveryFees)} F` : '—', sub: 'Courses livrées', cls: 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-blue-700 dark:text-blue-400' },
+            {
+              label: 'Comm. Encaissées',
+              val: kpis ? `${formatFCFA(kpis.totalPlatformCommissions)} F` : '—',
+              sub: kpis && (kpis.estimatedPlatformCommissions || 0) > 0 ? `+ ${formatFCFA(kpis.estimatedPlatformCommissions)} F estimées` : 'Confirmées POD',
+              cls: 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-300',
+            },
             { label: 'Comm. Vendeurs', val: kpis ? `${formatFCFA(kpis.totalVendorCommissions)} F` : '—', cls: 'bg-indigo-50 dark:bg-indigo-950/40 border-indigo-200 dark:border-indigo-800/60 text-indigo-800 dark:text-indigo-300' },
             { label: 'Revenus Livreurs', val: kpis ? `${formatFCFA(kpis.totalCourierEarnings)} F` : '—', cls: 'bg-purple-50 dark:bg-purple-950/40 border-purple-200 dark:border-purple-800/60 text-purple-800 dark:text-purple-300' },
             { label: 'Remboursements', val: kpis ? `${formatFCFA(kpis.totalRefundsFCFA)} F` : '—', cls: 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-800/60 text-red-800 dark:text-red-300' },
           ].map((k) => (
             <div key={k.label} className={`p-4 rounded-2xl border shadow-2xs ${k.cls}`}>
               <span className="text-[10px] font-bold uppercase opacity-75 block">{k.label}</span>
-              <span className="text-base font-black">{loadingFinance ? '...' : k.val}</span>
+              <span className="text-base font-black block">{loadingFinance ? '...' : k.val}</span>
+              {'sub' in k && k.sub && !loadingFinance && (
+                <span className="text-[10px] font-semibold opacity-75 block mt-0.5">{k.sub}</span>
+              )}
             </div>
           ))}
         </div>
@@ -279,7 +320,7 @@ export const AdminPricingFinancePanel: React.FC<{
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <div>
                 <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">Barème Commissions &amp; Frais Plateforme</h3>
-                <p className="text-slate-500 dark:text-slate-400">Taux appliqués aux nouvelles courses &amp; retraits</p>
+                <p className="text-slate-500 dark:text-slate-400">Calculée automatiquement après confirmation finale de livraison (POD)</p>
               </div>
               {canManageFinance && (
                 <button
@@ -288,6 +329,58 @@ export const AdminPricingFinancePanel: React.FC<{
                   className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl cursor-pointer disabled:opacity-50"
                 >
                   {isSaving ? 'Sauvegarde...' : 'Enregistrer'}
+                </button>
+              )}
+            </div>
+
+            {/* Interrupteur ON/OFF Commission Plateforme */}
+            <div
+              className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 transition-colors ${
+                commForm.commissionEnabled
+                  ? 'bg-emerald-50 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-800/70'
+                  : 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/70'
+              }`}
+            >
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-extrabold text-slate-900 dark:text-white">
+                    Prélèvement commission après livraison
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                      commForm.commissionEnabled
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-amber-200 dark:bg-amber-900 text-amber-950 dark:text-amber-200'
+                    }`}
+                  >
+                    {commForm.commissionEnabled
+                      ? `Activée (${commForm.platformCommissionPercent}%)`
+                      : `Désactivée (0% appliqué)`}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                  {commForm.commissionEnabled
+                    ? `Chaque livraison confirmée (statut livrée) prélève ${commForm.platformCommissionPercent}% sur les frais de livraison.`
+                    : `En attente de validation : aucune commission prélevée (le taux de ${commForm.platformCommissionPercent}% reste sauvegardé).`}
+                </p>
+              </div>
+              {canManageFinance && (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={Boolean(commForm.commissionEnabled)}
+                  aria-label="Activer ou désactiver la commission sur les livraisons confirmées"
+                  disabled={isSaving}
+                  onClick={() => void handleToggleCommissionEnabled()}
+                  className={`w-12 h-7 flex items-center rounded-full p-1 transition-colors cursor-pointer shrink-0 disabled:opacity-50 ${
+                    commForm.commissionEnabled ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-600'
+                  }`}
+                >
+                  <span
+                    className={`bg-white w-5 h-5 rounded-full shadow-md transform transition-transform ${
+                      commForm.commissionEnabled ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
                 </button>
               )}
             </div>
@@ -951,7 +1044,13 @@ export const AdminPricingFinancePanel: React.FC<{
                 <strong>{simRemun.netCourierEarningFCFA.toLocaleString('fr-FR')} FCFA</strong>
               </div>
               <div className="flex justify-between text-blue-300">
-                <span>Revenu Net Plateforme estimé</span>
+                <span>
+                  Revenu Net Plateforme estimé (
+                  {commForm.commissionEnabled
+                    ? `Comm. ${commForm.platformCommissionPercent}% active`
+                    : 'Comm. désactivée'}
+                  )
+                </span>
                 <strong>{simComm.totalPlatformRevenueFCFA.toLocaleString('fr-FR')} FCFA</strong>
               </div>
             </div>

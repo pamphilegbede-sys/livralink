@@ -475,7 +475,18 @@ export const LandingPage: React.FC = () => {
                 </li>
                 <li className="flex items-start gap-2.5">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <span><strong>0% commission de lancement :</strong> 100% du prix de la livraison vous revient directement.</span>
+                  <span>
+                    {platformConfig?.commissions?.commissionEnabled ? (
+                      <>
+                        <strong>Commission transparente ({platformConfig.commissions.platformCommissionPercent}%) :</strong>{' '}
+                        calculée uniquement après confirmation finale de livraison (POD).
+                      </>
+                    ) : (
+                      <>
+                        <strong>0% commission actuellement :</strong> 100% du prix de la livraison vous revient directement.
+                      </>
+                    )}
+                  </span>
                 </li>
                 <li className="flex items-start gap-2.5">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />

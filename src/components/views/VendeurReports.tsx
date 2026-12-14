@@ -31,6 +31,7 @@ export const VendeurReports: React.FC = () => {
     isDirectorModeActive,
     directorTargetId,
     directorTargetName,
+    platformConfig,
   } = useApp();
   const [timeRange, setTimeRange] = useState<'today' | 'week' | 'month' | 'year'>('week');
 
@@ -49,12 +50,12 @@ export const VendeurReports: React.FC = () => {
   const periodDeliveries = filterItemsByTimeframe(merchantDeliveries, timeRange);
 
   const totalOrders = periodDeliveries.length;
-  const deliveredOrders = periodDeliveries.filter((d) => d.status === 'livree').length;
+  const deliveredList = periodDeliveries.filter((d) => d.status === 'livree');
+  const deliveredOrders = deliveredList.length;
   const deliverySuccessRate = totalOrders > 0 ? Math.round((deliveredOrders / totalOrders) * 100) : 0;
-  const totalCODCollected = periodDeliveries
-    .filter((d) => d.status === 'livree')
+  const totalCODCollected = deliveredList
     .reduce((sum, d) => sum + (d.itemValueCOD || 0), 0);
-  const totalDeliveryFees = periodDeliveries
+  const totalDeliveryFees = deliveredList
     .reduce((sum, d) => sum + (d.deliveryFee || 0), 0);
 
   // Calcul dynamique des canaux d'acquisition
@@ -272,7 +273,7 @@ export const VendeurReports: React.FC = () => {
             {/* Frais Logistiques */}
             <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-2">
               <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold">
-                <span>BUDGET LIVRAISON</span>
+                <span>FRAIS LIVRAISON (LIVRÉES)</span>
                 <span className="p-1.5 bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 rounded-lg inline-flex">
                   <Receipt className="w-4 h-4" />
                 </span>
@@ -281,7 +282,9 @@ export const VendeurReports: React.FC = () => {
                 {totalDeliveryFees.toLocaleString('fr-FR')} <span className="text-xs font-bold text-slate-400 dark:text-slate-500">FCFA</span>
               </div>
               <p className="text-[11px] text-amber-700 dark:text-amber-400 font-medium">
-                Commission LivraLink : 0% (Offre de lancement)
+                {platformConfig?.commissions?.commissionEnabled
+                  ? `Commission plateforme : ${platformConfig.commissions.platformCommissionPercent}% sur frais après POD`
+                  : 'Commission LivraLink : 0% (Désactivée)'}
               </p>
             </div>
           </div>

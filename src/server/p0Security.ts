@@ -1,4 +1,11 @@
 import crypto from 'crypto';
+import {
+  applyCommissionToCourierBase,
+  calculateCourierRemuneration,
+  DEFAULT_COMMISSIONS_CONFIG,
+  DEFAULT_COURIER_REMUNERATION_CONFIG,
+  resolveEffectiveCourierCommissionRate,
+} from '../utils/pricingCalculator';
 
 export interface P0DocumentSnapshot {
   exists: boolean;
@@ -104,6 +111,7 @@ export const COLLECTIONS = {
   DELIVERIES: 'deliveries',
   PRIORITY_MISSIONS: 'priority_missions',
   NOTIFICATIONS: 'notifications',
+  SYSTEM_CONFIG: 'system_config',
 } as const;
 
 export function hashEmailKey(email: string): string {
@@ -636,8 +644,15 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         statusNote: string;
         walletCreditApplied: boolean;
         walletCreditAmountFCFA: number;
+        commissionApplied: boolean;
+        commissionAmountFCFA: number;
+        commissionRatePercent: number;
+        commissionEnabled: boolean;
+        commissionSnapshot?: Record<string, any>;
+        remunerationSnapshot?: Record<string, any>;
         walletBalanceAfterFCFA?: number;
         walletCreditTxId?: string;
+        commissionTxId?: string;
         courierReleasedOnline?: boolean;
       }
     | { ok: false; status: number; error: string }
@@ -685,6 +700,9 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
     const attemptRef = db.collection(COLLECTIONS.POD_OTP_ATTEMPTS).doc(attemptDocId);
     const creditTxId = `wtx_pod_${cleanDocId}`;
     const creditTxRef = db.collection(COLLECTIONS.WALLET_TRANSACTIONS).doc(creditTxId);
+    const commTxId = `wtx_comm_${cleanDocId}`;
+    const commTxRef = db.collection(COLLECTIONS.WALLET_TRANSACTIONS).doc(commTxId);
+    const configRef = db.collection(COLLECTIONS.SYSTEM_CONFIG).doc('platform_settings');
     const tokenRef = sigCheck?.tokenHash
       ? db.collection(COLLECTIONS.POD_OTP_TOKENS).doc(sigCheck.tokenHash)
       : null;
@@ -696,11 +714,13 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         tx.get(otpRef),
         tx.get(attemptRef),
         tx.get(creditTxRef),
+        tx.get(commTxRef),
+        tx.get(configRef),
       ];
       if (tokenRef) {
         reads.push(tx.get(tokenRef));
       }
-      const [deliverySnap, missionSnap, otpSnap, attemptSnap, creditTxSnap, tokenSnap] = await Promise.all(reads);
+      const [deliverySnap, missionSnap, otpSnap, attemptSnap, creditTxSnap, commTxSnap, configSnap, tokenSnap] = await Promise.all(reads);
 
       if (!deliverySnap.exists) {
         return { ok: false as const, status: 404, error: 'Livraison introuvable dans Firestore.' };
@@ -794,6 +814,268 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
             ok: false as const,
             status: 403,
             error: 'Le compte assigné à la livraison n\'est pas un compte livreur valide.',
+          };
+        }
+      }
+
+      // Post-delivery commission calculation (authoritative config read inside transaction)
+      const hasPersistedConfig = Boolean(configSnap?.exists);
+      const rawConfigData = hasPersistedConfig ? configSnap.data() || {} : {};
+      const rawCommConfig = rawConfigData.commissions && typeof rawConfigData.commissions === 'object' ? rawConfigData.commissions : {};
+      const rawRemunConfig =
+        rawConfigData.courierRemuneration && typeof rawConfigData.courierRemuneration === 'object'
+          ? rawConfigData.courierRemuneration
+          : {};
+      const grossFeeFCFA = Math.max(
+        0,
+        Math.round(
+          Number(
+            deliveryData.deliveryFee ??
+              deliveryData.remunerationSnapshot?.grossDeliveryFeeFCFA ??
+              0
+          ) || 0
+        )
+      );
+
+      let confirmedCommissionEnabled = false;
+      let confirmedCommissionRatePercent = 0;
+      let confirmedCommissionFCFA = 0;
+      let confirmedRemunerationSnapshot =
+        hasValidRemunerationSnapshot && deliveryData.remunerationSnapshot
+          ? { ...(deliveryData.remunerationSnapshot as Record<string, any>) }
+          : undefined;
+      let confirmedCommissionSnapshot =
+        deliveryData.commissionSnapshot && typeof deliveryData.commissionSnapshot === 'object'
+          ? { ...(deliveryData.commissionSnapshot as Record<string, any>) }
+          : undefined;
+
+      if (hasValidRemunerationSnapshot && hasPersistedConfig) {
+        const configCommEnabled = rawCommConfig.commissionEnabled === true;
+        const configRate =
+          typeof rawCommConfig.platformCommissionPercent === 'number' &&
+          Number.isFinite(rawCommConfig.platformCommissionPercent)
+            ? Math.min(50, Math.max(0, rawCommConfig.platformCommissionPercent))
+            : DEFAULT_COMMISSIONS_CONFIG.platformCommissionPercent;
+
+        const existingRemun = deliveryData.remunerationSnapshot as Record<string, any>;
+        const courierDataForRemun = courierSnap?.exists ? courierSnap.data() || {} : {};
+        const indivConfig =
+          courierDataForRemun.remunerationConfig &&
+          typeof courierDataForRemun.remunerationConfig === 'object'
+            ? (courierDataForRemun.remunerationConfig as Record<string, any>)
+            : null;
+        const usesIndividual =
+          existingRemun.usedGeneralTariff === false ||
+          (existingRemun.usedGeneralTariff === undefined && indivConfig?.useGeneralTariff === false);
+
+        const effectiveRate = resolveEffectiveCourierCommissionRate({
+          commissionsConfig: {
+            ...DEFAULT_COMMISSIONS_CONFIG,
+            ...rawCommConfig,
+            commissionEnabled: configCommEnabled,
+            platformCommissionPercent: configRate,
+          },
+          pricingConfig: rawConfigData.pricing,
+          individualConfig: usesIndividual
+            ? ({
+                useGeneralTariff: false,
+                ...(indivConfig || {}),
+              } as any)
+            : null,
+        });
+
+        const rawDistanceKm = Number(
+          deliveryData.distanceKm ?? deliveryData.pricingSnapshot?.distanceKm
+        );
+        const hasDistanceKm = Number.isFinite(rawDistanceKm) && rawDistanceKm > 0;
+
+        const bonusFCFA = Math.max(
+          0,
+          Math.round(
+            Number(
+              existingRemun.bonusFCFA ??
+                (usesIndividual
+                  ? indivConfig?.bonusFCFA
+                  : grossFeeFCFA > 0
+                  ? rawRemunConfig.peakBonusFCFA
+                  : 0) ??
+                0
+            ) || 0
+          )
+        );
+        const fixedBonusFCFA = Math.max(
+          0,
+          Math.round(
+            Number(
+              existingRemun.fixedBonusFCFA ??
+                (usesIndividual ? indivConfig?.customFixedBonusFCFA : 0) ??
+                0
+            ) || 0
+          )
+        );
+        const malusFCFA = Math.max(
+          0,
+          Math.round(
+            Number(
+              existingRemun.malusFCFA ??
+                (usesIndividual ? indivConfig?.malusFCFA : 0) ??
+                0
+            ) || 0
+          )
+        );
+        const minEarningFCFA = Math.max(
+          0,
+          Math.round(
+            Number(
+              existingRemun.minEarningFCFA ??
+                (usesIndividual ? indivConfig?.customMinEarningFCFA : undefined) ??
+                rawRemunConfig.minEarningFCFA ??
+                DEFAULT_COURIER_REMUNERATION_CONFIG.minEarningFCFA
+            ) || 0
+          )
+        );
+
+        let eligibleBasePayFCFA = 0;
+        if (
+          typeof existingRemun.eligibleBasePayFCFA === 'number' &&
+          Number.isFinite(existingRemun.eligibleBasePayFCFA) &&
+          existingRemun.eligibleBasePayFCFA >= 0
+        ) {
+          eligibleBasePayFCFA = Math.round(existingRemun.eligibleBasePayFCFA);
+        } else if (usesIndividual) {
+          if (indivConfig && hasDistanceKm) {
+            const recomputedBase = calculateCourierRemuneration({
+              deliveryFeeFCFA: grossFeeFCFA,
+              distanceKm: rawDistanceKm,
+              individualConfig: { ...(indivConfig as any), useGeneralTariff: false },
+              generalConfig: rawRemunConfig,
+              commissionsConfig: { commissionEnabled: false, platformCommissionPercent: 0 },
+              pricingConfig: rawConfigData.pricing,
+            });
+            eligibleBasePayFCFA = recomputedBase.eligibleBasePayFCFA ?? recomputedBase.courierGrossEarningFCFA;
+          } else {
+            eligibleBasePayFCFA = Math.max(
+              0,
+              Math.round(Number(existingRemun.courierGrossEarningFCFA ?? grossFeeFCFA) || 0)
+            );
+          }
+        } else if (rawRemunConfig.mode === 'per_km_plus_base') {
+          if (hasDistanceKm) {
+            const recomputedBase = calculateCourierRemuneration({
+              deliveryFeeFCFA: grossFeeFCFA,
+              distanceKm: rawDistanceKm,
+              generalConfig: rawRemunConfig,
+              commissionsConfig: { commissionEnabled: false, platformCommissionPercent: 0 },
+              pricingConfig: rawConfigData.pricing,
+            });
+            eligibleBasePayFCFA = recomputedBase.eligibleBasePayFCFA ?? recomputedBase.courierGrossEarningFCFA;
+          } else {
+            eligibleBasePayFCFA = Math.max(
+              0,
+              Math.round(Number(existingRemun.courierGrossEarningFCFA ?? grossFeeFCFA) || 0)
+            );
+          }
+        } else {
+          const sharePct = Math.min(
+            100,
+            Math.max(
+              10,
+              Number(
+                rawRemunConfig.courierSharePercent ??
+                  DEFAULT_COURIER_REMUNERATION_CONFIG.courierSharePercent
+              ) || 100
+            )
+          );
+          eligibleBasePayFCFA =
+            grossFeeFCFA > 0 ? Math.max(minEarningFCFA, Math.round((grossFeeFCFA * sharePct) / 100)) : 0;
+        }
+
+        const applied = applyCommissionToCourierBase({
+          deliveryFeeFCFA: grossFeeFCFA,
+          eligibleBasePayFCFA,
+          minEarningFCFA,
+          commissionEnabled: effectiveRate.commissionEnabled,
+          commissionRatePercent: effectiveRate.ratePercent,
+          fixedBonusFCFA,
+          bonusFCFA,
+          malusFCFA,
+        });
+
+        confirmedCommissionEnabled = effectiveRate.commissionEnabled;
+        confirmedCommissionRatePercent = effectiveRate.ratePercent;
+        confirmedCommissionFCFA = applied.commissionFCFA;
+        verifiedEarningFCFA = applied.netCourierEarningFCFA;
+
+        const nowIsoPreview = new Date(now).toISOString();
+        confirmedRemunerationSnapshot = {
+          ...existingRemun,
+          confirmedAt: nowIsoPreview,
+          usedGeneralTariff: !usesIndividual,
+          grossDeliveryFeeFCFA: grossFeeFCFA,
+          courierGrossEarningFCFA: applied.eligibleBasePayFCFA,
+          eligibleBasePayFCFA: applied.eligibleBasePayFCFA,
+          minEarningFCFA: applied.minEarningFCFA,
+          platformCommissionFCFA: confirmedCommissionFCFA,
+          platformCommissionRatePercent: confirmedCommissionRatePercent,
+          commissionEnabled: confirmedCommissionEnabled,
+          fixedBonusFCFA: applied.fixedBonusFCFA,
+          bonusFCFA: applied.bonusFCFA,
+          malusFCFA: applied.malusFCFA,
+          netCourierEarningFCFA: verifiedEarningFCFA,
+        };
+        const existingComm = confirmedCommissionSnapshot || {};
+        const vendorCommissionFCFA = confirmedCommissionEnabled
+          ? Math.max(0, Math.round(Number(existingComm.vendorCommissionFCFA || 0)))
+          : 0;
+        const serviceFeeFCFA = confirmedCommissionEnabled
+          ? Math.max(0, Math.round(Number(existingComm.serviceFeeFCFA || 0)))
+          : 0;
+        confirmedCommissionSnapshot = {
+          calculatedAt: String(existingComm.calculatedAt || nowIsoPreview),
+          ...existingComm,
+          confirmedAt: nowIsoPreview,
+          calculatedOnConfirmation: true,
+          confirmationStatus: confirmedCommissionEnabled ? 'confirmed' : 'disabled',
+          commissionEnabled: confirmedCommissionEnabled,
+          platformCommissionRatePercent: confirmedCommissionRatePercent,
+          deliveryFeeFCFA: grossFeeFCFA,
+          platformCommissionFCFA: confirmedCommissionFCFA,
+          courierCommissionFCFA: confirmedCommissionFCFA,
+          vendorCommissionFCFA,
+          serviceFeeFCFA,
+          totalPlatformRevenueFCFA: confirmedCommissionEnabled
+            ? vendorCommissionFCFA + confirmedCommissionFCFA + serviceFeeFCFA
+            : 0,
+          vendorDiscountFCFA: Math.max(0, Number(existingComm.vendorDiscountFCFA || 0)),
+        };
+      } else if (hasValidRemunerationSnapshot) {
+        const nowIsoPreview = new Date(now).toISOString();
+        const existingRemun = deliveryData.remunerationSnapshot as Record<string, any>;
+        confirmedCommissionFCFA = Math.max(
+          0,
+          Math.round(
+            Number(
+              existingRemun.platformCommissionFCFA ??
+                deliveryData.commissionSnapshot?.platformCommissionFCFA ??
+                0
+            ) || 0
+          )
+        );
+        confirmedCommissionRatePercent = Math.max(
+          0,
+          Number(existingRemun.platformCommissionRatePercent ?? 0) || 0
+        );
+        confirmedCommissionEnabled =
+          existingRemun.commissionEnabled === true || confirmedCommissionFCFA > 0;
+        confirmedRemunerationSnapshot = {
+          ...existingRemun,
+          confirmedAt: nowIsoPreview,
+        };
+        if (confirmedCommissionSnapshot) {
+          confirmedCommissionSnapshot = {
+            ...confirmedCommissionSnapshot,
+            confirmedAt: nowIsoPreview,
+            calculatedOnConfirmation: true,
           };
         }
       }
@@ -973,13 +1255,19 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
             type: 'delivery_earning',
             direction: 'credit',
             amountFCFA: verifiedEarningFCFA,
+            grossDeliveryFeeFCFA: grossFeeFCFA,
+            platformCommissionFCFA: confirmedCommissionFCFA,
+            platformCommissionRatePercent: confirmedCommissionRatePercent,
             balanceBefore: currentBalance,
             balanceAfter: nextBalance,
             orderId: orderDisplayId,
             orderDocId: cleanDocId,
             idempotencyKey: `pod_credit_${cleanDocId}`,
             status: 'committed',
-            note: `Rémunération livraison certifiée POD (${orderDisplayId})`,
+            note:
+              confirmedCommissionFCFA > 0
+                ? `Rémunération nette POD (${orderDisplayId}) — Brut ${grossFeeFCFA} F, Commission ${confirmedCommissionRatePercent}% (-${confirmedCommissionFCFA} F)`
+                : `Rémunération livraison certifiée POD (${orderDisplayId})`,
             createdAt: now,
             createdAtIso: nowIso,
             updatedAt: now,
@@ -989,12 +1277,47 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         tx.update(courierUserRef, courierPatch);
       }
 
+      let commissionApplied = false;
+      if (
+        hasValidRemunerationSnapshot &&
+        !alreadyCredited &&
+        confirmedCommissionEnabled &&
+        confirmedCommissionFCFA > 0 &&
+        !commTxSnap.exists
+      ) {
+        commissionApplied = true;
+        tx.set(commTxRef, {
+          id: commTxId,
+          uid: 'platform',
+          type: 'platform_commission',
+          direction: 'credit',
+          amountFCFA: confirmedCommissionFCFA,
+          grossDeliveryFeeFCFA: grossFeeFCFA,
+          ratePercent: confirmedCommissionRatePercent,
+          courierUid: assignedCourierId || null,
+          orderId: orderDisplayId,
+          orderDocId: cleanDocId,
+          idempotencyKey: `pod_commission_${cleanDocId}`,
+          status: 'committed',
+          note: `Commission plateforme ${confirmedCommissionRatePercent}% après confirmation livraison (${orderDisplayId})`,
+          createdAt: now,
+          createdAtIso: nowIso,
+          updatedAt: now,
+        });
+      }
+
       tx.update(deliveryRef, {
         status: 'livree',
         statusNote,
         podData,
         deliveredAt: now,
         updatedAt: now,
+        ...(confirmedRemunerationSnapshot ? { remunerationSnapshot: confirmedRemunerationSnapshot } : {}),
+        ...(confirmedCommissionSnapshot ? { commissionSnapshot: confirmedCommissionSnapshot } : {}),
+        commissionApplied,
+        commissionAmountFCFA: confirmedCommissionFCFA,
+        commissionRatePercent: confirmedCommissionRatePercent,
+        commissionEnabled: confirmedCommissionEnabled,
         ...(walletCreditApplied
           ? {
               walletCreditApplied: true,
@@ -1065,8 +1388,15 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         statusNote,
         walletCreditApplied,
         walletCreditAmountFCFA,
+        commissionApplied,
+        commissionAmountFCFA: confirmedCommissionFCFA,
+        commissionRatePercent: confirmedCommissionRatePercent,
+        commissionEnabled: confirmedCommissionEnabled,
+        ...(confirmedCommissionSnapshot ? { commissionSnapshot: confirmedCommissionSnapshot } : {}),
+        ...(confirmedRemunerationSnapshot ? { remunerationSnapshot: confirmedRemunerationSnapshot } : {}),
         ...(typeof walletBalanceAfterFCFA === 'number' ? { walletBalanceAfterFCFA } : {}),
         ...(walletCreditApplied ? { walletCreditTxId: creditTxId } : {}),
+        ...(commissionApplied ? { commissionTxId: commTxId } : {}),
         ...(typeof courierReleasedOnline === 'boolean' ? { courierReleasedOnline } : {}),
       };
     });
