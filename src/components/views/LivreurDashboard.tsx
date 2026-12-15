@@ -439,6 +439,12 @@ export const LivreurDashboard: React.FC = () => {
 
                   const distKm = calculateDistanceKm(pOrigin, pDropoff);
                   const price = order.deliveryFee || computeQuotePreview({ distanceKm: distKm }).finalDeliveryFeeFCFA;
+                  const estimatedNet =
+                    order.remunerationSnapshot?.netCourierEarningFCFA ??
+                    calculatePostDeliveryCommission({
+                      deliveryFeeFCFA: price,
+                      commissionsConfig: platformConfig?.commissions,
+                    }).netCourierFCFA;
                   const isMapExpanded = expandedMapOrderId === order.id;
                   const expMs = typeof order.offerExpiresAt === 'number'
                     ? order.offerExpiresAt
@@ -475,13 +481,7 @@ export const LivreurDashboard: React.FC = () => {
                           <span className="text-slate-700 dark:text-slate-200 font-medium">{order.itemDescription} ({order.itemWeightKg || 1} kg)</span>
                         </div>
                         <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm sm:text-right">
-                          {(
-                            order.remunerationSnapshot?.netCourierEarningFCFA ??
-                            calculatePostDeliveryCommission({
-                              deliveryFeeFCFA: price,
-                              commissionsConfig: platformConfig?.commissions,
-                            }).netCourierFCFA
-                          ).toLocaleString('fr-FR')}{' '}
+                          {estimatedNet.toLocaleString('fr-FR')}{' '}
                           FCFA net estimé{' '}
                           <span className="text-xs font-normal text-slate-400">({distKm} km)</span>
                         </div>
@@ -532,7 +532,7 @@ export const LivreurDashboard: React.FC = () => {
                             onClick={() => handleAcceptOrder(order)}
                             className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-2xs"
                           >
-                            Accepter ({price.toLocaleString('fr-FR')} F)
+                            Accepter (~{estimatedNet.toLocaleString('fr-FR')} F net est.)
                           </button>
                         </div>
                       </div>

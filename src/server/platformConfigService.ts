@@ -311,6 +311,29 @@ export function mergePlatformConfigBundle(raw?: Record<string, any> | null): Pla
         Number.isFinite(data.commissions.platformCommissionPercent)
           ? Math.min(50, Math.max(0, data.commissions.platformCommissionPercent))
           : DEFAULT_PLATFORM_CONFIG_BUNDLE.commissions.platformCommissionPercent,
+      vendorCommissionEnabled:
+        typeof data.commissions?.vendorCommissionEnabled === 'boolean'
+          ? data.commissions.vendorCommissionEnabled
+          : false,
+      vendorCommissionPercent:
+        typeof data.commissions?.vendorCommissionPercent === 'number' &&
+        Number.isFinite(data.commissions.vendorCommissionPercent)
+          ? Math.min(50, Math.max(0, data.commissions.vendorCommissionPercent))
+          : DEFAULT_PLATFORM_CONFIG_BUNDLE.commissions.vendorCommissionPercent,
+      courierCommissionPercent:
+        typeof data.commissions?.courierCommissionPercent === 'number' &&
+        Number.isFinite(data.commissions.courierCommissionPercent)
+          ? Math.min(50, Math.max(0, data.commissions.courierCommissionPercent))
+          : DEFAULT_PLATFORM_CONFIG_BUNDLE.commissions.courierCommissionPercent,
+      serviceFeeEnabled:
+        typeof data.commissions?.serviceFeeEnabled === 'boolean'
+          ? data.commissions.serviceFeeEnabled
+          : false,
+      serviceFeePercent:
+        typeof data.commissions?.serviceFeePercent === 'number' &&
+        Number.isFinite(data.commissions.serviceFeePercent)
+          ? Math.min(30, Math.max(0, data.commissions.serviceFeePercent))
+          : DEFAULT_PLATFORM_CONFIG_BUNDLE.commissions.serviceFeePercent,
     },
     featureFlags: {
       ...DEFAULT_PLATFORM_FEATURE_FLAGS,
@@ -493,6 +516,10 @@ export function extractPublicPlatformConfig(bundle: PlatformConfigBundle) {
     commissions: {
       commissionEnabled: bundle.commissions.commissionEnabled === true,
       platformCommissionPercent: Number(bundle.commissions.platformCommissionPercent ?? 5),
+      vendorCommissionEnabled: bundle.commissions.vendorCommissionEnabled === true,
+      vendorCommissionPercent: Number(bundle.commissions.vendorCommissionPercent ?? 0),
+      serviceFeeEnabled: bundle.commissions.serviceFeeEnabled === true,
+      serviceFeePercent: Number(bundle.commissions.serviceFeePercent ?? 0),
     },
     featureFlags: {
       vendeurSpaceEnabled: bundle.featureFlags.vendeurSpaceEnabled,

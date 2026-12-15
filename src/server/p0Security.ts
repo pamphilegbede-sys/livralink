@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import {
   applyCommissionToCourierBase,
+  calculateCommissionBreakdown,
   calculateCourierRemuneration,
   DEFAULT_COMMISSIONS_CONFIG,
   DEFAULT_COURIER_REMUNERATION_CONFIG,
@@ -794,11 +795,21 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         verifiedEarningFCFA = roundedNet;
       }
 
-      // Read courier profile BEFORE any transaction writes (Firestore transaction invariant)
+      // Read courier and merchant profiles BEFORE any transaction writes (Firestore transaction invariant)
       const courierUserRef = assignedCourierId
         ? db.collection(COLLECTIONS.USERS).doc(assignedCourierId)
         : null;
-      const courierSnap = courierUserRef ? await tx.get(courierUserRef) : null;
+      const merchantIdForConfig =
+        typeof deliveryData.merchantId === 'string' && deliveryData.merchantId.trim()
+          ? deliveryData.merchantId.trim()
+          : '';
+      const merchantUserRef = merchantIdForConfig
+        ? db.collection(COLLECTIONS.USERS).doc(merchantIdForConfig)
+        : null;
+      const [courierSnap, merchantSnap] = await Promise.all([
+        courierUserRef ? tx.get(courierUserRef) : Promise.resolve(null),
+        merchantUserRef ? tx.get(merchantUserRef) : Promise.resolve(null),
+      ]);
 
       if (hasValidRemunerationSnapshot && assignedCourierId) {
         if (!courierSnap || !courierSnap.exists) {
@@ -1024,28 +1035,58 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
           netCourierEarningFCFA: verifiedEarningFCFA,
         };
         const existingComm = confirmedCommissionSnapshot || {};
-        const vendorCommissionFCFA = confirmedCommissionEnabled
-          ? Math.max(0, Math.round(Number(existingComm.vendorCommissionFCFA || 0)))
-          : 0;
-        const serviceFeeFCFA = confirmedCommissionEnabled
-          ? Math.max(0, Math.round(Number(existingComm.serviceFeeFCFA || 0)))
-          : 0;
+        const merchantDataForComm = merchantSnap?.exists ? merchantSnap.data() || {} : null;
+        const vendorCommercialConfig =
+          merchantDataForComm?.commercialConfig && typeof merchantDataForComm.commercialConfig === 'object'
+            ? (merchantDataForComm.commercialConfig as Record<string, any>)
+            : null;
+        const configVendorCommEnabled = rawCommConfig.vendorCommissionEnabled === true;
+        const configServiceFeeEnabled = rawCommConfig.serviceFeeEnabled === true;
+
+        const podBreakdown = calculateCommissionBreakdown({
+          deliveryFeeFCFA: grossFeeFCFA,
+          vendorConfig: vendorCommercialConfig as any,
+          courierConfig: usesIndividual
+            ? ({
+                useGeneralTariff: false,
+                ...(indivConfig || {}),
+              } as any)
+            : null,
+          commissionsConfig: {
+            ...DEFAULT_COMMISSIONS_CONFIG,
+            ...rawCommConfig,
+            commissionEnabled: confirmedCommissionEnabled,
+            platformCommissionPercent: confirmedCommissionRatePercent,
+            vendorCommissionEnabled: configVendorCommEnabled,
+            serviceFeeEnabled: configServiceFeeEnabled,
+          },
+          pricingConfig: rawConfigData.pricing,
+          vendorDiscountFCFA: Math.max(0, Number(existingComm.vendorDiscountFCFA || 0)),
+          courierCommissionFCFAOverride: confirmedCommissionFCFA,
+          platformCommissionRateOverridePercent: confirmedCommissionRatePercent,
+        });
+        const vendorCommissionFCFA = podBreakdown.vendorCommissionFCFA;
+        const serviceFeeFCFA = podBreakdown.serviceFeeFCFA;
+        const anyFeeOrCommEnabled =
+          confirmedCommissionEnabled || configVendorCommEnabled || configServiceFeeEnabled;
         confirmedCommissionSnapshot = {
           calculatedAt: String(existingComm.calculatedAt || nowIsoPreview),
           ...existingComm,
           confirmedAt: nowIsoPreview,
           calculatedOnConfirmation: true,
-          confirmationStatus: confirmedCommissionEnabled ? 'confirmed' : 'disabled',
+          confirmationStatus: anyFeeOrCommEnabled ? 'confirmed' : 'disabled',
           commissionEnabled: confirmedCommissionEnabled,
+          vendorCommissionEnabled: configVendorCommEnabled,
+          serviceFeeEnabled: configServiceFeeEnabled,
           platformCommissionRatePercent: confirmedCommissionRatePercent,
+          vendorCommissionRatePercent: podBreakdown.vendorCommissionRatePercent ?? 0,
+          serviceFeeRatePercent: podBreakdown.serviceFeeRatePercent ?? 0,
           deliveryFeeFCFA: grossFeeFCFA,
           platformCommissionFCFA: confirmedCommissionFCFA,
           courierCommissionFCFA: confirmedCommissionFCFA,
           vendorCommissionFCFA,
           serviceFeeFCFA,
-          totalPlatformRevenueFCFA: confirmedCommissionEnabled
-            ? vendorCommissionFCFA + confirmedCommissionFCFA + serviceFeeFCFA
-            : 0,
+          totalPlatformRevenueFCFA: vendorCommissionFCFA + confirmedCommissionFCFA + serviceFeeFCFA,
           vendorDiscountFCFA: Math.max(0, Number(existingComm.vendorDiscountFCFA || 0)),
         };
       } else if (hasValidRemunerationSnapshot) {
@@ -1072,10 +1113,30 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
           confirmedAt: nowIsoPreview,
         };
         if (confirmedCommissionSnapshot) {
+          const fallbackVendorCommEnabled = confirmedCommissionSnapshot.vendorCommissionEnabled === true;
+          const fallbackServiceFeeEnabled = confirmedCommissionSnapshot.serviceFeeEnabled === true;
+          const fallbackVendorComm = fallbackVendorCommEnabled
+            ? Math.max(0, Math.round(Number(confirmedCommissionSnapshot.vendorCommissionFCFA || 0)))
+            : 0;
+          const fallbackServiceFee = fallbackServiceFeeEnabled
+            ? Math.max(0, Math.round(Number(confirmedCommissionSnapshot.serviceFeeFCFA || 0)))
+            : 0;
+          const anyFallbackEnabled =
+            confirmedCommissionEnabled || fallbackVendorCommEnabled || fallbackServiceFeeEnabled;
           confirmedCommissionSnapshot = {
             ...confirmedCommissionSnapshot,
             confirmedAt: nowIsoPreview,
             calculatedOnConfirmation: true,
+            confirmationStatus: anyFallbackEnabled ? 'confirmed' : 'disabled',
+            commissionEnabled: confirmedCommissionEnabled,
+            vendorCommissionEnabled: fallbackVendorCommEnabled,
+            serviceFeeEnabled: fallbackServiceFeeEnabled,
+            platformCommissionFCFA: confirmedCommissionFCFA,
+            courierCommissionFCFA: confirmedCommissionFCFA,
+            vendorCommissionFCFA: fallbackVendorComm,
+            serviceFeeFCFA: fallbackServiceFee,
+            totalPlatformRevenueFCFA:
+              fallbackVendorComm + confirmedCommissionFCFA + fallbackServiceFee,
           };
         }
       }

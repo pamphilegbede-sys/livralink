@@ -78,14 +78,19 @@ export const AdminOverviewDashboard: React.FC<AdminOverviewDashboardProps> = ({ 
     return deliveredOrders.reduce((acc, curr) => acc + (curr.deliveryFee || 0), 0);
   }, [deliveredOrders]);
 
-  const { totalPlatformCommissions, estimatedPlatformCommissions } = useMemo(() => {
+  const {
+    totalPlatformCommissions,
+    estimatedPlatformCommissions,
+    totalVendorCommissions,
+    totalServiceFees,
+  } = useMemo(() => {
     const isCommissionEnabled = platformConfig?.commissions?.commissionEnabled === true;
     const configuredRatePct =
       platformConfig?.commissions?.platformCommissionPercent ?? pricingRules?.commissionRatePercent ?? 5;
     const activeRate = isCommissionEnabled ? Math.max(0, configuredRatePct) / 100 : 0;
 
-    // Commissions réellement enregistrées (aucun calcul rétroactif sur les anciennes commandes livrées)
-    const realized = deliveredOrders.reduce((acc, curr) => {
+    // Commissions livreurs réellement enregistrées (aucun calcul rétroactif sur les anciennes commandes livrées)
+    const realizedCourier = deliveredOrders.reduce((acc, curr) => {
       if (curr.commissionSnapshot?.calculatedOnConfirmation === true) {
         if (curr.commissionSnapshot.commissionEnabled === false) return acc;
         return acc + Number(curr.commissionSnapshot.platformCommissionFCFA || 0);
@@ -96,7 +101,19 @@ export const AdminOverviewDashboard: React.FC<AdminOverviewDashboardProps> = ({ 
       return acc;
     }, 0);
 
-    // Estimation uniquement sur les courses non terminées lorsque la commission est activée
+    const realizedVendor = deliveredOrders.reduce((acc, curr) => {
+      if (curr.commissionSnapshot?.calculatedOnConfirmation !== true) return acc;
+      if (curr.commissionSnapshot.vendorCommissionEnabled === false) return acc;
+      return acc + Math.max(0, Number(curr.commissionSnapshot.vendorCommissionFCFA || 0));
+    }, 0);
+
+    const realizedService = deliveredOrders.reduce((acc, curr) => {
+      if (curr.commissionSnapshot?.calculatedOnConfirmation !== true) return acc;
+      if (curr.commissionSnapshot.serviceFeeEnabled === false) return acc;
+      return acc + Math.max(0, Number(curr.commissionSnapshot.serviceFeeFCFA || 0));
+    }, 0);
+
+    // Estimation uniquement sur les courses non terminées lorsque la commission livreur est activée
     const estimated = isCommissionEnabled
       ? activeDeliveries.reduce((acc, curr) => {
           if (
@@ -110,8 +127,10 @@ export const AdminOverviewDashboard: React.FC<AdminOverviewDashboardProps> = ({ 
       : 0;
 
     return {
-      totalPlatformCommissions: realized,
+      totalPlatformCommissions: realizedCourier,
       estimatedPlatformCommissions: estimated,
+      totalVendorCommissions: realizedVendor,
+      totalServiceFees: realizedService,
     };
   }, [
     deliveredOrders,
@@ -228,7 +247,7 @@ export const AdminOverviewDashboard: React.FC<AdminOverviewDashboardProps> = ({ 
             Tour de Contrôle Admin
           </h1>
           <p className="text-xs text-slate-400 mt-0.5">
-            {activeCouriers.length} coursiers actifs · Tarification {platformConfig.pricing.pricePerKmFCFA} {platformConfig.general.currency}/km · Commission{' '}
+            {activeCouriers.length} coursiers actifs · Tarification {platformConfig.pricing.pricePerKmFCFA} {platformConfig.general.currency}/km · Comm. livreur{' '}
             {platformConfig.commissions.commissionEnabled
               ? `${platformConfig.commissions.platformCommissionPercent}% active`
               : `désactivée (0% · taux configuré ${platformConfig.commissions.platformCommissionPercent}%)`}{' '}
@@ -353,11 +372,17 @@ export const AdminOverviewDashboard: React.FC<AdminOverviewDashboardProps> = ({ 
               {totalVolumeCOD.toLocaleString('fr-FR')} <span className="text-sm font-normal text-slate-400">FCFA</span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Frais livrés : {totalDeliveryFees.toLocaleString('fr-FR')} FCFA · Comm. encaissée (
+              Frais livrés : {totalDeliveryFees.toLocaleString('fr-FR')} FCFA · Comm. livreurs (
               {platformConfig.commissions.commissionEnabled
                 ? `${platformConfig.commissions.platformCommissionPercent}% ON`
                 : 'OFF'}
               ) : +{totalPlatformCommissions.toLocaleString('fr-FR')} FCFA
+              {totalVendorCommissions > 0
+                ? ` · Comm. vendeurs : +${totalVendorCommissions.toLocaleString('fr-FR')} FCFA`
+                : ''}
+              {totalServiceFees > 0
+                ? ` · Frais service : +${totalServiceFees.toLocaleString('fr-FR')} FCFA`
+                : ''}
               {estimatedPlatformCommissions > 0
                 ? ` · Estimée (en cours) : ~${estimatedPlatformCommissions.toLocaleString('fr-FR')} FCFA`
                 : ''}
@@ -519,8 +544,8 @@ export const AdminOverviewDashboard: React.FC<AdminOverviewDashboardProps> = ({ 
                   <th className="py-2.5 px-3">Contact</th>
                   <th className="py-2.5 px-3">Inscription</th>
                   <th className="py-2.5 px-3">Courses (Livrées)</th>
-                  <th className="py-2.5 px-3">Volume COD</th>
-                  <th className="py-2.5 px-3">Frais Livraison</th>
+                  <th className="py-2.5 px-3">CA COD livré</th>
+                  <th className="py-2.5 px-3">Frais livrés</th>
                   <th className="py-2.5 px-3">Statut</th>
                 </tr>
               </thead>
@@ -549,10 +574,20 @@ export const AdminOverviewDashboard: React.FC<AdminOverviewDashboardProps> = ({ 
                       {rep.totalOrders} ({rep.deliveredOrders} livrées)
                     </td>
                     <td className="py-2.5 px-3 font-mono font-bold text-emerald-600">
-                      {rep.totalVolumeCOD.toLocaleString('fr-FR')} FCFA
+                      <div>{rep.totalVolumeCOD.toLocaleString('fr-FR')} FCFA</div>
+                      {rep.allOrdersVolumeCOD !== rep.totalVolumeCOD && (
+                        <div className="text-[10px] font-normal text-slate-400">
+                          Toutes commandes : {rep.allOrdersVolumeCOD.toLocaleString('fr-FR')} F
+                        </div>
+                      )}
                     </td>
                     <td className="py-2.5 px-3 font-mono text-blue-600 font-semibold">
-                      {rep.totalDeliveryFees.toLocaleString('fr-FR')} FCFA
+                      <div>{rep.totalDeliveryFees.toLocaleString('fr-FR')} FCFA</div>
+                      {rep.allOrdersDeliveryFees !== rep.totalDeliveryFees && (
+                        <div className="text-[10px] font-normal text-slate-400">
+                          Toutes commandes : {rep.allOrdersDeliveryFees.toLocaleString('fr-FR')} F
+                        </div>
+                      )}
                     </td>
                     <td className="py-2.5 px-3">
                       <span

@@ -6905,6 +6905,12 @@ app.post('/api/platform/config', requireAdminAuthorization as any, async (req: A
       if (commissions.commissionEnabled !== undefined && typeof commissions.commissionEnabled !== 'boolean') {
         return res.status(400).json({ success: false, error: 'Le paramètre commissionEnabled doit être un booléen.' });
       }
+      if (commissions.vendorCommissionEnabled !== undefined && typeof commissions.vendorCommissionEnabled !== 'boolean') {
+        return res.status(400).json({ success: false, error: 'Le paramètre vendorCommissionEnabled doit être un booléen.' });
+      }
+      if (commissions.serviceFeeEnabled !== undefined && typeof commissions.serviceFeeEnabled !== 'boolean') {
+        return res.status(400).json({ success: false, error: 'Le paramètre serviceFeeEnabled doit être un booléen.' });
+      }
       for (const pctField of ['platformCommissionPercent', 'vendorCommissionPercent', 'courierCommissionPercent', 'transactionFeePercent'] as const) {
         if (commissions[pctField] !== undefined) {
           const val = Number(commissions[pctField]);
@@ -6949,12 +6955,20 @@ app.post('/api/platform/config', requireAdminAuthorization as any, async (req: A
         pricePerKmFCFA: before.pricing.pricePerKmFCFA,
         commissionEnabled: before.commissions.commissionEnabled === true,
         platformCommissionPercent: before.commissions.platformCommissionPercent,
+        vendorCommissionEnabled: before.commissions.vendorCommissionEnabled === true,
+        vendorCommissionPercent: before.commissions.vendorCommissionPercent,
+        serviceFeeEnabled: before.commissions.serviceFeeEnabled === true,
+        serviceFeePercent: before.commissions.serviceFeePercent,
         appName: before.general.appName,
       },
       newValue: {
         pricePerKmFCFA: saved.pricing.pricePerKmFCFA,
         commissionEnabled: saved.commissions.commissionEnabled === true,
         platformCommissionPercent: saved.commissions.platformCommissionPercent,
+        vendorCommissionEnabled: saved.commissions.vendorCommissionEnabled === true,
+        vendorCommissionPercent: saved.commissions.vendorCommissionPercent,
+        serviceFeeEnabled: saved.commissions.serviceFeeEnabled === true,
+        serviceFeePercent: saved.commissions.serviceFeePercent,
         appName: saved.general.appName,
         sectionsChanged,
       },
@@ -8374,14 +8388,23 @@ app.get('/api/admin/merchants/:uid/details', requireAdminPermission('vendors.rea
     }
 
     const totalOrders = vendorOrders.length;
-    const deliveredOrders = vendorOrders.filter((o) => o.status === 'livree').length;
+    const deliveredVendorOrders = vendorOrders.filter((o) => o.status === 'livree');
+    const deliveredOrders = deliveredVendorOrders.length;
     const failedOrCancelledOrders = vendorOrders.filter((o) => o.status === 'echec').length;
-    const totalSalesCOD = vendorOrders.reduce((acc, o) => acc + Number(o.itemValueCOD || 0), 0);
-    const totalDeliveryFees = vendorOrders.reduce((acc, o) => acc + Number(o.deliveryFee || 0), 0);
-    const totalCommissions = vendorOrders.reduce(
-      (acc, o) => acc + Number(o.commissionSnapshot?.vendorCommissionFCFA || 0),
-      0
-    );
+    const totalSalesCOD = deliveredVendorOrders.reduce((acc, o) => acc + Math.max(0, Number(o.itemValueCOD || 0)), 0);
+    const totalDeliveryFees = deliveredVendorOrders.reduce((acc, o) => acc + Math.max(0, Number(o.deliveryFee || 0)), 0);
+    const allOrdersSalesCOD = vendorOrders.reduce((acc, o) => acc + Math.max(0, Number(o.itemValueCOD || 0)), 0);
+    const allOrdersDeliveryFees = vendorOrders.reduce((acc, o) => acc + Math.max(0, Number(o.deliveryFee || 0)), 0);
+    const totalCommissions = deliveredVendorOrders.reduce((acc, o) => {
+      if (o.commissionSnapshot?.calculatedOnConfirmation !== true) return acc;
+      if (o.commissionSnapshot.vendorCommissionEnabled === false) return acc;
+      return acc + Math.max(0, Math.round(Number(o.commissionSnapshot.vendorCommissionFCFA || 0)));
+    }, 0);
+    const totalServiceFees = deliveredVendorOrders.reduce((acc, o) => {
+      if (o.commissionSnapshot?.calculatedOnConfirmation !== true) return acc;
+      if (o.commissionSnapshot.serviceFeeEnabled === false) return acc;
+      return acc + Math.max(0, Math.round(Number(o.commissionSnapshot.serviceFeeFCFA || 0)));
+    }, 0);
 
     return res.json({
       success: true,
@@ -8392,8 +8415,11 @@ app.get('/api/admin/merchants/:uid/details', requireAdminPermission('vendors.rea
         failedOrCancelledOrders,
         totalSalesCOD,
         totalDeliveryFees,
+        allOrdersSalesCOD,
+        allOrdersDeliveryFees,
         totalCommissions,
-        netVendorRevenue: totalSalesCOD - totalCommissions,
+        totalServiceFees,
+        netVendorRevenue: Math.max(0, totalSalesCOD - totalCommissions - totalServiceFees),
       },
       orders: vendorOrders.slice(0, 50),
       disputes,
@@ -9180,6 +9206,9 @@ app.get('/api/admin/finance/summary', requireAdminPermission('finance.read') as 
     let totalPlatformCommissions = unlinkedLedgerCommissions;
     let estimatedPlatformCommissions = 0;
     let totalVendorCommissions = 0;
+    let estimatedVendorCommissions = 0;
+    let totalServiceFees = 0;
+    let estimatedServiceFees = 0;
     let totalCourierEarnings = 0;
     let deliveredCount = 0;
     const deliveryStatusByDocId = new Map<string, string>();
@@ -9209,14 +9238,23 @@ app.get('/api/admin/finance/summary', requireAdminPermission('finance.read') as 
         if (ledgerCommissionsByOrderDocId.has(d.id)) {
           confirmedComm = ledgerCommissionsByOrderDocId.get(d.id)!;
         } else if (o.commissionSnapshot?.calculatedOnConfirmation === true) {
-          confirmedComm = Math.max(0, Number(o.commissionSnapshot.platformCommissionFCFA || 0));
+          confirmedComm =
+            o.commissionSnapshot.commissionEnabled === false
+              ? 0
+              : Math.max(0, Number(o.commissionSnapshot.platformCommissionFCFA || 0));
         } else if (o.commissionApplied === true && typeof o.commissionAmountFCFA === 'number') {
           confirmedComm = Math.max(0, Number(o.commissionAmountFCFA || 0));
         }
 
         const vComm =
-          o.commissionSnapshot?.calculatedOnConfirmation === true
-            ? Math.max(0, Number(o.commissionSnapshot.vendorCommissionFCFA || 0))
+          o.commissionSnapshot?.calculatedOnConfirmation === true &&
+          o.commissionSnapshot.vendorCommissionEnabled !== false
+            ? Math.max(0, Math.round(Number(o.commissionSnapshot.vendorCommissionFCFA || 0)))
+            : 0;
+        const sFee =
+          o.commissionSnapshot?.calculatedOnConfirmation === true &&
+          o.commissionSnapshot.serviceFeeEnabled !== false
+            ? Math.max(0, Math.round(Number(o.commissionSnapshot.serviceFeeFCFA || 0)))
             : 0;
         const cNet = Math.max(
           0,
@@ -9224,21 +9262,46 @@ app.get('/api/admin/finance/summary', requireAdminPermission('finance.read') as 
         );
         totalPlatformCommissions += confirmedComm;
         totalVendorCommissions += vComm;
+        totalServiceFees += sFee;
         totalCourierEarnings += cNet;
       } else if (activeNonTerminalStatuses.has(st)) {
-        if (
-          o.commissionSnapshot?.confirmationStatus === 'estimated' &&
-          o.commissionSnapshot?.commissionEnabled === true
-        ) {
-          estimatedPlatformCommissions += Math.max(0, Number(o.commissionSnapshot.platformCommissionFCFA || 0));
-        } else if (
-          cfgRes.bundle.commissions.commissionEnabled === true &&
-          fee > 0 &&
-          o.commissionSnapshot?.confirmationStatus !== 'disabled'
-        ) {
-          estimatedPlatformCommissions += Math.round(
-            (fee * Number(cfgRes.bundle.commissions.platformCommissionPercent || 0)) / 100
-          );
+        if (cfgRes.bundle.commissions.commissionEnabled === true) {
+          if (
+            o.commissionSnapshot?.confirmationStatus === 'estimated' &&
+            o.commissionSnapshot?.commissionEnabled === true
+          ) {
+            estimatedPlatformCommissions += Math.max(0, Number(o.commissionSnapshot.platformCommissionFCFA || 0));
+          } else if (fee > 0) {
+            estimatedPlatformCommissions += Math.round(
+              (fee * Number(cfgRes.bundle.commissions.platformCommissionPercent || 0)) / 100
+            );
+          }
+        }
+
+        if (cfgRes.bundle.commissions.vendorCommissionEnabled === true) {
+          if (
+            o.commissionSnapshot?.confirmationStatus === 'estimated' &&
+            o.commissionSnapshot?.vendorCommissionEnabled === true
+          ) {
+            estimatedVendorCommissions += Math.max(0, Number(o.commissionSnapshot.vendorCommissionFCFA || 0));
+          } else if (fee > 0) {
+            estimatedVendorCommissions += Math.round(
+              (fee * Number(cfgRes.bundle.commissions.vendorCommissionPercent || 0)) / 100
+            );
+          }
+        }
+
+        if (cfgRes.bundle.commissions.serviceFeeEnabled === true) {
+          if (
+            o.commissionSnapshot?.confirmationStatus === 'estimated' &&
+            o.commissionSnapshot?.serviceFeeEnabled === true
+          ) {
+            estimatedServiceFees += Math.max(0, Number(o.commissionSnapshot.serviceFeeFCFA || 0));
+          } else if (fee > 0) {
+            estimatedServiceFees += Math.round(
+              (fee * Number(cfgRes.bundle.commissions.serviceFeePercent || 0)) / 100
+            );
+          }
         }
       }
     });
@@ -9272,7 +9335,10 @@ app.get('/api/admin/finance/summary', requireAdminPermission('finance.read') as 
         totalPlatformCommissions,
         estimatedPlatformCommissions,
         totalVendorCommissions,
-        totalVendorRevenue: Math.max(0, totalTurnoverCOD - totalVendorCommissions),
+        estimatedVendorCommissions,
+        totalServiceFees,
+        estimatedServiceFees,
+        totalVendorRevenue: Math.max(0, totalTurnoverCOD - totalVendorCommissions - totalServiceFees),
         totalCourierEarnings,
         payoutsSucceeded,
         payoutsPending,

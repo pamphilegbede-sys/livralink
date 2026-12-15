@@ -885,9 +885,13 @@ describe('Isolation multi-vendeurs des livraisons (Création, Récupération & R
     const summaryA = summaries.find((s) => s.merchant.id === VENDOR_A.uid);
     const summaryB = summaries.find((s) => s.merchant.id === VENDOR_B.uid);
     assert.equal(summaryA?.totalOrders, 1);
-    assert.equal(summaryA?.totalVolumeCOD, 75000);
+    assert.equal(summaryA?.deliveredOrders, 0);
+    assert.equal(summaryA?.totalVolumeCOD, 0);
+    assert.equal(summaryA?.allOrdersVolumeCOD, 75000);
     assert.equal(summaryB?.totalOrders, 1);
-    assert.equal(summaryB?.totalVolumeCOD, 15000);
+    assert.equal(summaryB?.deliveredOrders, 0);
+    assert.equal(summaryB?.totalVolumeCOD, 0);
+    assert.equal(summaryB?.allOrdersVolumeCOD, 15000);
   });
 
   test('8. Superviseur Master Admin vérifié conserve la visibilité globale et le filtrage Mode Directeur', () => {

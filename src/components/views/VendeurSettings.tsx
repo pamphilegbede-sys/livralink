@@ -726,19 +726,26 @@ export const VendeurSettings: React.FC = () => {
                   <Award className="w-5 h-5 text-emerald-600 shrink-0" />
                   <div>
                     <strong className="text-slate-900 dark:text-white">
-                      Commission {platformConfig.general.appName} :{' '}
-                      {platformConfig.commissions.commissionEnabled
-                        ? `${platformConfig.commissions.platformCommissionPercent}% sur frais de livraison (après confirmation)`
-                        : '0% (Désactivée)'}
+                      Frais vendeur {platformConfig.general.appName} :{' '}
+                      {platformConfig.commissions.vendorCommissionEnabled && platformConfig.commissions.vendorCommissionPercent > 0
+                        ? `${platformConfig.commissions.vendorCommissionPercent}% après confirmation POD`
+                        : '0% (Aucune commission vendeur)'}
+                      {platformConfig.commissions.serviceFeeEnabled && platformConfig.commissions.serviceFeePercent > 0
+                        ? ` · Frais service ${platformConfig.commissions.serviceFeePercent}%`
+                        : ''}
                     </strong>
                     <p className="text-slate-600 dark:text-slate-300 text-[11px]">
-                      Paramètre configurable par l&apos;administration de la plateforme.
+                      Paramètres configurables indépendamment par l&apos;administration de la plateforme.
                     </p>
                   </div>
                 </div>
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-200 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-100 font-extrabold text-[10px]">
                   <Check className="w-3 h-3" />
-                  <span>{platformConfig.commissions.commissionEnabled ? 'Active' : 'Offre 0% Active'}</span>
+                  <span>
+                    {platformConfig.commissions.vendorCommissionEnabled || platformConfig.commissions.serviceFeeEnabled
+                      ? 'Actif'
+                      : 'Offre 0% Active'}
+                  </span>
                 </span>
               </div>
 
@@ -780,9 +787,17 @@ export const VendeurSettings: React.FC = () => {
                   })}
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {platformConfig.commissions.commissionEnabled
-                    ? `Information tarifaire : une commission plateforme de ${platformConfig.commissions.platformCommissionPercent}% est calculée sur les frais de livraison après confirmation finale (POD).`
-                    : 'Information tarifaire : la commission plateforme est actuellement désactivée (0%). Les montants COD et frais de course sont réglés directement entre les parties.'}
+                  {platformConfig.commissions.vendorCommissionEnabled || platformConfig.commissions.serviceFeeEnabled
+                    ? `Information tarifaire vendeur : ${
+                        platformConfig.commissions.vendorCommissionEnabled
+                          ? `commission vendeur ${platformConfig.commissions.vendorCommissionPercent}%`
+                          : 'commission vendeur 0%'
+                      }${
+                        platformConfig.commissions.serviceFeeEnabled
+                          ? `, frais de service ${platformConfig.commissions.serviceFeePercent}%`
+                          : ''
+                      } calculés après confirmation finale (POD).`
+                    : 'Information tarifaire vendeur : aucune commission vendeur ni frais de service prélevés (0%). Les montants COD et frais de course sont réglés directement entre les parties.'}
                 </p>
               </div>
             </div>

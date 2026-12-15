@@ -162,7 +162,11 @@ export interface DeliveryCommissionSnapshot {
   calculatedOnConfirmation?: boolean;
   confirmationStatus?: 'estimated' | 'confirmed' | 'disabled';
   commissionEnabled?: boolean;
+  vendorCommissionEnabled?: boolean;
+  serviceFeeEnabled?: boolean;
   platformCommissionRatePercent?: number;
+  vendorCommissionRatePercent?: number;
+  serviceFeeRatePercent?: number;
   deliveryFeeFCFA: number;
   platformCommissionFCFA: number;
   vendorCommissionFCFA: number;
@@ -493,8 +497,10 @@ export interface CourierRemunerationGeneralConfig {
 export interface CommissionsConfig {
   commissionEnabled: boolean;
   platformCommissionPercent: number;
+  vendorCommissionEnabled: boolean;
   vendorCommissionPercent: number;
   courierCommissionPercent: number;
+  serviceFeeEnabled: boolean;
   serviceFeePercent: number;
   withdrawalFeePercent: number;
   withdrawalFixedFeeFCFA: number;

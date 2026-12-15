@@ -70,7 +70,7 @@ export const VENDEUR_FAQ_DATA: FAQItem[] = [
     question: 'Comment s\'effectuent le règlement des marchandises et la livraison ?',
     answer: 'Sur LivraLink, la gestion des paiements repose sur un modèle direct et transparent. Le client règle les frais de livraison et le prix de l\'article au livreur ou à vous en espèces (Cash COD) ou par Mobile Money (MTN MoMo, Moov Money, Celtiis).',
     keyPoints: [
-      '0% de commission prélevée sur le lancement selon les réglages actifs',
+      'Commission plateforme configurable (activable ou désactivable par l’administrateur)',
       'Encaissement direct sans intermédiaire complexe',
       'Transparence totale des montants affichés dans vos rapports'
     ],

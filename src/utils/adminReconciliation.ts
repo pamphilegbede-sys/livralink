@@ -314,8 +314,14 @@ export interface MerchantReportSummary {
   deliveredOrders: number;
   pendingOrders: number;
   failedOrders: number;
+  /** Chiffre d'affaires COD des commandes effectivement livrées (status === 'livree'). */
   totalVolumeCOD: number;
+  /** Frais de livraison des commandes effectivement livrées (status === 'livree'). */
   totalDeliveryFees: number;
+  /** Volume COD cumulé de toutes les commandes (y compris en attente, en cours et échecs). */
+  allOrdersVolumeCOD: number;
+  /** Frais de livraison cumulés de toutes les commandes (y compris en attente, en cours et échecs). */
+  allOrdersDeliveryFees: number;
   registeredToday: boolean;
 }
 
@@ -327,11 +333,14 @@ export const buildMerchantReportSummaries = (
   return merchants
     .map((merchant) => {
       const owned = deliveries.filter((d) => doesOrderBelongToMerchant(d, merchant));
-      const deliveredOrders = owned.filter((d) => d.status === 'livree').length;
+      const delivered = owned.filter((d) => d.status === 'livree');
+      const deliveredOrders = delivered.length;
       const failedOrders = owned.filter((d) => d.status === 'echec').length;
       const pendingOrders = owned.length - deliveredOrders - failedOrders;
-      const totalVolumeCOD = owned.reduce((sum, d) => sum + (d.itemValueCOD || 0), 0);
-      const totalDeliveryFees = owned.reduce((sum, d) => sum + (d.deliveryFee || 0), 0);
+      const totalVolumeCOD = delivered.reduce((sum, d) => sum + (d.itemValueCOD || 0), 0);
+      const totalDeliveryFees = delivered.reduce((sum, d) => sum + (d.deliveryFee || 0), 0);
+      const allOrdersVolumeCOD = owned.reduce((sum, d) => sum + (d.itemValueCOD || 0), 0);
+      const allOrdersDeliveryFees = owned.reduce((sum, d) => sum + (d.deliveryFee || 0), 0);
       return {
         merchant,
         totalOrders: owned.length,
@@ -340,6 +349,8 @@ export const buildMerchantReportSummaries = (
         failedOrders,
         totalVolumeCOD,
         totalDeliveryFees,
+        allOrdersVolumeCOD,
+        allOrdersDeliveryFees,
         registeredToday: isSameDayIso(merchant.createdAt, referenceDate),
       };
     })

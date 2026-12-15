@@ -436,7 +436,7 @@ export const LandingPage: React.FC = () => {
                 </li>
                 <li className="flex items-start gap-2.5">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                  <span><strong>Preuve irréfutable (POD) :</strong> Photo du client avec colis et géolocalisation certifiée.</span>
+                  <span><strong>Preuve irréfutable (POD) :</strong> Code OTP, signature tactile client et géolocalisation certifiée.</span>
                 </li>
                 <li className="flex items-start gap-2.5">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />

@@ -481,7 +481,7 @@ export const AdminMerchantsPanel: React.FC<{
               <div className="py-12 text-center text-xs text-slate-500 dark:text-slate-400">Chargement des données détaillées depuis Firestore Admin...</div>
             ) : (
               <div className="space-y-4">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
                   <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
                     <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase">Total Commandes</span>
                     <p className="text-lg font-black text-slate-900 dark:text-white">{detailData?.stats?.totalOrders ?? detailMerchant.totalOrders ?? 0}</p>
@@ -491,15 +491,21 @@ export const AdminMerchantsPanel: React.FC<{
                     <p className="text-lg font-black text-emerald-800 dark:text-emerald-300">{detailData?.stats?.deliveredOrders ?? 0}</p>
                   </div>
                   <div className="p-3 rounded-2xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/60">
-                    <span className="text-[10px] font-bold text-blue-700 dark:text-blue-400 uppercase">CA COD Encaissé</span>
+                    <span className="text-[10px] font-bold text-blue-700 dark:text-blue-400 uppercase">CA COD Livré</span>
                     <p className="text-base font-black text-blue-900 dark:text-blue-300">
                       {(detailData?.stats?.totalSalesCOD ?? detailData?.stats?.turnoverCODFCFA ?? 0).toLocaleString('fr-FR')} FCFA
                     </p>
                   </div>
                   <div className="p-3 rounded-2xl bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800/60">
-                    <span className="text-[10px] font-bold text-purple-700 dark:text-purple-400 uppercase">Commissions</span>
+                    <span className="text-[10px] font-bold text-purple-700 dark:text-purple-400 uppercase">Comm. Vendeur</span>
                     <p className="text-base font-black text-purple-900 dark:text-purple-300">
                       {(detailData?.stats?.totalCommissions ?? detailData?.stats?.totalCommissionsFCFA ?? 0).toLocaleString('fr-FR')} FCFA
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60">
+                    <span className="text-[10px] font-bold text-amber-700 dark:text-amber-400 uppercase">Frais Service</span>
+                    <p className="text-base font-black text-amber-900 dark:text-amber-300">
+                      {(detailData?.stats?.totalServiceFees ?? 0).toLocaleString('fr-FR')} FCFA
                     </p>
                   </div>
                 </div>

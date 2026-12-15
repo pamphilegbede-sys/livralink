@@ -6,6 +6,10 @@ import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { DeliveryOrder } from '../../types';
 import { downloadCsvFile } from '../../utils/csvExport';
 import {
+  resolveConfirmedCourierCommissionFCFA,
+  resolveConfirmedCourierEarningFCFA,
+} from '../../utils/pricingCalculator';
+import {
   BadgeCheck,
   Banknote,
   BarChart3,
@@ -31,18 +35,8 @@ const DeliveryHistoryCard = React.memo<{
   order: DeliveryOrder;
   onInspectPod: (order: DeliveryOrder) => void;
 }>(({ order, onInspectPod }) => {
-  const confirmedCommission =
-    order.commissionSnapshot?.calculatedOnConfirmation === true
-      ? order.commissionSnapshot.commissionEnabled === false
-        ? 0
-        : Number(order.commissionSnapshot.platformCommissionFCFA || 0)
-      : order.commissionApplied === true && typeof order.commissionAmountFCFA === 'number'
-      ? Number(order.commissionAmountFCFA || 0)
-      : 0;
-  const netEarning =
-    order.remunerationSnapshot?.netCourierEarningFCFA ??
-    order.walletCreditAmountFCFA ??
-    Math.max(0, (order.deliveryFee || 0) - confirmedCommission);
+  const confirmedCommission = resolveConfirmedCourierCommissionFCFA(order);
+  const netEarning = resolveConfirmedCourierEarningFCFA(order);
   const grossFee = order.deliveryFee || 0;
   const podValidatedAt = order.podData?.validatedAt || order.createdAt;
 
@@ -223,8 +217,8 @@ export const LivreurDeliveryHistory: React.FC<{
         }
       }
 
-      // 2. Amount Filter
-      const netFee = d.remunerationSnapshot?.netCourierEarningFCFA ?? d.deliveryFee ?? 0;
+      // 2. Amount Filter (aligné sur le gain net confirmé affiché dans les cartes/KPI/CSV)
+      const netFee = resolveConfirmedCourierEarningFCFA(d);
       if (amountMin > 0 && netFee < amountMin) {
         return false;
       }
@@ -262,8 +256,8 @@ export const LivreurDeliveryHistory: React.FC<{
 
       return true;
     }).sort((a, b) => {
-      const feeA = a.remunerationSnapshot?.netCourierEarningFCFA ?? a.deliveryFee ?? 0;
-      const feeB = b.remunerationSnapshot?.netCourierEarningFCFA ?? b.deliveryFee ?? 0;
+      const feeA = resolveConfirmedCourierEarningFCFA(a);
+      const feeB = resolveConfirmedCourierEarningFCFA(b);
 
       if (sortBy === 'montant_desc') return feeB - feeA;
       if (sortBy === 'montant_asc') return feeA - feeB;
@@ -278,18 +272,8 @@ export const LivreurDeliveryHistory: React.FC<{
     let commission = 0;
     let cod = 0;
     for (const d of filteredDeliveries) {
-      const confirmedComm =
-        d.commissionSnapshot?.calculatedOnConfirmation === true
-          ? d.commissionSnapshot.commissionEnabled === false
-            ? 0
-            : Number(d.commissionSnapshot.platformCommissionFCFA || 0)
-          : d.commissionApplied === true && typeof d.commissionAmountFCFA === 'number'
-          ? Number(d.commissionAmountFCFA || 0)
-          : 0;
-      const net =
-        d.remunerationSnapshot?.netCourierEarningFCFA ??
-        d.walletCreditAmountFCFA ??
-        Math.max(0, (d.deliveryFee || 0) - confirmedComm);
+      const confirmedComm = resolveConfirmedCourierCommissionFCFA(d);
+      const net = resolveConfirmedCourierEarningFCFA(d);
       earned += net;
       commission += confirmedComm;
       cod += d.itemValueCOD || 0;
@@ -328,18 +312,8 @@ export const LivreurDeliveryHistory: React.FC<{
       'Preuve POD',
     ];
     const rows = filteredDeliveries.map((d) => {
-      const confirmedComm =
-        d.commissionSnapshot?.calculatedOnConfirmation === true
-          ? d.commissionSnapshot.commissionEnabled === false
-            ? 0
-            : Number(d.commissionSnapshot.platformCommissionFCFA || 0)
-          : d.commissionApplied === true && typeof d.commissionAmountFCFA === 'number'
-          ? Number(d.commissionAmountFCFA || 0)
-          : 0;
-      const netEarning =
-        d.remunerationSnapshot?.netCourierEarningFCFA ??
-        d.walletCreditAmountFCFA ??
-        Math.max(0, (d.deliveryFee || 0) - confirmedComm);
+      const confirmedComm = resolveConfirmedCourierCommissionFCFA(d);
+      const netEarning = resolveConfirmedCourierEarningFCFA(d);
       return [
         d.id,
         d.podData?.validatedAt || d.createdAt,

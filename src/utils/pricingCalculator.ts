@@ -62,10 +62,12 @@ export const DEFAULT_COURIER_REMUNERATION_CONFIG: CourierRemunerationGeneralConf
 };
 
 export const DEFAULT_COMMISSIONS_CONFIG: CommissionsConfig = {
-  commissionEnabled: false, // Désactivée par défaut tant que la validation admin n'est pas faite
-  platformCommissionPercent: 5, // Taux configurable par défaut à 5% (appliqué uniquement si commissionEnabled = true)
+  commissionEnabled: false, // Commission livreur désactivée par défaut tant que la validation admin n'est pas faite
+  platformCommissionPercent: 5, // Taux configurable par défaut à 5% (appliqué uniquement aux livreurs si commissionEnabled = true)
+  vendorCommissionEnabled: false, // Commission vendeur désactivée par défaut et strictement indépendante
   vendorCommissionPercent: 0,
   courierCommissionPercent: 0,
+  serviceFeeEnabled: false, // Frais de service désactivés par défaut et strictement indépendants
   serviceFeePercent: 0,
   withdrawalFeePercent: 0,
   withdrawalFixedFeeFCFA: 0,
@@ -564,14 +566,21 @@ export function calculateCommissionBreakdown(params: {
     ...DEFAULT_COMMISSIONS_CONFIG,
     ...(params.commissionsConfig || {}),
   };
-  const isCommissionEnabled = comm.commissionEnabled === true;
+  const isCourierCommissionEnabled = comm.commissionEnabled === true;
+  const isVendorCommissionEnabled = comm.vendorCommissionEnabled === true;
+  const isServiceFeeEnabled = comm.serviceFeeEnabled === true;
+  const anyEnabled = isCourierCommissionEnabled || isVendorCommissionEnabled || isServiceFeeEnabled;
 
-  if (!isCommissionEnabled || deliveryFeeFCFA <= 0) {
+  if (deliveryFeeFCFA <= 0) {
     return {
       calculatedAt: new Date().toISOString(),
-      confirmationStatus: isCommissionEnabled ? 'confirmed' : 'disabled',
-      commissionEnabled: isCommissionEnabled,
+      confirmationStatus: anyEnabled ? 'estimated' : 'disabled',
+      commissionEnabled: isCourierCommissionEnabled,
+      vendorCommissionEnabled: isVendorCommissionEnabled,
+      serviceFeeEnabled: isServiceFeeEnabled,
       platformCommissionRatePercent: 0,
+      vendorCommissionRatePercent: 0,
+      serviceFeeRatePercent: 0,
       deliveryFeeFCFA,
       platformCommissionFCFA: 0,
       vendorCommissionFCFA: 0,
@@ -582,42 +591,64 @@ export function calculateCommissionBreakdown(params: {
     };
   }
 
-  const vendorRatePct =
-    typeof params.vendorConfig?.customCommissionRatePercent === 'number'
-      ? Math.max(0, Math.min(50, params.vendorConfig.customCommissionRatePercent))
-      : Math.max(0, Math.min(50, comm.vendorCommissionPercent || 0));
-
-  const { ratePercent: effectiveCourierRatePct } = resolveEffectiveCourierCommissionRate({
-    commissionsConfig: comm,
-    pricingConfig: params.pricingConfig,
-    individualConfig: params.courierConfig,
-  });
-
-  const servicePct =
-    typeof params.vendorConfig?.serviceFeePercent === 'number'
-      ? Math.max(0, Math.min(30, params.vendorConfig.serviceFeePercent))
-      : Math.max(0, Math.min(30, comm.serviceFeePercent || 0));
-
-  const vendorFixed = Math.max(0, Number(params.vendorConfig?.fixedOrderFeeFCFA) || 0);
-  const vendorCommissionFCFA = Math.round((deliveryFeeFCFA * vendorRatePct) / 100) + vendorFixed;
-  const courierCommissionFCFA =
-    typeof params.courierCommissionFCFAOverride === 'number' && Number.isFinite(params.courierCommissionFCFAOverride)
-      ? Math.max(0, Math.round(params.courierCommissionFCFAOverride))
-      : Math.round((deliveryFeeFCFA * effectiveCourierRatePct) / 100);
-  const serviceFeeFCFA = Math.round((deliveryFeeFCFA * servicePct) / 100);
-  const platformRatePct =
-    typeof params.platformCommissionRateOverridePercent === 'number' &&
-    Number.isFinite(params.platformCommissionRateOverridePercent)
-      ? Math.max(0, Math.min(50, params.platformCommissionRateOverridePercent))
-      : effectiveCourierRatePct;
+  // 1. Commission livreur : contrôlée exclusivement par commissionEnabled
+  let platformRatePct = 0;
+  let courierCommissionFCFA = 0;
+  if (isCourierCommissionEnabled) {
+    const { ratePercent: effectiveCourierRatePct } = resolveEffectiveCourierCommissionRate({
+      commissionsConfig: comm,
+      pricingConfig: params.pricingConfig,
+      individualConfig: params.courierConfig,
+    });
+    platformRatePct =
+      typeof params.platformCommissionRateOverridePercent === 'number' &&
+      Number.isFinite(params.platformCommissionRateOverridePercent)
+        ? Math.max(0, Math.min(50, params.platformCommissionRateOverridePercent))
+        : effectiveCourierRatePct;
+    courierCommissionFCFA =
+      typeof params.courierCommissionFCFAOverride === 'number' &&
+      Number.isFinite(params.courierCommissionFCFAOverride)
+        ? Math.max(0, Math.round(params.courierCommissionFCFAOverride))
+        : Math.round((deliveryFeeFCFA * effectiveCourierRatePct) / 100);
+  }
   const platformCommissionFCFA = courierCommissionFCFA;
+
+  // 2. Commission vendeur : contrôlée exclusivement par vendorCommissionEnabled
+  let vendorRatePct = 0;
+  let vendorCommissionFCFA = 0;
+  if (isVendorCommissionEnabled) {
+    vendorRatePct =
+      typeof params.vendorConfig?.customCommissionRatePercent === 'number' &&
+      Number.isFinite(params.vendorConfig.customCommissionRatePercent)
+        ? Math.max(0, Math.min(50, params.vendorConfig.customCommissionRatePercent))
+        : Math.max(0, Math.min(50, Number(comm.vendorCommissionPercent) || 0));
+    const vendorFixed = Math.max(0, Math.round(Number(params.vendorConfig?.fixedOrderFeeFCFA) || 0));
+    vendorCommissionFCFA = Math.round((deliveryFeeFCFA * vendorRatePct) / 100) + vendorFixed;
+  }
+
+  // 3. Frais de service : contrôlés exclusivement par serviceFeeEnabled
+  let servicePct = 0;
+  let serviceFeeFCFA = 0;
+  if (isServiceFeeEnabled) {
+    servicePct =
+      typeof params.vendorConfig?.serviceFeePercent === 'number' &&
+      Number.isFinite(params.vendorConfig.serviceFeePercent)
+        ? Math.max(0, Math.min(30, params.vendorConfig.serviceFeePercent))
+        : Math.max(0, Math.min(30, Number(comm.serviceFeePercent) || 0));
+    serviceFeeFCFA = Math.round((deliveryFeeFCFA * servicePct) / 100);
+  }
+
   const totalPlatformRevenueFCFA = vendorCommissionFCFA + platformCommissionFCFA + serviceFeeFCFA;
 
   return {
     calculatedAt: new Date().toISOString(),
-    confirmationStatus: 'estimated',
-    commissionEnabled: true,
+    confirmationStatus: anyEnabled ? 'estimated' : 'disabled',
+    commissionEnabled: isCourierCommissionEnabled,
+    vendorCommissionEnabled: isVendorCommissionEnabled,
+    serviceFeeEnabled: isServiceFeeEnabled,
     platformCommissionRatePercent: platformRatePct,
+    vendorCommissionRatePercent: vendorRatePct,
+    serviceFeeRatePercent: servicePct,
     deliveryFeeFCFA,
     platformCommissionFCFA,
     vendorCommissionFCFA,
@@ -627,3 +658,50 @@ export function calculateCommissionBreakdown(params: {
     vendorDiscountFCFA: Math.max(0, Number(params.vendorDiscountFCFA) || 0),
   };
 }
+
+/**
+ * Résout la commission effectivement confirmée (sans jamais déduire rétroactivement
+ * une commission sur les anciennes courses livrées sans snapshot confirmé).
+ */
+export function resolveConfirmedCourierCommissionFCFA(order: {
+  commissionSnapshot?: DeliveryCommissionSnapshot | Record<string, any>;
+  commissionApplied?: boolean;
+  commissionAmountFCFA?: number;
+}): number {
+  if (order.commissionSnapshot?.calculatedOnConfirmation === true) {
+    if (order.commissionSnapshot.commissionEnabled === false) return 0;
+    return Math.max(0, Math.round(Number(order.commissionSnapshot.platformCommissionFCFA || 0)));
+  }
+  if (order.commissionApplied === true && typeof order.commissionAmountFCFA === 'number') {
+    return Math.max(0, Math.round(Number(order.commissionAmountFCFA || 0)));
+  }
+  return 0;
+}
+
+/**
+ * Résout de manière homogène le gain net livreur confirmé (cartes, KPIs, filtres, tris et export CSV).
+ */
+export function resolveConfirmedCourierEarningFCFA(order: {
+  deliveryFee?: number;
+  walletCreditAmountFCFA?: number;
+  remunerationSnapshot?: { netCourierEarningFCFA?: number } | Record<string, any>;
+  commissionSnapshot?: DeliveryCommissionSnapshot | Record<string, any>;
+  commissionApplied?: boolean;
+  commissionAmountFCFA?: number;
+}): number {
+  if (
+    typeof order.remunerationSnapshot?.netCourierEarningFCFA === 'number' &&
+    Number.isFinite(order.remunerationSnapshot.netCourierEarningFCFA)
+  ) {
+    return Math.max(0, Math.round(order.remunerationSnapshot.netCourierEarningFCFA));
+  }
+  if (
+    typeof order.walletCreditAmountFCFA === 'number' &&
+    Number.isFinite(order.walletCreditAmountFCFA)
+  ) {
+    return Math.max(0, Math.round(order.walletCreditAmountFCFA));
+  }
+  const confirmedComm = resolveConfirmedCourierCommissionFCFA(order);
+  return Math.max(0, Math.round((Number(order.deliveryFee) || 0) - confirmedComm));
+}
+

@@ -54,6 +54,10 @@ import {
 } from '../utils/themeUtils';
 import { sendPlatformNotification, sendKycSubmissionEmail, notifyClientDeliveryOtp } from '../services/emailService';
 import { isSingleSidedIdType } from '../utils/kycSlots';
+import {
+  applyStatusPatchToOrder,
+  executeDeliveryStatusSync,
+} from '../utils/deliveryStatusSync';
 
 const secureRandomInt = (min: number, maxExclusive: number): number => {
   const span = Math.max(1, maxExclusive - min);
@@ -4318,12 +4322,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     if (activeRole === 'livreur' && newStatus === 'livree' && !isSupervisory) {
-      const reason = "Certification POD requise : La clôture d'une livraison doit passer par la validation OTP + Photo + Signature.";
+      const reason = "Certification POD requise : La clôture d'une livraison doit passer par la validation OTP + Signature.";
       showToast(reason, "error");
       return { success: false, reason };
     }
 
-    const orderToUpdate = deliveries.find(d => d.id === orderId);
+    const orderToUpdate = deliveriesRef.current.find(d => d.id === orderId) || deliveries.find(d => d.id === orderId);
     if (activeRole === 'livreur' && !isSupervisory && orderToUpdate) {
       const assignedCourierId = orderToUpdate.courier?.id;
       const currentCourierId = userProfile?.uid || auth.currentUser?.uid || selectedCourier?.id;
@@ -4336,27 +4340,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
-    setDeliveries(prev =>
-      prev.map(ord => {
-        if (ord.id === orderId) {
-          const updatedTimeline = ord.timeline.map((step, idx) => {
-            if (newStatus === 'livree') return { ...step, status: 'completed' as const };
-            if (newStatus === 'en_cours' && idx <= 4) return { ...step, status: 'completed' as const };
-            if (newStatus === 'colis_recupere' && idx <= 3) return { ...step, status: 'completed' as const };
-            return step;
-          });
-
-          return {
-            ...ord,
-            status: newStatus,
-            statusNote: note || `Statut mis à jour : ${newStatus}`,
-            timeline: updatedTimeline
-          };
-        }
-        return ord;
-      })
-    );
-    addAuditLog('system', `Statut course ${orderId}`, note || `Nouveau statut: ${newStatus}`);
+    // Clôture 'livree' : jamais de mise à jour optimiste ni de contournement setDoc sans confirmation serveur POD
+    if (newStatus === 'livree' && !callerRoleOverride && !auth.currentUser) {
+      const reason = 'Session expirée : authentification requise pour certifier une livraison côté serveur.';
+      showToast(reason, 'error');
+      return { success: false, reason };
+    }
 
     const statusLabels: Record<string, string> = {
       'colis_recupere': 'Colis récupéré par le livreur',
@@ -4368,24 +4357,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const notifTitle = statusLabels[newStatus] || `Mise à jour statut ${orderId}`;
     const notifMessage = note || `La livraison ${orderId} est passée au statut : ${newStatus}`;
+    const previousSelectedSnapshot =
+      selectedDelivery && selectedDelivery.id === orderId ? selectedDelivery : null;
 
-    addNotification({
-      type: 'order_status',
-      title: notifTitle,
-      message: notifMessage,
-      orderId,
-      actionView: 'vendeur_tracking'
-    });
+    const emitStatusSideEffects = (confirmedNote?: string) => {
+      const finalMsg = confirmedNote || notifMessage;
+      addAuditLog('system', `Statut course ${orderId}`, confirmedNote || note || `Nouveau statut: ${newStatus}`);
+      addNotification({
+        type: 'order_status',
+        title: notifTitle,
+        message: finalMsg,
+        orderId,
+        actionView: 'vendeur_tracking'
+      });
 
-    // Dispatch automated platform activity email notification
-    if (orderToUpdate && !callerRoleOverride) {
-      let eventType: 'delivery_picked_up' | 'delivery_completed' | 'delivery_cancelled' | 'delivery_accepted' = 'delivery_picked_up';
-      if (newStatus === 'colis_recupere') eventType = 'delivery_picked_up';
-      else if (newStatus === 'en_cours') eventType = 'delivery_accepted';
-      else if (newStatus === 'livree') eventType = 'delivery_completed';
-      else if (newStatus === 'echec') eventType = 'delivery_cancelled';
+      if (orderToUpdate && !callerRoleOverride && orderToUpdate.merchantEmail) {
+        let eventType: 'delivery_picked_up' | 'delivery_completed' | 'delivery_cancelled' | 'delivery_accepted' = 'delivery_picked_up';
+        if (newStatus === 'colis_recupere') eventType = 'delivery_picked_up';
+        else if (newStatus === 'en_cours') eventType = 'delivery_accepted';
+        else if (newStatus === 'livree') eventType = 'delivery_completed';
+        else if (newStatus === 'echec') eventType = 'delivery_cancelled';
 
-      if (orderToUpdate.merchantEmail) {
         sendPlatformNotification({
           eventType,
           recipientEmail: orderToUpdate.merchantEmail,
@@ -4396,90 +4388,89 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             dropoffCommune: orderToUpdate.dropoffLocation.commune,
             courierName: orderToUpdate.courier?.name || userProfile?.fullName,
             courierPhone: orderToUpdate.courier?.phone,
-            reason: note,
+            reason: confirmedNote || note,
             otpVerified: newStatus === 'livree',
           },
         });
       }
+    };
+
+    // Transitions non terminales : mise à jour optimiste avec rollback si la persistance Firestore échoue
+    if (newStatus !== 'livree') {
+      setDeliveries(prev =>
+        prev.map(ord => (ord.id === orderId ? applyStatusPatchToOrder(ord, newStatus, note) : ord))
+      );
+      if (previousSelectedSnapshot) {
+        setSelectedDelivery(prev =>
+          prev && prev.id === orderId ? applyStatusPatchToOrder(prev, newStatus, note) : prev
+        );
+      }
+      emitStatusSideEffects();
+      showToast(`Statut de la course ${orderId} mis à jour : ${newStatus}`, 'info');
     }
 
-    // Sync status update to Firestore collections (deliveries & priority_missions)
     if (!callerRoleOverride && auth.currentUser) {
       const cleanDocId = orderId.replace(/[^a-zA-Z0-9_-]/g, '');
-      const syncStatusAndNotify = async () => {
-        try {
-          if (isSupervisory && newStatus === 'livree') {
-            const token = await auth.currentUser!.getIdToken();
-            const res = await fetch(`/api/deliveries/${encodeURIComponent(cleanDocId)}/complete-pod`, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${token}`,
-              },
-              body: JSON.stringify({
-                signedByName: orderToUpdate?.clientName || 'Destinataire',
-              }),
-            });
-            const data = await res.json().catch(() => null);
-            if (res.ok && data?.success) {
-              const targetCourierId = orderToUpdate?.courierId || orderToUpdate?.courier?.id;
-              setDeliveries((prev) =>
-                prev.map((ord) =>
-                  ord.id === orderId
-                    ? {
-                        ...ord,
-                        status: 'livree' as const,
-                        ...(data.statusNote ? { statusNote: data.statusNote } : {}),
-                        ...(data.podData ? { podData: data.podData } : {}),
-                        ...(data.remunerationSnapshot ? { remunerationSnapshot: data.remunerationSnapshot } : {}),
-                        ...(data.commissionSnapshot ? { commissionSnapshot: data.commissionSnapshot } : {}),
-                        ...(typeof data.commissionApplied === 'boolean' ? { commissionApplied: data.commissionApplied } : {}),
-                        ...(typeof data.commissionAmountFCFA === 'number' ? { commissionAmountFCFA: data.commissionAmountFCFA } : {}),
-                        ...(typeof data.commissionRatePercent === 'number' ? { commissionRatePercent: data.commissionRatePercent } : {}),
-                        ...(typeof data.commissionEnabled === 'boolean' ? { commissionEnabled: data.commissionEnabled } : {}),
-                        ...(typeof data.walletCreditApplied === 'boolean' ? { walletCreditApplied: data.walletCreditApplied } : {}),
-                        ...(typeof data.walletCreditAmountFCFA === 'number' ? { walletCreditAmountFCFA: data.walletCreditAmountFCFA } : {}),
-                        ...(data.deliveredAt !== undefined ? { deliveredAt: data.deliveredAt } : {}),
-                      }
-                    : ord
-                )
-              );
-              if (targetCourierId) {
-                setCouriers((prev) =>
-                  prev.map((c) =>
-                    c.id === targetCourierId
-                      ? {
-                          ...c,
-                          ...(typeof data.walletBalanceAfterFCFA === 'number'
-                            ? { walletBalanceFCFA: data.walletBalanceAfterFCFA }
-                            : {}),
-                          totalDeliveries: (c.totalDeliveries || 0) + 1,
-                          completedDeliveries: (c.completedDeliveries ?? c.totalDeliveries ?? 0) + 1,
-                          ...(data.courierReleasedOnline === true
-                            ? { status: 'en_ligne' as const, isAvailable: true }
-                            : {}),
-                        }
-                      : c
-                  )
-                );
-              }
-              return;
-            }
-          }
-
-          await setDoc(doc(db, 'deliveries', cleanDocId), {
-            status: newStatus,
-            statusNote: note || `Statut mis à jour : ${newStatus}`,
+      void executeDeliveryStatusSync({
+        orderId,
+        cleanDocId,
+        newStatus,
+        note,
+        isSupervisory,
+        previousOrder: orderToUpdate || null,
+        previousSelectedDelivery: previousSelectedSnapshot,
+        currentUserProfileUid: userProfile?.uid,
+        completePodEndpoint: async (docId, signedByName) => {
+          const token = await auth.currentUser!.getIdToken();
+          const res = await fetch(`/api/deliveries/${encodeURIComponent(docId)}/complete-pod`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ signedByName }),
+          });
+          const data = await res.json().catch(() => null);
+          return { ok: res.ok, status: res.status, data };
+        },
+        persistNonPodStatus: async (docId, statusToWrite, statusNote) => {
+          await setDoc(doc(db, 'deliveries', docId), {
+            status: statusToWrite,
+            statusNote: statusNote || `Statut mis à jour : ${statusToWrite}`,
             updatedAt: Date.now(),
           }, { merge: true });
 
-          if (newStatus === 'colis_recupere' || newStatus === 'en_cours' || newStatus === 'livree' || newStatus === 'echec') {
-            await setDoc(doc(db, 'priority_missions', cleanDocId), {
-              status: newStatus,
+          if (statusToWrite === 'colis_recupere' || statusToWrite === 'en_cours' || statusToWrite === 'echec') {
+            await setDoc(doc(db, 'priority_missions', docId), {
+              status: statusToWrite,
               updatedAt: new Date().toISOString()
             }, { merge: true }).catch(() => {});
           }
-
+        },
+        persistMissionDeliveredBestEffort: async (docId) => {
+          await setDoc(doc(db, 'priority_missions', docId), {
+            status: 'livree',
+            updatedAt: new Date().toISOString()
+          }, { merge: true });
+        },
+        setDeliveries,
+        setSelectedDelivery,
+        setCouriers,
+        setUserProfile,
+        setCourierSettings,
+        onPodConfirmed: (payload) => {
+          emitStatusSideEffects(payload.statusNote);
+          void dispatchTrustedNotification({
+            type: 'order_status',
+            title: notifTitle,
+            message: payload.statusNote || notifMessage,
+            orderId,
+            actionView: 'vendeur_tracking',
+            dedupKey: `status:${cleanDocId}:livree`,
+          });
+          showToast(`Livraison ${orderId} certifiée et clôturée avec succès.`, 'success');
+        },
+        onNonPodSynced: () => {
           void dispatchTrustedNotification({
             type: 'order_status',
             title: notifTitle,
@@ -4488,14 +4479,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             actionView: 'vendeur_tracking',
             dedupKey: `status:${cleanDocId}:${newStatus}`,
           });
-        } catch (err: any) {
-          console.warn('Erreur Firestore updateDeliveryStatus:', err);
-        }
-      };
-      void syncStatusAndNotify();
+        },
+        showToast,
+      });
     }
 
-    showToast(`Statut de la course ${orderId} mis à jour : ${newStatus}`, 'info');
     return { success: true };
   };
 

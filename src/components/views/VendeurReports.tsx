@@ -282,9 +282,12 @@ export const VendeurReports: React.FC = () => {
                 {totalDeliveryFees.toLocaleString('fr-FR')} <span className="text-xs font-bold text-slate-400 dark:text-slate-500">FCFA</span>
               </div>
               <p className="text-[11px] text-amber-700 dark:text-amber-400 font-medium">
-                {platformConfig?.commissions?.commissionEnabled
-                  ? `Commission plateforme : ${platformConfig.commissions.platformCommissionPercent}% sur frais après POD`
-                  : 'Commission LivraLink : 0% (Désactivée)'}
+                {platformConfig?.commissions?.vendorCommissionEnabled && (platformConfig.commissions.vendorCommissionPercent || 0) > 0
+                  ? `Commission vendeur : ${platformConfig.commissions.vendorCommissionPercent}%`
+                  : 'Commission vendeur : 0% (Aucune retenue vendeur)'}
+                {platformConfig?.commissions?.serviceFeeEnabled && (platformConfig.commissions.serviceFeePercent || 0) > 0
+                  ? ` · Frais service : ${platformConfig.commissions.serviceFeePercent}%`
+                  : ''}
               </p>
             </div>
           </div>
