@@ -1,5 +1,9 @@
 import crypto from 'crypto';
 import { getAssignedCourierIdFromOrder } from './p0Security';
+import { loadPlatformConfigBundle } from './platformConfigService';
+import type { PlatformConfigBundle } from '../types';
+import { computeAssignedCourierSnapshotsFromBundle } from './pricingEngine';
+import { calculateCourierRemuneration } from '../utils/pricingCalculator';
 import {
   clampOfferTimeoutSeconds,
   computeHaversineDistanceKm,
@@ -26,7 +30,13 @@ function makeDispatchError(statusCode: number, code: string, message: string): D
   return err;
 }
 
-function buildCourierSnapshotFromUser(courierUid: string, userData: Record<string, any>, deliveryFee: number, distanceKm?: number | null) {
+function buildCourierSnapshotFromUser(
+  courierUid: string,
+  userData: Record<string, any>,
+  deliveryFee: number,
+  distanceKm?: number | null,
+  remuneration?: { commissionFCFA: number; netEarningFCFA: number }
+) {
   const name = String(userData.fullName || userData.name || 'Coursier LivraLink').trim();
   const initials =
     name
@@ -54,8 +64,8 @@ function buildCourierSnapshotFromUser(courierUid: string, userData: Record<strin
     status: 'en_course' as const,
     isAvailable: false,
     priceFCFA: deliveryFee,
-    commissionFCFA: 0,
-    netEarningFCFA: deliveryFee,
+    commissionFCFA: remuneration ? remuneration.commissionFCFA : 0,
+    netEarningFCFA: remuneration ? remuneration.netEarningFCFA : deliveryFee,
     isKycVerified: true,
     kycStatus: 'valide' as const,
     ...(typeof userData.locationLat === 'number' ? { locationLat: userData.locationLat } : {}),
@@ -118,6 +128,10 @@ export async function fetchAllCouriersFromFirestore(activeDb: any): Promise<Disp
       locationAccuracyMeters: typeof data.locationAccuracyMeters === 'number' ? data.locationAccuracyMeters : undefined,
       rating: typeof data.rating === 'number' ? data.rating : 5.0,
       totalDeliveries: typeof data.totalDeliveries === 'number' ? data.totalDeliveries : 0,
+      remunerationConfig:
+        data.remunerationConfig && typeof data.remunerationConfig === 'object'
+          ? data.remunerationConfig
+          : undefined,
     });
   }
   return results;
@@ -197,9 +211,22 @@ function buildTargetedOfferNotification(params: {
   delivery: Record<string, any>;
   offerTimeoutSeconds: number;
   nowMs: number;
+  bundle?: PlatformConfigBundle;
 }) {
-  const { senderId, target, orderDisplayId, orderDocId, delivery, offerTimeoutSeconds, nowMs } = params;
+  const { senderId, target, orderDisplayId, orderDocId, delivery, offerTimeoutSeconds, nowMs, bundle } = params;
   const fee = Number(delivery.deliveryFee || 0);
+  const routeDistKm = Number(delivery.distanceKm ?? delivery.pricingSnapshot?.distanceKm ?? 1) || 1;
+  const estimatedNet = bundle
+    ? calculateCourierRemuneration({
+        deliveryFeeFCFA: fee,
+        distanceKm: routeDistKm,
+        courierId: target.courierId,
+        individualConfig: target.remunerationConfig || null,
+        generalConfig: bundle.courierRemuneration,
+        commissionsConfig: bundle.commissions,
+        pricingConfig: bundle.pricing,
+      }).netCourierEarningFCFA
+    : fee;
   const pickupCommune = delivery.pickupLocation?.commune || 'Collecte';
   const dropoffCommune = delivery.dropoffLocation?.commune || 'Destination';
   const distText =
@@ -217,7 +244,7 @@ function buildTargetedOfferNotification(params: {
       recipientId: target.courierId,
       type: 'priority_mission',
       title: `${target.isPreferred ? 'Mission prioritaire' : 'Nouvelle proposition de course'} (${orderDisplayId})`,
-      message: `${prefTag}Course ${orderDisplayId} (${distText}) : ${pickupCommune} → ${dropoffCommune} • Gain : ${fee.toLocaleString('fr-FR')} FCFA. Répondez sous ${offerTimeoutSeconds}s.`,
+      message: `${prefTag}Course ${orderDisplayId} (${distText}) : ${pickupCommune} → ${dropoffCommune} • Gain estimé : ${estimatedNet.toLocaleString('fr-FR')} FCFA. Répondez sous ${offerTimeoutSeconds}s.`,
       orderId: orderDisplayId,
       orderDocId,
       actionView: 'livreur-missions',
@@ -331,7 +358,10 @@ export async function startOrRelaunchDeliveryDispatch(
     nowMs = Date.now(),
   } = params;
 
-  const allCouriers = await fetchAllCouriersFromFirestore(activeDb);
+  const [{ bundle }, allCouriers] = await Promise.all([
+    loadPlatformConfigBundle(activeDb),
+    fetchAllCouriersFromFirestore(activeDb),
+  ]);
   const deliveryRef = activeDb.collection('deliveries').doc(orderDocId);
   const missionRef = activeDb.collection('priority_missions').doc(orderDocId);
 
@@ -467,6 +497,7 @@ export async function startOrRelaunchDeliveryDispatch(
         delivery,
         offerTimeoutSeconds: timeoutSeconds,
         nowMs,
+        bundle,
       });
       tx.set(activeDb.collection('notifications').doc(notif.id), notif.data);
 
@@ -570,7 +601,10 @@ export async function respondToDeliveryOffer(
   }
 ) {
   const { orderDocId, courierUid, action, reason, nowMs = Date.now() } = params;
-  const allCouriers = action === 'refuse' ? await fetchAllCouriersFromFirestore(activeDb) : [];
+  const [{ bundle }, allCouriers] = await Promise.all([
+    loadPlatformConfigBundle(activeDb),
+    action === 'refuse' ? fetchAllCouriersFromFirestore(activeDb) : Promise.resolve([]),
+  ]);
 
   const deliveryRef = activeDb.collection('deliveries').doc(orderDocId);
   const missionRef = activeDb.collection('priority_missions').doc(orderDocId);
@@ -629,6 +663,12 @@ export async function respondToDeliveryOffer(
         throw makeDispatchError(410, 'OFFER_EXPIRED', 'Le délai de réponse pour cette proposition de course est expiré.');
       }
 
+      const merchantSnap =
+        delivery.merchantId && typeof delivery.merchantId === 'string'
+          ? await tx.get(activeDb.collection('users').doc(delivery.merchantId))
+          : null;
+      const merchantData = merchantSnap?.exists ? merchantSnap.data() || null : null;
+
       const fee = Number(delivery.deliveryFee || 0);
       const pickupCoords = resolveOrderPickupCoords(delivery);
       const courierLat = typeof courierData.locationLat === 'number' ? courierData.locationLat : undefined;
@@ -638,7 +678,18 @@ export async function respondToDeliveryOffer(
           ? computeHaversineDistanceKm(pickupCoords, { lat: courierLat!, lng: courierLng! })
           : delivery.targetCourierDistanceKm ?? 1.0;
 
-      const courierSnapshot = buildCourierSnapshotFromUser(courierUid, courierData, fee, distKm);
+      const snapshots = computeAssignedCourierSnapshotsFromBundle({
+        bundle,
+        deliveryData: delivery,
+        courierUid,
+        courierData,
+        vendorData: merchantData,
+      });
+
+      const courierSnapshot = buildCourierSnapshotFromUser(courierUid, courierData, fee, distKm, {
+        commissionFCFA: snapshots.courierCommissionFCFA,
+        netEarningFCFA: snapshots.netCourierEarningFCFA,
+      });
       const courierGpsEval = evaluateCourierGpsFreshness(
         {
           id: courierUid,
@@ -655,6 +706,8 @@ export async function respondToDeliveryOffer(
         courierId: courierUid,
         courierName: courierSnapshot.name,
         courier: courierSnapshot,
+        remunerationSnapshot: snapshots.remunerationSnapshot,
+        commissionSnapshot: snapshots.commissionSnapshot,
         status: 'assignee',
         dispatchState: 'assigned',
         targetCourierId: null,
@@ -711,6 +764,8 @@ export async function respondToDeliveryOffer(
         orderId: orderDisplayId,
         dispatchState: 'assigned' as const,
         courier: courierSnapshot,
+        remunerationSnapshot: snapshots.remunerationSnapshot,
+        commissionSnapshot: snapshots.commissionSnapshot,
       };
     }
 
@@ -784,6 +839,7 @@ export async function respondToDeliveryOffer(
         delivery,
         offerTimeoutSeconds: timeoutSeconds,
         nowMs,
+        bundle,
       });
       tx.set(activeDb.collection('notifications').doc(notif.id), notif.data);
 
@@ -870,7 +926,10 @@ export async function advanceExpiredOrUnavailableOffer(
   }
 ) {
   const { orderDocId, callerUid, isAdmin = false, forceReason, nowMs = Date.now() } = params;
-  const allCouriers = await fetchAllCouriersFromFirestore(activeDb);
+  const [{ bundle }, allCouriers] = await Promise.all([
+    loadPlatformConfigBundle(activeDb),
+    fetchAllCouriersFromFirestore(activeDb),
+  ]);
 
   const deliveryRef = activeDb.collection('deliveries').doc(orderDocId);
   const missionRef = activeDb.collection('priority_missions').doc(orderDocId);
@@ -1003,6 +1062,7 @@ export async function advanceExpiredOrUnavailableOffer(
         delivery,
         offerTimeoutSeconds: timeoutSeconds,
         nowMs,
+        bundle,
       });
       tx.set(activeDb.collection('notifications').doc(notif.id), notif.data);
 

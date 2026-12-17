@@ -58,6 +58,7 @@ import {
   applyStatusPatchToOrder,
   executeDeliveryStatusSync,
 } from '../utils/deliveryStatusSync';
+import { executeAdminDirectoryMutation } from '../utils/adminDirectorySync';
 
 const secureRandomInt = (min: number, maxExclusive: number): number => {
   const span = Math.max(1, maxExclusive - min);
@@ -4434,6 +4435,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return { ok: res.ok, status: res.status, data };
         },
         persistNonPodStatus: async (docId, statusToWrite, statusNote) => {
+          if (isSupervisory) {
+            const token = await auth.currentUser!.getIdToken();
+            const res = await fetch(`/api/deliveries/${encodeURIComponent(docId)}`, {
+              method: 'PATCH',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+              },
+              body: JSON.stringify({
+                status: statusToWrite,
+                statusNote: statusNote || `Statut mis à jour : ${statusToWrite}`,
+              }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || data?.success === false) {
+              throw new Error(data?.error || 'Mise à jour du statut refusée par le serveur.');
+            }
+            return;
+          }
+
           await setDoc(doc(db, 'deliveries', docId), {
             status: statusToWrite,
             statusNote: statusNote || `Statut mis à jour : ${statusToWrite}`,
@@ -4447,12 +4468,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }, { merge: true }).catch(() => {});
           }
         },
-        persistMissionDeliveredBestEffort: async (docId) => {
-          await setDoc(doc(db, 'priority_missions', docId), {
-            status: 'livree',
-            updatedAt: new Date().toISOString()
-          }, { merge: true });
-        },
+        persistMissionDeliveredBestEffort: isSupervisory
+          ? undefined
+          : async (docId) => {
+              await setDoc(doc(db, 'priority_missions', docId), {
+                status: 'livree',
+                updatedAt: new Date().toISOString()
+              }, { merge: true });
+            },
         setDeliveries,
         setSelectedDelivery,
         setCouriers,
@@ -6176,12 +6199,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       distanceKm: 1.5,
       etaMinutes: 10,
       status: 'en_ligne',
-      walletBalanceFCFA: newCourier.walletBalanceFCFA || 0,
+      walletBalanceFCFA: 0,
       priceFCFA: 2500,
       commissionFCFA: 0,
       netEarningFCFA: 2500,
       badge: 'Nouveau Partenaire',
-      isKycVerified: newCourier.isKycVerified ?? true,
+      isKycVerified: false,
+      kycStatus: 'non_soumis',
       createdAt: new Date().toISOString().split('T')[0]
     };
 
@@ -6199,8 +6223,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             email: courier.email,
             vehicle: courier.vehicle,
             zone: courier.zone,
-            walletBalanceFCFA: courier.walletBalanceFCFA,
-            isKycVerified: courier.isKycVerified,
+            walletBalanceFCFA: 0,
+            isKycVerified: false,
           }),
         });
         if (!res.ok) {
@@ -6208,7 +6232,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           showToast(data.error || 'Échec de l\'enregistrement serveur du livreur.', 'error');
           return;
         }
-      } catch {}
+      } catch {
+        showToast('Impossible de joindre le serveur pour enregistrer le livreur.', 'error');
+        return;
+      }
     }
 
     setCouriers(prev => [courier, ...prev]);
@@ -6221,12 +6248,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (auth.currentUser) {
       try {
         const token = await auth.currentUser.getIdToken();
-        await fetch(`/api/admin/directory/user/${encodeURIComponent(id)}`, {
+        const res = await fetch(`/api/admin/directory/user/${encodeURIComponent(id)}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
           body: JSON.stringify(updates),
         });
-      } catch {}
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          showToast(data.error || 'Mise à jour du coursier refusée par le serveur.', 'error');
+          return;
+        }
+      } catch {
+        showToast('Erreur réseau lors de la mise à jour du coursier.', 'error');
+        return;
+      }
     }
     setCouriers(prev =>
       prev.map(c => c.id === id ? { ...c, ...updates } : c)
@@ -6241,48 +6276,68 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!target) return;
     const newStatus = target.status === 'suspendu' ? 'en_ligne' : 'suspendu';
 
+    const commitLocalUpdate = () => {
+      setCouriers(prev =>
+        prev.map(c => (c.id === id ? { ...c, status: newStatus } : c))
+      );
+      addAuditLog('system', `Statut coursier #${id}`, `Statut passé à: ${newStatus}`);
+      showToast(`Coursier ${target.name} est maintenant : ${newStatus.toUpperCase()}`, newStatus === 'suspendu' ? 'error' : 'success');
+    };
+
     if (auth.currentUser) {
-      try {
-        const token = await auth.currentUser.getIdToken();
-        await fetch(`/api/admin/directory/user/${encodeURIComponent(id)}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ status: newStatus }),
-        });
-      } catch {}
+      const currentUser = auth.currentUser;
+      await executeAdminDirectoryMutation({
+        request: async () => {
+          const token = await currentUser.getIdToken();
+          return fetch(`/api/admin/directory/user/${encodeURIComponent(id)}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ status: newStatus }),
+          });
+        },
+        fallbackErrorMessage: 'Modification du statut coursier refusée par le serveur.',
+        networkErrorMessage: 'Erreur réseau lors de la modification du statut coursier.',
+        onSuccess: commitLocalUpdate,
+        onError: (msg) => showToast(msg, 'error'),
+      });
+      return;
     }
 
-    setCouriers(prev =>
-      prev.map(c => (c.id === id ? { ...c, status: newStatus } : c))
-    );
-    addAuditLog('system', `Statut coursier #${id}`, `Statut passé à: ${newStatus}`);
-    showToast(`Coursier ${target.name} est maintenant : ${newStatus.toUpperCase()}`, newStatus === 'suspendu' ? 'error' : 'success');
+    commitLocalUpdate();
   };
 
   // --- Admin Delivery Management (Supervision) ---
   const deleteDelivery = async (orderId: string) => {
     if (!isAdminAuthenticated) return;
+    const commitLocalDelete = () => {
+      setDeliveries(prev => prev.filter(d => d.id !== orderId));
+      if (selectedDelivery?.id === orderId) {
+        setSelectedDelivery(null);
+      }
+      addAuditLog('system', `Course supprimée ${orderId}`, `Suppression définitive effectuée par le Superviseur`);
+      showToast(`Course ${orderId} supprimée avec succès.`, 'info');
+    };
+
     if (auth.currentUser) {
+      const currentUser = auth.currentUser;
       const cleanDocId = orderId.replace(/[^a-zA-Z0-9_-]/g, '');
-      try {
-        const token = await auth.currentUser.getIdToken();
-        const res = await fetch(`/api/admin/deliveries/${encodeURIComponent(cleanDocId)}`, {
-          method: 'DELETE',
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (!res.ok) {
-          const data = await res.json().catch(() => ({}));
-          showToast(data.error || 'Échec suppression Firestore de la course.', 'error');
-          return;
-        }
-      } catch {}
+      await executeAdminDirectoryMutation({
+        request: async () => {
+          const token = await currentUser.getIdToken();
+          return fetch(`/api/admin/deliveries/${encodeURIComponent(cleanDocId)}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${token}` },
+          });
+        },
+        fallbackErrorMessage: 'Échec suppression Firestore de la course.',
+        networkErrorMessage: 'Erreur réseau lors de la suppression de la course.',
+        onSuccess: commitLocalDelete,
+        onError: (msg) => showToast(msg, 'error'),
+      });
+      return;
     }
-    setDeliveries(prev => prev.filter(d => d.id !== orderId));
-    if (selectedDelivery?.id === orderId) {
-      setSelectedDelivery(null);
-    }
-    addAuditLog('system', `Course supprimée ${orderId}`, `Suppression définitive effectuée par le Superviseur`);
-    showToast(`Course ${orderId} supprimée avec succès.`, 'info');
+
+    commitLocalDelete();
   };
 
   const duplicateDeliveryOrder = (orderId: string): boolean => {
@@ -6446,24 +6501,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const deleteCourier = async (id: string) => {
     if (!isAdminAuthenticated) return;
+    const commitLocalDelete = () => {
+      setCouriers(prev => {
+        const remaining = prev.filter(c => c.id !== id);
+        if (selectedCourier.id === id && remaining.length > 0) {
+          setSelectedCourier(remaining[0]);
+        }
+        return remaining;
+      });
+      addAuditLog('system', `Livreur supprimé #${id}`, `Compte coursier retiré de la flotte`);
+      showToast(`Livreur retiré de la flotte avec succès.`, 'info');
+    };
+
     if (auth.currentUser) {
-      try {
-        const token = await auth.currentUser.getIdToken();
-        await fetch(`/api/admin/directory/user/${encodeURIComponent(id)}`, {
-          method: 'DELETE',
-          headers: { Authorization: `Bearer ${token}` },
-        });
-      } catch {}
+      const currentUser = auth.currentUser;
+      await executeAdminDirectoryMutation({
+        request: async () => {
+          const token = await currentUser.getIdToken();
+          return fetch(`/api/admin/directory/user/${encodeURIComponent(id)}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${token}` },
+          });
+        },
+        fallbackErrorMessage: 'Suppression du livreur refusée par le serveur.',
+        networkErrorMessage: 'Erreur réseau lors de la suppression du livreur.',
+        onSuccess: commitLocalDelete,
+        onError: (msg) => showToast(msg, 'error'),
+      });
+      return;
     }
-    setCouriers(prev => {
-      const remaining = prev.filter(c => c.id !== id);
-      if (selectedCourier.id === id && remaining.length > 0) {
-        setSelectedCourier(remaining[0]);
-      }
-      return remaining;
-    });
-    addAuditLog('system', `Livreur supprimé #${id}`, `Compte coursier retiré de la flotte`);
-    showToast(`Livreur retiré de la flotte avec succès.`, 'info');
+
+    commitLocalDelete();
   };
 
   // --- Admin Merchants Management (Boutiques & Vendeurs) ---
@@ -6482,7 +6550,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       totalVolumeFCFA: 0,
       rating: 5.0,
       status: 'actif',
-      isVerified: true,
+      isVerified: false,
       preferredRateDiscountPercent: newMerchant.preferredRateDiscountPercent || 0,
       createdAt: new Date().toISOString().split('T')[0]
     };
@@ -6503,7 +6571,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             commune: merchant.commune,
             address: merchant.address,
             channel: merchant.channel,
-            isVerified: merchant.isVerified,
+            isVerified: false,
           }),
         });
         if (!res.ok) {
@@ -6511,7 +6579,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           showToast(data.error || 'Échec de l\'enregistrement serveur du marchand.', 'error');
           return;
         }
-      } catch {}
+      } catch {
+        showToast('Impossible de joindre le serveur pour enregistrer le marchand.', 'error');
+        return;
+      }
     }
 
     setMerchants(prev => [merchant, ...prev]);
@@ -6524,12 +6595,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (auth.currentUser) {
       try {
         const token = await auth.currentUser.getIdToken();
-        await fetch(`/api/admin/directory/user/${encodeURIComponent(id)}`, {
+        const res = await fetch(`/api/admin/directory/user/${encodeURIComponent(id)}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
           body: JSON.stringify(updates),
         });
-      } catch {}
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          showToast(data.error || 'Mise à jour de la boutique refusée par le serveur.', 'error');
+          return;
+        }
+      } catch {
+        showToast('Erreur réseau lors de la mise à jour de la boutique.', 'error');
+        return;
+      }
     }
     setMerchants(prev =>
       prev.map(m => m.id === id ? { ...m, ...updates } : m)
@@ -6540,18 +6619,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const deleteMerchant = async (id: string) => {
     if (!isAdminAuthenticated) return;
+    const commitLocalDelete = () => {
+      setMerchants(prev => prev.filter(m => m.id !== id));
+      addAuditLog('system', `Boutique supprimée #${id}`, `Boutique marchande retirée du réseau`);
+      showToast(`Boutique supprimée avec succès.`, 'info');
+    };
+
     if (auth.currentUser) {
-      try {
-        const token = await auth.currentUser.getIdToken();
-        await fetch(`/api/admin/directory/user/${encodeURIComponent(id)}`, {
-          method: 'DELETE',
-          headers: { Authorization: `Bearer ${token}` },
-        });
-      } catch {}
+      const currentUser = auth.currentUser;
+      await executeAdminDirectoryMutation({
+        request: async () => {
+          const token = await currentUser.getIdToken();
+          return fetch(`/api/admin/directory/user/${encodeURIComponent(id)}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${token}` },
+          });
+        },
+        fallbackErrorMessage: 'Suppression de la boutique refusée par le serveur.',
+        networkErrorMessage: 'Erreur réseau lors de la suppression de la boutique.',
+        onSuccess: commitLocalDelete,
+        onError: (msg) => showToast(msg, 'error'),
+      });
+      return;
     }
-    setMerchants(prev => prev.filter(m => m.id !== id));
-    addAuditLog('system', `Boutique supprimée #${id}`, `Boutique marchande retirée du réseau`);
-    showToast(`Boutique supprimée avec succès.`, 'info');
+
+    commitLocalDelete();
   };
 
   const toggleMerchantStatus = async (id: string) => {
@@ -6560,22 +6652,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!target) return;
     const newStatus = target.status === 'suspendu' ? 'actif' : 'suspendu';
 
+    const commitLocalUpdate = () => {
+      setMerchants(prev =>
+        prev.map(m => (m.id === id ? { ...m, status: newStatus } : m))
+      );
+      addAuditLog('system', `Statut boutique #${id}`, `Statut passé à : ${newStatus}`);
+      showToast(`Boutique ${target.storeName} : ${newStatus.toUpperCase()}`, newStatus === 'suspendu' ? 'error' : 'success');
+    };
+
     if (auth.currentUser) {
-      try {
-        const token = await auth.currentUser.getIdToken();
-        await fetch(`/api/admin/directory/user/${encodeURIComponent(id)}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ status: newStatus }),
-        });
-      } catch {}
+      const currentUser = auth.currentUser;
+      await executeAdminDirectoryMutation({
+        request: async () => {
+          const token = await currentUser.getIdToken();
+          return fetch(`/api/admin/directory/user/${encodeURIComponent(id)}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ status: newStatus }),
+          });
+        },
+        fallbackErrorMessage: 'Modification du statut boutique refusée par le serveur.',
+        networkErrorMessage: 'Erreur réseau lors de la modification du statut boutique.',
+        onSuccess: commitLocalUpdate,
+        onError: (msg) => showToast(msg, 'error'),
+      });
+      return;
     }
 
-    setMerchants(prev =>
-      prev.map(m => (m.id === id ? { ...m, status: newStatus } : m))
-    );
-    addAuditLog('system', `Statut boutique #${id}`, `Statut passé à : ${newStatus}`);
-    showToast(`Boutique ${target.storeName} : ${newStatus.toUpperCase()}`, newStatus === 'suspendu' ? 'error' : 'success');
+    commitLocalUpdate();
   };
 
   const toggleMerchantVerification = async (id: string) => {
@@ -6587,12 +6691,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (auth.currentUser) {
       try {
         const token = await auth.currentUser.getIdToken();
-        await fetch(`/api/admin/directory/user/${encodeURIComponent(id)}`, {
+        const res = await fetch(`/api/admin/directory/user/${encodeURIComponent(id)}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
           body: JSON.stringify({ isVerified: next }),
         });
-      } catch {}
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          showToast(
+            data.error || 'Modification du badge vérifié refusée (dossier KYC validé requis).',
+            'error'
+          );
+          return;
+        }
+      } catch {
+        showToast('Erreur réseau lors de la modification du badge vérifié.', 'error');
+        return;
+      }
     }
 
     setMerchants(prev =>

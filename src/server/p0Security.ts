@@ -866,6 +866,10 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
           typeof rawCommConfig.platformCommissionPercent === 'number' &&
           Number.isFinite(rawCommConfig.platformCommissionPercent)
             ? Math.min(50, Math.max(0, rawCommConfig.platformCommissionPercent))
+            : typeof rawCommConfig.courierCommissionPercent === 'number' &&
+              Number.isFinite(rawCommConfig.courierCommissionPercent) &&
+              rawCommConfig.courierCommissionPercent > 0
+            ? Math.min(50, Math.max(0, rawCommConfig.courierCommissionPercent))
             : DEFAULT_COMMISSIONS_CONFIG.platformCommissionPercent;
 
         const existingRemun = deliveryData.remunerationSnapshot as Record<string, any>;
@@ -875,9 +879,19 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
           typeof courierDataForRemun.remunerationConfig === 'object'
             ? (courierDataForRemun.remunerationConfig as Record<string, any>)
             : null;
-        const usesIndividual =
-          existingRemun.usedGeneralTariff === false ||
-          (existingRemun.usedGeneralTariff === undefined && indivConfig?.useGeneralTariff === false);
+        const snapshotCourierId =
+          typeof existingRemun.courierId === 'string' && existingRemun.courierId.trim()
+            ? existingRemun.courierId.trim()
+            : '';
+        const courierChangedSinceSnapshot =
+          Boolean(snapshotCourierId) && snapshotCourierId !== assignedCourierId;
+        const usesIndividual = indivConfig
+          ? indivConfig.useGeneralTariff === false
+          : !courierChangedSinceSnapshot && existingRemun.usedGeneralTariff === false;
+        const shouldRecomputeFromCourierProfile =
+          Boolean(indivConfig && usesIndividual) ||
+          courierChangedSinceSnapshot ||
+          (existingRemun.usedGeneralTariff === false && !usesIndividual);
 
         const effectiveRate = resolveEffectiveCourierCommissionRate({
           commissionsConfig: {
@@ -904,13 +918,18 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
           0,
           Math.round(
             Number(
-              existingRemun.bonusFCFA ??
-                (usesIndividual
-                  ? indivConfig?.bonusFCFA
-                  : grossFeeFCFA > 0
+              (usesIndividual && indivConfig
+                ? indivConfig.bonusFCFA
+                : shouldRecomputeFromCourierProfile
+                ? grossFeeFCFA > 0
                   ? rawRemunConfig.peakBonusFCFA
-                  : 0) ??
-                0
+                  : 0
+                : existingRemun.bonusFCFA ??
+                  (usesIndividual
+                    ? indivConfig?.bonusFCFA
+                    : grossFeeFCFA > 0
+                    ? rawRemunConfig.peakBonusFCFA
+                    : 0)) ?? 0
             ) || 0
           )
         );
@@ -918,9 +937,12 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
           0,
           Math.round(
             Number(
-              existingRemun.fixedBonusFCFA ??
-                (usesIndividual ? indivConfig?.customFixedBonusFCFA : 0) ??
-                0
+              (usesIndividual && indivConfig
+                ? indivConfig.customFixedBonusFCFA
+                : shouldRecomputeFromCourierProfile
+                ? 0
+                : existingRemun.fixedBonusFCFA ??
+                  (usesIndividual ? indivConfig?.customFixedBonusFCFA : 0)) ?? 0
             ) || 0
           )
         );
@@ -928,9 +950,12 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
           0,
           Math.round(
             Number(
-              existingRemun.malusFCFA ??
-                (usesIndividual ? indivConfig?.malusFCFA : 0) ??
-                0
+              (usesIndividual && indivConfig
+                ? indivConfig.malusFCFA
+                : shouldRecomputeFromCourierProfile
+                ? 0
+                : existingRemun.malusFCFA ??
+                  (usesIndividual ? indivConfig?.malusFCFA : 0)) ?? 0
             ) || 0
           )
         );
@@ -938,9 +963,13 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
           0,
           Math.round(
             Number(
-              existingRemun.minEarningFCFA ??
-                (usesIndividual ? indivConfig?.customMinEarningFCFA : undefined) ??
-                rawRemunConfig.minEarningFCFA ??
+              (usesIndividual && indivConfig
+                ? indivConfig.customMinEarningFCFA ?? rawRemunConfig.minEarningFCFA
+                : shouldRecomputeFromCourierProfile
+                ? rawRemunConfig.minEarningFCFA
+                : existingRemun.minEarningFCFA ??
+                  (usesIndividual ? indivConfig?.customMinEarningFCFA : undefined) ??
+                  rawRemunConfig.minEarningFCFA) ??
                 DEFAULT_COURIER_REMUNERATION_CONFIG.minEarningFCFA
             ) || 0
           )
@@ -948,6 +977,7 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
 
         let eligibleBasePayFCFA = 0;
         if (
+          !shouldRecomputeFromCourierProfile &&
           typeof existingRemun.eligibleBasePayFCFA === 'number' &&
           Number.isFinite(existingRemun.eligibleBasePayFCFA) &&
           existingRemun.eligibleBasePayFCFA >= 0
@@ -964,6 +994,21 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
               pricingConfig: rawConfigData.pricing,
             });
             eligibleBasePayFCFA = recomputedBase.eligibleBasePayFCFA ?? recomputedBase.courierGrossEarningFCFA;
+          } else if (indivConfig) {
+            const recomputedBase = calculateCourierRemuneration({
+              deliveryFeeFCFA: grossFeeFCFA,
+              distanceKm: 1,
+              individualConfig: { ...(indivConfig as any), useGeneralTariff: false },
+              generalConfig: rawRemunConfig,
+              commissionsConfig: { commissionEnabled: false, platformCommissionPercent: 0 },
+              pricingConfig: rawConfigData.pricing,
+            });
+            eligibleBasePayFCFA =
+              !courierChangedSinceSnapshot &&
+              existingRemun.usedGeneralTariff === false &&
+              typeof existingRemun.eligibleBasePayFCFA === 'number'
+                ? Math.round(existingRemun.eligibleBasePayFCFA)
+                : recomputedBase.eligibleBasePayFCFA ?? recomputedBase.courierGrossEarningFCFA;
           } else {
             eligibleBasePayFCFA = Math.max(
               0,
@@ -983,7 +1028,13 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
           } else {
             eligibleBasePayFCFA = Math.max(
               0,
-              Math.round(Number(existingRemun.courierGrossEarningFCFA ?? grossFeeFCFA) || 0)
+              Math.round(
+                Number(
+                  shouldRecomputeFromCourierProfile
+                    ? grossFeeFCFA
+                    : existingRemun.courierGrossEarningFCFA ?? grossFeeFCFA
+                ) || 0
+              )
             );
           }
         } else {
@@ -1020,6 +1071,7 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         const nowIsoPreview = new Date(now).toISOString();
         confirmedRemunerationSnapshot = {
           ...existingRemun,
+          courierId: assignedCourierId,
           confirmedAt: nowIsoPreview,
           usedGeneralTariff: !usesIndividual,
           grossDeliveryFeeFCFA: grossFeeFCFA,
@@ -1032,6 +1084,10 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
           fixedBonusFCFA: applied.fixedBonusFCFA,
           bonusFCFA: applied.bonusFCFA,
           malusFCFA: applied.malusFCFA,
+          malusReason:
+            usesIndividual && indivConfig?.malusReason && applied.malusFCFA > 0
+              ? String(indivConfig.malusReason)
+              : null,
           netCourierEarningFCFA: verifiedEarningFCFA,
         };
         const existingComm = confirmedCommissionSnapshot || {};

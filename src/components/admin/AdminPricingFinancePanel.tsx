@@ -431,7 +431,9 @@ export const AdminPricingFinancePanel: React.FC<{
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Dérogation globale livreur (%)</label>
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                    Dérogation legacy livreur (%)
+                  </label>
                   <input
                     type="number"
                     min={0}
@@ -441,6 +443,9 @@ export const AdminPricingFinancePanel: React.FC<{
                     onChange={(e) => setCommForm({ ...commForm, courierCommissionPercent: Number(e.target.value) })}
                     className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-slate-100 rounded-xl"
                   />
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                    Champ hérité (fallback uniquement si le taux principal est absent). Le taux commission livreur ci-dessus reste prioritaire.
+                  </p>
                 </div>
               </div>
             </div>

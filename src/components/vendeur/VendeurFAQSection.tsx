@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { buildVendorFaq2Content } from '../../utils/vendorFaqPricing';
 
 const renderFaqActionIcon = (icon: string) => {
   switch (icon) {
@@ -68,11 +69,11 @@ export const VENDEUR_FAQ_DATA: FAQItem[] = [
     category: 'paiement',
     categoryLabel: 'Paiements & Tarifs (P2P)',
     question: 'Comment s\'effectuent le règlement des marchandises et la livraison ?',
-    answer: 'Sur LivraLink, la gestion des paiements repose sur un modèle direct et transparent. Le client règle les frais de livraison et le prix de l\'article au livreur ou à vous en espèces (Cash COD) ou par Mobile Money (MTN MoMo, Moov Money, Celtiis).',
+    answer: 'Sur LivraLink, la gestion des paiements repose sur un modèle direct et transparent. Le client règle les frais de livraison et le prix de l\'article au livreur ou à vous en espèces (Cash COD) ou par Mobile Money (MTN MoMo, Moov Money, Celtiis), selon les conditions tarifaires vendeur et frais de service en vigueur.',
     keyPoints: [
-      'Commission plateforme configurable (activable ou désactivable par l’administrateur)',
-      'Encaissement direct sans intermédiaire complexe',
-      'Transparence totale des montants affichés dans vos rapports'
+      'Commission vendeur configurable selon la grille tarifaire en vigueur',
+      'Frais de service plateforme configurables selon les conditions tarifaires',
+      'Encaissement direct sans intermédiaire complexe et transparence des montants dans vos rapports'
     ],
     action: {
       label: 'Voir mes statistiques',
@@ -177,21 +178,15 @@ export const VendeurFAQSection: React.FC<{
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [expandedId, setExpandedId] = useState<string | null>('faq-1');
 
-  // Filter items based on search and category with dynamic commission wording
+  // Filter items based on search and category with vendor-specific commission & service fee wording
   const filteredFAQ = useMemo(() => {
-    const isCommissionOn = platformConfig?.commissions?.commissionEnabled === true;
-    const ratePct = platformConfig?.commissions?.platformCommissionPercent ?? 5;
+    const faq2Dynamic = buildVendorFaq2Content(platformConfig?.commissions);
     const resolvedItems = VENDEUR_FAQ_DATA.map((item) => {
       if (item.id !== 'faq-2') return item;
       return {
         ...item,
-        keyPoints: [
-          isCommissionOn
-            ? `Commission plateforme transparente de ${ratePct}% calculée uniquement après confirmation POD`
-            : `Commission LivraLink actuellement désactivée (0% appliqué — taux configuré ${ratePct}%)`,
-          'Encaissement direct sans intermédiaire complexe',
-          'Transparence totale des montants affichés dans vos rapports',
-        ],
+        answer: faq2Dynamic.answer,
+        keyPoints: faq2Dynamic.keyPoints,
       };
     });
 
@@ -208,8 +203,10 @@ export const VendeurFAQSection: React.FC<{
   }, [
     selectedCategory,
     searchQuery,
-    platformConfig?.commissions?.commissionEnabled,
-    platformConfig?.commissions?.platformCommissionPercent,
+    platformConfig?.commissions?.vendorCommissionEnabled,
+    platformConfig?.commissions?.vendorCommissionPercent,
+    platformConfig?.commissions?.serviceFeeEnabled,
+    platformConfig?.commissions?.serviceFeePercent,
   ]);
 
   const toggleAccordion = (id: string) => {

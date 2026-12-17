@@ -98,7 +98,7 @@ export const OnboardingGuideModal: React.FC<OnboardingGuideModalProps> = ({
       description: "LivraLink connecte immédiatement votre boutique physique ou en ligne aux coursiers professionnels à deux-roues dans tout le Grand Cotonou, Calavi, Porto-Novo et les 77 communes béninoises.",
       highlights: [
         { icon: "schedule", title: "Collecte rapide", desc: "Mise en relation directe avec le coursier le plus proche de votre boutique." },
-        { icon: "distance", title: "100 FCFA / km", desc: "Tarif kilométrique juste et transparent calculé au mètre près via Google Maps." },
+        { icon: "distance", title: "Tarif selon grille", desc: "Tarif kilométrique transparent calculé automatiquement selon la configuration en vigueur." },
         { icon: "verified_user", title: "Zéro risque", desc: "Gestion sécurisée du Cash on Delivery et traçabilité intégrale de bout en bout." }
       ],
       visualPreview: {
@@ -131,9 +131,9 @@ export const OnboardingGuideModal: React.FC<OnboardingGuideModalProps> = ({
         type: "Calculateur de Course",
         headline: "Course #CMD-8492 - Haie Vive → Calavi",
         subline: "Distance calculée : 14.8 km",
-        tag: "Prix garanti 1 480 FCFA",
+        tag: "Estimation indicative",
         details: [
-          { label: "Frais de livraison", value: "1 480 FCFA", color: "text-blue-600 dark:text-blue-400 font-bold" },
+          { label: "Frais estimés (exemple)", value: "1 480 FCFA", color: "text-blue-600 dark:text-blue-400 font-bold" },
           { label: "Montant à encaisser", value: "25 000 FCFA (Articles)" },
           { label: "Statut", value: "En attente de coursier", color: "text-amber-600 dark:text-amber-400 font-bold" }
         ]
@@ -254,7 +254,7 @@ export const OnboardingGuideModal: React.FC<OnboardingGuideModalProps> = ({
       iconColor: "text-blue-600 dark:text-blue-400",
       title: "Acceptez les courses en un clic",
       subtitle: "Visualisez tous les détails de la mission avant de l'accepter.",
-      description: "Les nouvelles commandes apparaissent en temps réel sur votre tableau de bord. Consultez le point de ramassage, la destination finale, la distance, le type de colis et le gain net garanti.",
+      description: "Les nouvelles commandes apparaissent en temps réel sur votre tableau de bord. Consultez le point de ramassage, la destination finale, la distance, le type de colis et le gain net estimé (confirmé uniquement après validation POD).",
       highlights: [
         { icon: "flash_on", title: "Alertes prioritaires", desc: "Missions urgentes signalées avec bonus kilométrique express." },
         { icon: "map", title: "Filtres géographiques", desc: "Filtrez les courses selon vos communes de prédilection (Calavi, Akpakpa, etc.)." },
@@ -264,10 +264,10 @@ export const OnboardingGuideModal: React.FC<OnboardingGuideModalProps> = ({
         type: "Alerte Mission Disponible",
         headline: "Boutique VIP Chic → Ganhi Marché",
         subline: "Colis : Sac de vêtements (1.5 kg)",
-        tag: "Gain : 1 650 FCFA",
+        tag: "Gain estimé (exemple)",
         details: [
           { label: "Distance totale", value: "6.2 km" },
-          { label: "Rémunération coursier", value: "1 650 FCFA net", color: "text-emerald-600 dark:text-emerald-400 font-bold" },
+          { label: "Rémunération estimée", value: "1 650 FCFA (avant POD)", color: "text-emerald-600 dark:text-emerald-400 font-bold" },
           { label: "Délai recommandé", value: "Moins de 45 minutes" }
         ]
       }

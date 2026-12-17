@@ -533,7 +533,7 @@ export const LivreurMissions: React.FC = () => {
                                 FCFA
                               </strong>{' '}
                               <span className="opacity-75">
-                                (brut {order.deliveryFee.toLocaleString('fr-FR')} F · -{platformConfig.commissions.platformCommissionPercent}% après POD)
+                                (brut {order.deliveryFee.toLocaleString('fr-FR')} F · -{order.remunerationSnapshot?.platformCommissionRatePercent ?? platformConfig.commissions.platformCommissionPercent}% après POD)
                               </span>
                             </>
                           ) : (

@@ -248,14 +248,22 @@ export const AdminMerchantsPanel: React.FC<{
           kycStatus: nextVerified ? 'valide' : 'non_soumis',
         }),
       });
-      if (res.ok) {
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success !== false) {
         showToast(
           nextVerified ? `${merchant.storeName} est désormais vérifié KYC.` : `Vérification retirée pour ${merchant.storeName}.`,
           'success'
         );
         await refreshAdminData(true);
+      } else {
+        showToast(
+          data?.error || 'Modification KYC refusée par le serveur (dossier KYC validé requis).',
+          'error'
+        );
       }
-    } catch {}
+    } catch {
+      showToast('Erreur réseau lors de la modification du statut KYC.', 'error');
+    }
   };
 
   return (

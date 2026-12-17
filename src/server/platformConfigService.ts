@@ -310,6 +310,10 @@ export function mergePlatformConfigBundle(raw?: Record<string, any> | null): Pla
         typeof data.commissions?.platformCommissionPercent === 'number' &&
         Number.isFinite(data.commissions.platformCommissionPercent)
           ? Math.min(50, Math.max(0, data.commissions.platformCommissionPercent))
+          : typeof data.commissions?.courierCommissionPercent === 'number' &&
+            Number.isFinite(data.commissions.courierCommissionPercent) &&
+            data.commissions.courierCommissionPercent > 0
+          ? Math.min(50, Math.max(0, data.commissions.courierCommissionPercent))
           : DEFAULT_PLATFORM_CONFIG_BUNDLE.commissions.platformCommissionPercent,
       vendorCommissionEnabled:
         typeof data.commissions?.vendorCommissionEnabled === 'boolean'

@@ -16,6 +16,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { Courier } from '../../types';
 import { filterVendorDeliveries } from '../../utils/deliveryIsolation';
+import { formatCourierDirectoryTariffLabel } from '../../utils/urgentOfferEstimate';
 
 interface LivreurSearchModalProps {
   isOpen: boolean;
@@ -45,6 +46,7 @@ export const LivreurSearchModal: React.FC<LivreurSearchModalProps> = ({
     isDirectorModeActive,
     directorTargetId,
     directorTargetName,
+    platformConfig,
   } = useApp();
 
   const [searchTerm, setSearchTerm] = useState('');
@@ -128,6 +130,12 @@ export const LivreurSearchModal: React.FC<LivreurSearchModalProps> = ({
       });
   }, [couriers, searchTerm, selectedZone, selectedVehicle, statusFilter, sortBy]);
 
+  const verifiedCount = useMemo(
+    () => filteredCouriers.filter((c) => Boolean(c.isKycVerified)).length,
+    [filteredCouriers]
+  );
+  const pendingKycCount = filteredCouriers.length - verifiedCount;
+
   if (!isOpen) return null;
 
   const handleWhatsAppContact = (courier: Courier) => {
@@ -189,7 +197,7 @@ export const LivreurSearchModal: React.FC<LivreurSearchModalProps> = ({
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Livreurs vérifiés, véhicules et disponibilités en direct.
+                Statuts KYC, véhicules et disponibilités en direct.
               </p>
             </div>
           </div>
@@ -213,8 +221,17 @@ export const LivreurSearchModal: React.FC<LivreurSearchModalProps> = ({
                 Attribution pour : <strong>{targetOrder.id}</strong> • {targetOrder.clientName} ({targetOrder.dropoffLocation.commune})
               </span>
             </div>
-            <span className="text-[10px] uppercase font-bold text-amber-800 dark:text-amber-300 bg-amber-100 dark:bg-amber-900/80 px-2 py-0.5 rounded-full shrink-0">
-              {targetOrder.deliveryFee.toLocaleString('fr-FR')} FCFA
+            <span
+              className="text-[10px] uppercase font-bold text-amber-800 dark:text-amber-300 bg-amber-100 dark:bg-amber-900/80 px-2 py-0.5 rounded-full shrink-0"
+              title={
+                targetOrder.status === 'livree'
+                  ? 'Frais confirmés à la clôture POD'
+                  : 'Frais estimés avant confirmation POD'
+              }
+            >
+              {targetOrder.status === 'livree'
+                ? `${targetOrder.deliveryFee.toLocaleString('fr-FR')} FCFA (POD)`
+                : `Est. ${targetOrder.deliveryFee.toLocaleString('fr-FR')} FCFA`}
             </span>
           </div>
         )}
@@ -381,7 +398,10 @@ export const LivreurSearchModal: React.FC<LivreurSearchModalProps> = ({
                             <span>Vérifié KYC</span>
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/80 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-[10px] font-bold">
+                          <span
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/80 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-[10px] font-bold"
+                            title="Dossier KYC non encore validé par l'administration"
+                          >
                             <span>KYC en cours</span>
                           </span>
                         )}
@@ -423,8 +443,15 @@ export const LivreurSearchModal: React.FC<LivreurSearchModalProps> = ({
                           <strong>{courier.totalDeliveries}</strong> courses réussies
                         </span>
                         <span className="text-slate-300 dark:text-slate-700">•</span>
-                        <span className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 text-[10px] font-bold">
-                          Tarif officiel : 100 F/km
+                        <span
+                          className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 text-[10px] font-bold"
+                          title="Tarif indicatif calculé selon la grille en vigueur. Le montant définitif et les gains livreur sont confirmés au POD."
+                        >
+                          {formatCourierDirectoryTariffLabel({
+                            pricingConfig: platformConfig?.pricing,
+                            courierRemunerationConfig: courier.remunerationConfig,
+                            isAdminViewer: isAdminAuthenticated,
+                          })}
                         </span>
                       </div>
                     </div>
@@ -482,7 +509,14 @@ export const LivreurSearchModal: React.FC<LivreurSearchModalProps> = ({
         <div className="p-3 sm:p-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 flex items-center justify-between gap-3 text-xs shrink-0">
           <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400 text-[11px]">
             <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0" />
-            <span>Tous les livreurs affichés sont vérifiés KYC.</span>
+            <span>
+              {filteredCouriers.length === 0
+                ? 'Le badge KYC distingue chaque livreur vérifié des dossiers en cours.'
+                : pendingKycCount === 0
+                ? `${verifiedCount} livreur${verifiedCount > 1 ? 's' : ''} affiché${verifiedCount > 1 ? 's' : ''} vérifié${verifiedCount > 1 ? 's' : ''} KYC.`
+                : `${verifiedCount} vérifié${verifiedCount > 1 ? 's' : ''} KYC • ${pendingKycCount} avec KYC en cours (badge sur chaque fiche).`}{' '}
+              Tarifs et gains indiqués à titre estimatif (confirmés au POD).
+            </span>
           </div>
 
           <button

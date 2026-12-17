@@ -2,7 +2,12 @@ import React from 'react';
 import { ArrowRight, CheckCircle2, Clock, MapPin, Zap } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
-import { calculatePostDeliveryCommission } from '../../utils/pricingCalculator';
+import {
+  URGENT_PREVIEW_DISTANCE_KM,
+  URGENT_PREVIEW_ORDER_ID,
+  URGENT_PREVIEW_WEIGHT_KG,
+  buildUrgentOfferEstimate,
+} from '../../utils/urgentOfferEstimate';
 
 export const UrgentMissionModal: React.FC = () => {
   const { 
@@ -15,16 +20,39 @@ export const UrgentMissionModal: React.FC = () => {
     firebaseUser,
     userProfile,
     platformConfig,
+    deliveries,
+    couriers,
   } = useApp();
 
-  const urgentQuote = calculatePostDeliveryCommission({
-    deliveryFeeFCFA: 750,
+  const existingUrgentOrder = deliveries.find(
+    (d) => d.id.replace('#', '') === URGENT_PREVIEW_ORDER_ID && d.status === 'en_attente'
+  );
+  const activeCourierUid = userProfile?.uid || firebaseUser?.uid;
+  const matchedCourier = activeCourierUid
+    ? couriers.find((c) => c.id === activeCourierUid)
+    : undefined;
+  const individualRemunerationConfig =
+    matchedCourier?.remunerationConfig ?? (userProfile as any)?.remunerationConfig ?? null;
+
+  const urgentEstimate = buildUrgentOfferEstimate({
+    distanceKm: existingUrgentOrder?.distanceKm ?? URGENT_PREVIEW_DISTANCE_KM,
+    weightKg: existingUrgentOrder?.itemWeightKg ?? URGENT_PREVIEW_WEIGHT_KG,
+    deliveryType: existingUrgentOrder?.deliveryType ?? 'express',
+    existingOrderDeliveryFeeFCFA: existingUrgentOrder?.deliveryFee ?? null,
+    existingOrderPricePerKmFCFA: existingUrgentOrder?.pricingSnapshot?.pricePerKmFCFA ?? null,
+    pricingConfig: platformConfig?.pricing,
+    courierRemunerationConfig: platformConfig?.courierRemuneration,
+    individualRemunerationConfig,
     commissionsConfig: platformConfig?.commissions,
+    courierId: activeCourierUid,
   });
 
   const isCourierActive = (currentRole === 'livreur' || currentView.startsWith('livreur_')) && (firebaseUser != null || userProfile != null);
 
   if (!isUrgentOfferOpen || !isCourierActive) return null;
+
+  const totalBonusesFCFA = urgentEstimate.fixedBonusFCFA + urgentEstimate.bonusFCFA;
+  const formattedRate = urgentEstimate.effectiveRatePerKmFCFA.toLocaleString('fr-FR');
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
@@ -36,7 +64,9 @@ export const UrgentMissionModal: React.FC = () => {
               <Zap className="w-3.5 h-3.5 text-yellow-200" />
               Course Express 45 min
             </span>
-            <span className="text-xs font-semibold text-amber-100">#LL-4195</span>
+            <span className="text-xs font-semibold text-amber-100">
+              {existingUrgentOrder?.id || `#${URGENT_PREVIEW_ORDER_ID}`}
+            </span>
           </div>
           <div className="flex items-center gap-1.5 bg-black/30 px-3 py-1 rounded-full text-xs font-black text-amber-200">
             <Clock className="w-3.5 h-3.5 animate-spin" />
@@ -46,50 +76,83 @@ export const UrgentMissionModal: React.FC = () => {
 
         {/* Course Details */}
         <div className="space-y-2.5">
-          <div className="flex items-start justify-between">
+          <div className="flex items-start justify-between gap-3">
             <div className="space-y-1">
               <p className="font-extrabold text-sm flex items-center gap-1.5 text-white flex-wrap">
                 <span className="w-2 h-2 rounded-full bg-emerald-300 shrink-0"></span>
-                <span>Cotonou Haie Vive</span>
+                <span>{existingUrgentOrder?.pickupLocation?.commune || 'Cotonou Haie Vive'}</span>
                 <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-                <span>Abomey-Calavi Centre</span>
+                <span>{existingUrgentOrder?.dropoffLocation?.commune || 'Abomey-Calavi Centre'}</span>
               </p>
               <p className="text-xs text-amber-100 font-medium pl-3.5">
-                Docs juridiques (0.4 kg) • 7.5 km (Tarif 100 F/km)
+                {existingUrgentOrder?.itemDescription || 'Docs juridiques'} ({existingUrgentOrder?.itemWeightKg ?? URGENT_PREVIEW_WEIGHT_KG} kg) • {urgentEstimate.distanceKm} km (Tarif indicatif : {formattedRate} F/km)
               </p>
               <p className="text-[11px] text-emerald-200 pl-3.5 font-bold flex items-center gap-1">
                 <MapPin className="w-3.5 h-3.5 shrink-0" />
-                <span>Collecte à 1.1 km de votre position actuelle (Haie Vive)</span>
+                <span>Collecte à proximité ({existingUrgentOrder?.pickupLocation?.commune || 'Haie Vive'})</span>
               </p>
             </div>
             <div className="text-right shrink-0">
               <div className="text-2xl font-black tracking-tight text-white leading-none">
-                {urgentQuote.netCourierFCFA} F
+                {urgentEstimate.netCourierEarningFCFA.toLocaleString('fr-FR')} F
               </div>
               <span className="text-[11px] text-amber-100 font-medium">
-                {urgentQuote.commissionEnabled ? 'Revenu net estimé' : 'Revenu net garanti'}
+                Gain net estimé (avant POD)
               </span>
             </div>
           </div>
 
           {/* Breakdown notice */}
           <div className="p-3 bg-black/20 rounded-xl text-xs space-y-1 text-amber-100">
-            <div className="flex justify-between">
-              <span>Prix de la livraison (7.5 km × 100 F/km) :</span>
-              <span className="font-bold text-white">750 FCFA</span>
+            <div className="flex justify-between gap-2">
+              <span>Frais de livraison estimés ({urgentEstimate.distanceKm} km · {formattedRate} F/km) :</span>
+              <span className="font-bold text-white shrink-0">
+                {urgentEstimate.deliveryFeeFCFA.toLocaleString('fr-FR')} FCFA
+              </span>
             </div>
-            <div className="flex justify-between">
-              <span>Commission LivraLink Bénin :</span>
-              <span className="font-bold text-emerald-300">
-                {urgentQuote.commissionEnabled
-                  ? `-${urgentQuote.commissionFCFA} FCFA (${urgentQuote.ratePercent}% après POD)`
+            {urgentEstimate.deliveryTypeSurchargeFCFA > 0 && (
+              <div className="flex justify-between gap-2 text-[11px] text-amber-100/90">
+                <span>Dont majoration {urgentEstimate.deliveryType} incluse :</span>
+                <span>+{urgentEstimate.deliveryTypeSurchargeFCFA.toLocaleString('fr-FR')} FCFA</span>
+              </div>
+            )}
+            {!urgentEstimate.usedGeneralTariff && (
+              <div className="flex justify-between gap-2 text-[11px] text-amber-100/90">
+                <span>Base barème individuel estimée :</span>
+                <span className="font-semibold text-white">
+                  {urgentEstimate.courierGrossEarningFCFA.toLocaleString('fr-FR')} FCFA
+                </span>
+              </div>
+            )}
+            {totalBonusesFCFA > 0 && (
+              <div className="flex justify-between gap-2 text-[11px] text-emerald-200">
+                <span>Bonus / primes estimés :</span>
+                <span>+{totalBonusesFCFA.toLocaleString('fr-FR')} FCFA</span>
+              </div>
+            )}
+            {urgentEstimate.malusFCFA > 0 && (
+              <div className="flex justify-between gap-2 text-[11px] text-rose-200">
+                <span>Malus applicable estimé :</span>
+                <span>-{urgentEstimate.malusFCFA.toLocaleString('fr-FR')} FCFA</span>
+              </div>
+            )}
+            <div className="flex justify-between gap-2">
+              <span>Commission LivraLink estimée :</span>
+              <span className="font-bold text-emerald-300 shrink-0">
+                {urgentEstimate.commissionEnabled
+                  ? `-${urgentEstimate.commissionFCFA.toLocaleString('fr-FR')} FCFA (${urgentEstimate.commissionRatePercent}% au POD)`
                   : '0 FCFA (Désactivée)'}
               </span>
             </div>
             <div className="flex justify-between border-t border-white/10 pt-1 font-bold text-white">
-              <span>Votre gain net direct :</span>
-              <span className="text-emerald-300 font-black">{urgentQuote.netCourierFCFA} FCFA</span>
+              <span>Votre gain net estimé :</span>
+              <span className="text-emerald-300 font-black">
+                {urgentEstimate.netCourierEarningFCFA.toLocaleString('fr-FR')} FCFA
+              </span>
             </div>
+            <p className="text-[10px] text-amber-100/85 pt-1 leading-snug">
+              Montants indicatifs selon la configuration actuelle : le gain définitif et la commission éventuelle sont calculés et confirmés uniquement après validation POD.
+            </p>
           </div>
         </div>
 

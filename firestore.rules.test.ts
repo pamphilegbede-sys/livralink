@@ -1994,6 +1994,165 @@ describe('LivraLink Complete Security Rules Test Suite', () => {
       })
     );
   });
+
+  // 41. Direct admin client SDK writes on sensitive collections MUST FAIL (must go through Admin SDK backend)
+  test('41. Admin cannot directly create/update/delete users, deliveries, kyc, or priority_missions via client SDK (except own safe profile)', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await db.doc('users/admin_41').set({
+        uid: 'admin_41',
+        email: 'ops.admin@livralink.bj',
+        fullName: 'Ops Admin 41',
+        phone: '+22997000000',
+        role: 'admin',
+        status: 'actif',
+        walletBalanceFCFA: 0,
+      });
+      await db.doc('admins/admin_41').set({
+        uid: 'admin_41',
+        email: 'ops.admin@livralink.bj',
+        roleId: 'admin_general',
+        isActive: true,
+      });
+      await db.doc('users/super_41').set({
+        uid: 'super_41',
+        email: 'pamphile.gbede@gmail.com',
+        fullName: 'Super Admin 41',
+        phone: '+22997000009',
+        role: 'admin',
+        status: 'actif',
+        walletBalanceFCFA: 0,
+      });
+      await db.doc('users/victim_41').set({
+        uid: 'victim_41',
+        email: 'victim41@test.com',
+        fullName: 'Courier Victim 41',
+        phone: '+22997000042',
+        role: 'livreur',
+        status: 'actif',
+        isKycVerified: false,
+        kycStatus: 'en_attente',
+        walletBalanceFCFA: 2500,
+      });
+      await db.doc('kyc/victim_41').set({
+        id: 'victim_41',
+        userId: 'victim_41',
+        fullName: 'Courier Victim 41',
+        phone: '+22997000042',
+        status: 'en_attente',
+      });
+      await db.doc('deliveries/deliv_41').set({
+        id: 'deliv_41',
+        merchantId: 'vendor_41',
+        courierId: 'victim_41',
+        clientName: 'Client 41',
+        clientPhone: '+22997000043',
+        deliveryFee: 1500,
+        itemValueCOD: 4000,
+        totalCustomerPayable: 5500,
+        status: 'en_cours',
+      });
+      await db.doc('deliveries/deliv_41/private/otp').set({
+        otpCode: '1234',
+        merchantId: 'vendor_41',
+      });
+      await db.doc('priority_missions/mission_41').set({
+        id: 'mission_41',
+        orderId: 'deliv_41',
+        merchantId: 'vendor_41',
+        courierId: 'victim_41',
+        fee: 1500,
+        status: 'en_cours',
+      });
+    });
+
+    const adminDb = testEnv.authenticatedContext('admin_41', {
+      email: 'ops.admin@livralink.bj',
+      email_verified: true,
+    }).firestore();
+    const superDb = testEnv.authenticatedContext('super_41', {
+      email: 'pamphile.gbede@gmail.com',
+      email_verified: true,
+    }).firestore();
+
+    // Admin reads remain allowed
+    await assertSucceeds(adminDb.doc('users/victim_41').get());
+    await assertSucceeds(adminDb.collection('users').get());
+    await assertSucceeds(adminDb.doc('kyc/victim_41').get());
+    await assertSucceeds(adminDb.doc('deliveries/deliv_41').get());
+    await assertSucceeds(adminDb.doc('priority_missions/mission_41').get());
+
+    // Admin can update ONLY own safe non-sensitive profile/GPS fields
+    await assertSucceeds(
+      adminDb.doc('users/admin_41').update({
+        phone: '+22997000111',
+        locationLat: 6.3654,
+        locationLng: 2.4183,
+        updatedAt: Date.now(),
+      })
+    );
+    // Admin CANNOT tamper own sensitive fields
+    await assertFails(adminDb.doc('users/admin_41').update({ walletBalanceFCFA: 999999 }));
+    await assertFails(adminDb.doc('users/admin_41').update({ role: 'vendeur' }));
+    await assertFails(adminDb.doc('users/admin_41').update({ isKycVerified: true }));
+    await assertFails(adminDb.doc('users/admin_41').update({ kycStatus: 'valide' }));
+    await assertFails(adminDb.doc('users/admin_41').update({ status: 'suspendu' }));
+
+    for (const ctxDb of [adminDb, superDb]) {
+      // /users create, other update, delete blocked
+      await assertFails(
+        ctxDb.doc('users/created_by_admin_41').set({
+          uid: 'created_by_admin_41',
+          email: 'new41@test.com',
+          fullName: 'New User',
+          phone: '+22997000050',
+          role: 'livreur',
+        })
+      );
+      await assertFails(ctxDb.doc('users/victim_41').update({ walletBalanceFCFA: 100000 }));
+      await assertFails(ctxDb.doc('users/victim_41').update({ role: 'admin' }));
+      await assertFails(ctxDb.doc('users/victim_41').update({ isKycVerified: true, kycStatus: 'valide' }));
+      await assertFails(ctxDb.doc('users/victim_41').delete());
+
+      // /deliveries create, update (fee/status/livree), delete blocked
+      await assertFails(
+        ctxDb.doc('deliveries/deliv_new_41').set({
+          id: 'deliv_new_41',
+          merchantId: 'vendor_41',
+          clientName: 'Client New',
+          clientPhone: '+22997000051',
+          deliveryFee: 1000,
+          status: 'en_attente',
+        })
+      );
+      await assertFails(ctxDb.doc('deliveries/deliv_41').update({ deliveryFee: 9999 }));
+      await assertFails(ctxDb.doc('deliveries/deliv_41').update({ status: 'livree' }));
+      await assertFails(ctxDb.doc('deliveries/deliv_41').update({ status: 'echec' }));
+      await assertFails(ctxDb.doc('deliveries/deliv_41').delete());
+
+      // /deliveries/{id}/private/otp write/delete blocked
+      await assertFails(ctxDb.doc('deliveries/deliv_41/private/otp').update({ otpCode: '0000' }));
+      await assertFails(ctxDb.doc('deliveries/deliv_41/private/otp').delete());
+
+      // /kyc update/delete blocked
+      await assertFails(ctxDb.doc('kyc/victim_41').update({ status: 'valide', isApproved: true }));
+      await assertFails(ctxDb.doc('kyc/victim_41').delete());
+
+      // /priority_missions create/update/delete blocked
+      await assertFails(
+        ctxDb.doc('priority_missions/mission_new_41').set({
+          id: 'mission_new_41',
+          orderId: 'deliv_new_41',
+          merchantId: 'vendor_41',
+          fee: 1000,
+          status: 'en_attente',
+        })
+      );
+      await assertFails(ctxDb.doc('priority_missions/mission_41').update({ fee: 9999 }));
+      await assertFails(ctxDb.doc('priority_missions/mission_41').update({ status: 'echec' }));
+      await assertFails(ctxDb.doc('priority_missions/mission_41').delete());
+    }
+  });
 });
 
 

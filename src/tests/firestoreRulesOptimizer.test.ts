@@ -70,6 +70,119 @@ test('Firestore rules optimization & Mobile Money PSP readiness tests', async (t
     assert.equal((kycHelper.match(/isAdmin/g) || []).length, 0);
   });
 
+  await t.test('firestore.rules blocks direct admin client mutations on sensitive collections and stays syntactically balanced', () => {
+    const rulesText = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
+
+    const sliceBetween = (startMarker: string, endMarker: string) => {
+      const start = rulesText.indexOf(startMarker);
+      const end = rulesText.indexOf(endMarker, start + 1);
+      assert.notEqual(start, -1, `Missing marker: ${startMarker}`);
+      assert.notEqual(end, -1, `Missing marker: ${endMarker}`);
+      return rulesText.slice(start, end);
+    };
+
+    // 1. /users/{userId}: no direct admin create/update/delete; self safe profile helper has 0 callerUserData() calls
+    const usersBlock = sliceBetween('match /users/{userId}', '// 2. Deliveries Collection');
+    assert.equal(/allow create:[\s\S]*?;/.exec(usersBlock)?.[0].includes('isAdmin'), false, '/users create must not allow isAdmin()');
+    assert.equal(/allow update:[\s\S]*?;/.exec(usersBlock)?.[0].includes('isAdmin('), false, '/users update must not allow isAdmin()');
+    assert.match(usersBlock, /canAdminUpdateOwnSafeProfile\(/);
+    assert.match(usersBlock, /allow delete:\s*if false;/);
+
+    const adminSelfHelper = sliceBetween('function canAdminUpdateOwnSafeProfile(', 'match /users/{userId}');
+    assert.equal((adminSelfHelper.match(/callerUserData\(\)/g) || []).length, 0);
+    for (const denied of ["!('walletBalanceFCFA' in affected)", "!('role' in affected)", "!('isKycVerified' in affected)", "!('kycStatus' in affected)"]) {
+      assert.ok(adminSelfHelper.includes(denied), `canAdminUpdateOwnSafeProfile must contain ${denied}`);
+    }
+    const allowlistMatch = adminSelfHelper.match(/affected\.hasOnly\(\[([\s\S]*?)\]\)/);
+    assert.ok(allowlistMatch, 'canAdminUpdateOwnSafeProfile must enforce affected.hasOnly(...)');
+    for (const forbidden of ['walletBalanceFCFA', 'role', 'isKycVerified', 'kycStatus', 'status', 'permissions', 'roleId']) {
+      assert.equal(allowlistMatch[1].includes(`'${forbidden}'`), false, `canAdminUpdateOwnSafeProfile allowlist must exclude ${forbidden}`);
+    }
+
+    // 2. /deliveries/{deliveryId}: no direct admin create/update/delete; financial & POD keys locked
+    const delivBlock = sliceBetween('match /deliveries/{deliveryId}', 'match /private/{privateDocId}');
+    assert.match(delivBlock, /allow create:\s*if false;/);
+    const delivUpdate = /allow update:[\s\S]*?;/.exec(delivBlock)?.[0] || '';
+    assert.equal(delivUpdate.includes('isAdminFast()'), false, '/deliveries update must not bypass with isAdminFast()');
+    assert.equal(delivUpdate.includes('isAdmin()'), false, '/deliveries update must not bypass with isAdmin()');
+    assert.ok(delivUpdate.includes('canNonAdminUpdateDelivery(existing(), incoming())'));
+    for (const lockedKey of [
+      'deliveryFee',
+      'totalCustomerPayable',
+      'itemValueCOD',
+      'pricingSnapshot',
+      'remunerationSnapshot',
+      'commissionSnapshot',
+      'commissionApplied',
+      'walletCreditApplied',
+      'podData',
+      'deliveredAt',
+      'paymentStatus',
+      'refundStatus',
+    ]) {
+      assert.ok(delivUpdate.includes(`'${lockedKey}'`), `/deliveries update must lock ${lockedKey}`);
+    }
+    assert.match(delivBlock, /allow delete:\s*if false;/);
+
+    // 3. /deliveries/{deliveryId}/private/{privateDocId}: no direct admin write/delete
+    const privateOtpBlock = sliceBetween('match /private/{privateDocId}', '// 3. Isolated Notifications Collection');
+    assert.equal(/allow create, update:[\s\S]*?;/.exec(privateOtpBlock)?.[0].includes('isAdmin'), false);
+    assert.match(privateOtpBlock, /allow delete:\s*if false;/);
+
+    // 4. /kyc/{userId}: no direct admin update/delete
+    const kycBlock = sliceBetween('match /kyc/{userId}', '// 5. Isolated Messaging & Chat');
+    assert.equal(/allow update:[\s\S]*?;/.exec(kycBlock)?.[0].includes('isAdmin'), false);
+    assert.match(kycBlock, /allow delete:\s*if false;/);
+
+    // 5. /priority_missions/{missionId}: no direct admin create/update/delete
+    const missionBlock = sliceBetween('match /priority_missions/{missionId}', '// 9. Connection Test Probe');
+    assert.match(missionBlock, /allow create:\s*if false;/);
+    const missionUpdate = /allow update:[\s\S]*?;/.exec(missionBlock)?.[0] || '';
+    assert.equal(missionUpdate.includes('isAdminFast()'), false);
+    assert.equal(missionUpdate.includes('isAdmin()'), false);
+    assert.ok(missionUpdate.includes('canNonAdminUpdateMission(existing(), incoming())'));
+    assert.match(missionBlock, /allow delete:\s*if false;/);
+
+    // 6. Balanced delimiters check (ignoring // comments and single/double-quoted strings)
+    const stack: string[] = [];
+    const pairs: Record<string, string> = { ')': '(', '}': '{', ']': '[' };
+    let inQuote: '"' | "'" | null = null;
+    let inLineComment = false;
+    for (let i = 0; i < rulesText.length; i++) {
+      const ch = rulesText[i];
+      const next = rulesText[i + 1];
+      if (inLineComment) {
+        if (ch === '\n') inLineComment = false;
+        continue;
+      }
+      if (inQuote) {
+        if (ch === '\\') {
+          i++;
+          continue;
+        }
+        if (ch === inQuote) inQuote = null;
+        continue;
+      }
+      if (ch === '/' && next === '/') {
+        inLineComment = true;
+        i++;
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        inQuote = ch;
+        continue;
+      }
+      if (ch === '(' || ch === '{' || ch === '[') {
+        stack.push(ch);
+      } else if (ch === ')' || ch === '}' || ch === ']') {
+        const expected = pairs[ch];
+        assert.equal(stack.pop(), expected, `Unbalanced delimiter ${ch} at offset ${i} in firestore.rules`);
+      }
+    }
+    assert.equal(inQuote, null, 'Unterminated string literal in firestore.rules');
+    assert.equal(stack.length, 0, `Unclosed delimiters in firestore.rules: ${stack.join('')}`);
+  });
+
   await t.test('Mobile Money adapter: simulator mode works for MVP while live PSP modes fail closed if keys are missing', async () => {
     const simEval = evaluatePayoutProviderConfig({ PAYOUT_PROVIDER_MODE: 'simulator' } as NodeJS.ProcessEnv);
     assert.equal(simEval.mode, 'simulator');

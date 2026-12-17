@@ -500,7 +500,7 @@ export const AdminConsole: React.FC = () => {
   const [walletModalCourier, setWalletModalCourier] = useState<Courier | null>(null);
   const [walletModalType, setWalletModalType] = useState<'credit' | 'debit'>('credit');
   const [walletNote, setWalletNote] = useState('');
-  const [walletAmount, setWalletAmount] = useState('10000');
+  const [walletAmount, setWalletAmount] = useState('');
   
   const [isAddMerchantModalOpen, setIsAddMerchantModalOpen] = useState(false);
   const [editingMerchant, setEditingMerchant] = useState<Merchant | null>(null);
@@ -1073,7 +1073,8 @@ export const AdminConsole: React.FC = () => {
       vehicle: newCourierVehicle,
       vehiclePlate: newCourierPlate.trim(),
       zone: newCourierZone,
-      walletBalanceFCFA: 10000,
+      walletBalanceFCFA: 0,
+      isKycVerified: false,
     });
     setNewCourierName('');
     setNewCourierPhone('');
@@ -1092,7 +1093,7 @@ export const AdminConsole: React.FC = () => {
       phone: newMerchantPhone.trim(),
       commune: newMerchantCommune,
       channel: newMerchantChannel,
-      isVerified: true
+      isVerified: false,
     });
     setNewMerchantStore('');
     setNewMerchantManager('');
@@ -1100,17 +1101,28 @@ export const AdminConsole: React.FC = () => {
     setIsAddMerchantModalOpen(false);
   };
 
+  const openWalletModal = (courier: Courier) => {
+    setWalletModalCourier(courier);
+    setWalletAmount('');
+    setWalletNote('');
+  };
+
+  const closeWalletModal = () => {
+    setWalletModalCourier(null);
+    setWalletAmount('');
+    setWalletNote('');
+  };
+
   const handleWalletRechargeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!walletModalCourier) return;
-    const amt = parseInt(walletAmount, 10);
-    if (isNaN(amt) || amt <= 0) {
-      showToast('Montant de transaction invalide.', 'error');
+    const amt = parseInt(walletAmount.trim(), 10);
+    if (!walletAmount.trim() || isNaN(amt) || amt <= 0) {
+      showToast('Veuillez saisir un montant de transaction valide supérieur à 0 FCFA.', 'error');
       return;
     }
     await adjustCourierWallet(walletModalCourier.id, amt, walletModalType, walletNote || undefined);
-    setWalletModalCourier(null);
-    setWalletNote('');
+    closeWalletModal();
   };
 
   const exportDeliveriesCSV = () => {
@@ -1980,7 +1992,7 @@ export const AdminConsole: React.FC = () => {
 
                         <button
                           type="button"
-                          onClick={() => setWalletModalCourier(c)}
+                          onClick={() => openWalletModal(c)}
                           className="px-2.5 py-1 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 rounded-lg text-xs font-bold active:scale-95"
                         >
                           Portefeuille
@@ -2254,7 +2266,7 @@ export const AdminConsole: React.FC = () => {
 
                               {/* 3. Portefeuille */}
                               <button
-                                onClick={() => setWalletModalCourier(c)}
+                                onClick={() => openWalletModal(c)}
                                 className="px-2.5 py-1 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60 rounded-lg text-xs font-bold cursor-pointer"
                                 title="Recharger ou débiter la caution"
                               >
@@ -4198,7 +4210,7 @@ export const AdminConsole: React.FC = () => {
                 <span>Gestion Portefeuille Livreur</span>
               </h3>
               <button
-                onClick={() => setWalletModalCourier(null)}
+                onClick={closeWalletModal}
                 className="w-8 h-8 rounded-full hover:bg-slate-200 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400 dark:text-slate-300"
               >
                 <X className="w-4 h-4" />
@@ -4241,11 +4253,13 @@ export const AdminConsole: React.FC = () => {
                 </label>
                 <input
                   type="number"
+                  inputMode="numeric"
                   required
                   step="500"
                   min="100"
                   value={walletAmount}
                   onChange={(e) => setWalletAmount(e.target.value)}
+                  placeholder="Saisir un montant (ex. 2000)"
                   className="w-full px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-600 outline-none font-mono text-sm font-bold"
                 />
               </div>
@@ -4264,14 +4278,15 @@ export const AdminConsole: React.FC = () => {
               <div className="flex gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setWalletModalCourier(null)}
+                  onClick={closeWalletModal}
                   className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   Annuler
                 </button>
                 <button
                   type="submit"
-                  className={`flex-1 py-2.5 rounded-xl text-white font-bold shadow-xs ${
+                  disabled={!walletAmount.trim() || Number(walletAmount) <= 0}
+                  className={`flex-1 py-2.5 rounded-xl text-white font-bold shadow-xs disabled:opacity-50 disabled:cursor-not-allowed ${
                     walletModalType === 'credit' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-red-600 hover:bg-red-700'
                   }`}
                 >

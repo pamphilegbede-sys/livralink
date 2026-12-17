@@ -12,10 +12,20 @@ import {
   calculatePostDeliveryCommission,
   resolveConfirmedCourierCommissionFCFA,
   resolveConfirmedCourierEarningFCFA,
+  resolveEffectiveCourierCommissionRate,
 } from '../utils/pricingCalculator';
 import { buildMerchantReportSummaries } from '../utils/adminReconciliation';
 import { applyStatusPatchToOrder, executeDeliveryStatusSync } from '../utils/deliveryStatusSync';
+import { executeAdminDirectoryMutation } from '../utils/adminDirectorySync';
+import {
+  URGENT_PREVIEW_DISTANCE_KM,
+  buildUrgentOfferEstimate,
+  formatCourierDirectoryTariffLabel,
+} from '../utils/urgentOfferEstimate';
 import { VENDEUR_FAQ_DATA } from '../components/vendeur/VendeurFAQSection';
+import { buildVendorFaq2Content } from '../utils/vendorFaqPricing';
+import { respondToDeliveryOffer, startOrRelaunchDeliveryDispatch } from '../server/dispatchService';
+import { computeCourierDetailStats, computeFinanceSummaryMetrics } from '../server/financeSummaryHelper';
 import {
   createP0SecurityService,
   P0CollectionRef,
@@ -1955,8 +1965,8 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
     assert.equal(finSummary.kpis.totalVendorCommissions, 240); // 160 (SW1) + 80 (SW2)
     assert.equal(finSummary.kpis.totalServiceFees, 90); // 60 (SW1) + 30 (SW2)
     assert.equal(finSummary.kpis.estimatedPlatformCommissions, 100); // 5% sur ACTIVE (2000)
-    assert.equal(finSummary.kpis.estimatedVendorCommissions, 120); // 6% sur ACTIVE (2000)
-    assert.equal(finSummary.kpis.estimatedServiceFees, 40); // 2% sur ACTIVE (2000)
+    assert.equal(finSummary.kpis.estimatedVendorCommissions, 160); // 8% custom vendeur (vendor_dec_1) sur ACTIVE (2000)
+    assert.equal(finSummary.kpis.estimatedServiceFees, 60); // 3% custom vendeur (vendor_dec_1) sur ACTIVE (2000)
     assert.equal(finSummary.kpis.totalCourierEarnings, 4450); // 2000 (SW1) + 950 (SW2) + 1500 (LEGACY)
     assert.equal(finSummary.kpis.totalRefundsFCFA, 1000);
 
@@ -2003,6 +2013,1289 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
     assert.equal(adminPricingSrc.includes('handleToggleCommissionMechanism'), true);
     assert.equal(adminPricingSrc.includes("'vendorCommissionEnabled'"), true);
     assert.equal(adminPricingSrc.includes("'serviceFeeEnabled'"), true);
+  });
+
+  await t.test('16. Rémunération individuelle des livreurs de bout en bout (auto-dispatch, assignation, réattribution, bonus/malus/min, idempotence POD, immutabilité livree)', async (tInd) => {
+    const serverMod = await import('../../server');
+    const { baseUrl, close } = await startSandboxServer();
+    const db = new CommissionSandboxFirestore();
+    invalidatePlatformConfigCache(db as any);
+
+    const cfgOn = structuredClone(DEFAULT_PLATFORM_CONFIG_BUNDLE);
+    cfgOn.commissions.commissionEnabled = true;
+    cfgOn.commissions.platformCommissionPercent = 5;
+    db.docs.set('system_config/platform_settings', cfgOn);
+
+    db.docs.set('users/vendor_ind_1', {
+      uid: 'vendor_ind_1',
+      role: 'vendeur',
+      fullName: 'Boutique Indiv',
+      storeName: 'Boutique Indiv',
+      email: 'vendor-ind@livralink.bj',
+      phone: '+22997006100',
+      accountStatus: 'actif',
+    });
+
+    const nowMs = Date.now();
+    db.docs.set('users/courier_gen', {
+      uid: 'courier_gen',
+      role: 'livreur',
+      fullName: 'Coursier Général',
+      email: 'c-gen@livralink.bj',
+      phone: '+22997006201',
+      isKycVerified: true,
+      kycStatus: 'valide',
+      status: 'en_ligne',
+      isAvailable: true,
+      locationLat: 6.3654,
+      locationLng: 2.4183,
+      locationUpdatedAt: new Date(nowMs).toISOString(),
+      walletBalanceFCFA: 0,
+      totalDeliveries: 0,
+    });
+
+    db.docs.set('users/courier_indiv_a', {
+      uid: 'courier_indiv_a',
+      role: 'livreur',
+      fullName: 'Coursier Indiv A',
+      email: 'c-inda@livralink.bj',
+      phone: '+22997006202',
+      isKycVerified: true,
+      kycStatus: 'valide',
+      status: 'en_ligne',
+      isAvailable: true,
+      locationLat: 6.3655,
+      locationLng: 2.4184,
+      locationUpdatedAt: new Date(nowMs).toISOString(),
+      walletBalanceFCFA: 0,
+      totalDeliveries: 0,
+      remunerationConfig: {
+        useGeneralTariff: false,
+        customPricePerKmFCFA: 150,
+        customMinEarningFCFA: 500,
+        customFixedBonusFCFA: 300,
+        bonusFCFA: 200,
+        malusFCFA: 100,
+        malusReason: 'Retard précédent',
+        customCommissionRatePercent: 2,
+      },
+    });
+
+    db.docs.set('users/courier_indiv_b', {
+      uid: 'courier_indiv_b',
+      role: 'livreur',
+      fullName: 'Coursier Indiv B',
+      email: 'c-indb@livralink.bj',
+      phone: '+22997006203',
+      isKycVerified: true,
+      kycStatus: 'valide',
+      status: 'en_ligne',
+      isAvailable: true,
+      locationLat: 6.366,
+      locationLng: 2.419,
+      locationUpdatedAt: new Date(nowMs).toISOString(),
+      walletBalanceFCFA: 0,
+      totalDeliveries: 0,
+      remunerationConfig: {
+        useGeneralTariff: false,
+        customPricePerKmFCFA: 120,
+        customMinEarningFCFA: 1500,
+        customFixedBonusFCFA: 0,
+        bonusFCFA: 50,
+        malusFCFA: 0,
+      },
+    });
+
+    serverMod.setFirestoreAdminForTests(db as any);
+    serverMod.setTokenVerifierForTests(async (tok: string) => {
+      if (tok === 'admin-tok') return { uid: 'admin_ind', email: 'Pamphile.gbede@gmail.com', email_verified: true, admin: true };
+      if (tok === 'gen-tok') return { uid: 'courier_gen', email: 'c-gen@livralink.bj', email_verified: true };
+      if (tok === 'inda-tok') return { uid: 'courier_indiv_a', email: 'c-inda@livralink.bj', email_verified: true };
+      if (tok === 'indb-tok') return { uid: 'courier_indiv_b', email: 'c-indb@livralink.bj', email_verified: true };
+      throw new Error('Unauthorized');
+    });
+
+    const prevSalt = process.env.OTP_SECRET_SALT;
+    process.env.OTP_SECRET_SALT = TEST_HMAC_SECRET;
+
+    tInd.after(async () => {
+      if (prevSalt === undefined) delete process.env.OTP_SECRET_SALT;
+      else process.env.OTP_SECRET_SALT = prevSalt;
+      serverMod.setFirestoreAdminForTests(null);
+      serverMod.setTokenVerifierForTests(null);
+      await close();
+    });
+
+    const preAssignGeneralSnapshot = calculateCourierRemuneration({
+      deliveryFeeFCFA: 2000,
+      distanceKm: 10,
+      generalConfig: cfgOn.courierRemuneration,
+      commissionsConfig: cfgOn.commissions,
+      pricingConfig: cfgOn.pricing,
+    });
+    assert.equal(preAssignGeneralSnapshot.usedGeneralTariff, true);
+    assert.equal(preAssignGeneralSnapshot.netCourierEarningFCFA, 1900);
+
+    // 1) Auto-dispatch acceptée par un livreur au tarif général
+    db.docs.set('deliveries/LL-IND-GEN', {
+      id: '#LL-IND-GEN',
+      merchantId: 'vendor_ind_1',
+      status: 'en_attente',
+      dispatchState: 'offering',
+      targetCourierId: 'courier_gen',
+      offerExpiresAt: nowMs + 60_000,
+      deliveryFee: 2000,
+      distanceKm: 10,
+      itemValueCOD: 10000,
+      pickupLocation: { commune: 'Cotonou - Haie Vive', coordinates: [6.3654, 2.4183] },
+      dropoffLocation: { commune: 'Cotonou - Cadjehoun', coordinates: [6.36, 2.4] },
+      remunerationSnapshot: preAssignGeneralSnapshot,
+    });
+    db.docs.set('deliveries/LL-IND-GEN/private/otp', { otpCode: '1111', merchantId: 'vendor_ind_1' });
+
+    const accGen = await respondToDeliveryOffer(db as any, {
+      orderDocId: 'LL-IND-GEN',
+      courierUid: 'courier_gen',
+      action: 'accept',
+      nowMs,
+    });
+    assert.equal(accGen.success, true);
+    assert.equal(accGen.remunerationSnapshot?.usedGeneralTariff, true);
+    assert.equal(accGen.remunerationSnapshot?.netCourierEarningFCFA, 1900);
+    assert.equal(accGen.remunerationSnapshot?.platformCommissionFCFA, 100);
+
+    db.docs.get('deliveries/LL-IND-GEN')!.status = 'en_cours';
+    const podGenRes = await fetch(`${baseUrl}/api/deliveries/LL-IND-GEN/complete-pod`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer gen-tok' },
+      body: JSON.stringify({ otpCode: '1111', signatureDataUrl: '/api/pod/media?path=pod%2FLL-IND-GEN%2Fsig.png', signedByName: 'Client' }),
+    });
+    assert.equal(podGenRes.status, 200);
+    const podGenBody = await podGenRes.json();
+    assert.equal(podGenBody.walletCreditAmountFCFA, 1900);
+    assert.equal(podGenBody.commissionAmountFCFA, 100);
+    assert.equal(db.docs.get('users/courier_gen')!.walletBalanceFCFA, 1900);
+
+    // 2) Auto-dispatch avec notification personnalisée + acceptation par livreur au tarif individuel A (2% comm, bonus, malus)
+    // Eligible = 10 * 150 = 1500 ; comm 2% = 30 ; netBase = 1470 ; +300 fixed +200 bonus -100 malus = 1870
+    db.docs.set('deliveries/LL-IND-AUTO', {
+      id: '#LL-IND-AUTO',
+      merchantId: 'vendor_ind_1',
+      status: 'en_attente',
+      deliveryFee: 2000,
+      distanceKm: 10,
+      itemValueCOD: 10000,
+      pickupLocation: { commune: 'Cotonou - Haie Vive', coordinates: [6.3654, 2.4183] },
+      dropoffLocation: { commune: 'Cotonou - Cadjehoun', coordinates: [6.36, 2.4] },
+      remunerationSnapshot: preAssignGeneralSnapshot,
+    });
+    db.docs.set('deliveries/LL-IND-AUTO/private/otp', { otpCode: '2222', merchantId: 'vendor_ind_1' });
+    // Rendre courier_indiv_a cible préférée pour le dispatch
+    const dispatchRes = await startOrRelaunchDeliveryDispatch(db as any, {
+      orderDocId: 'LL-IND-AUTO',
+      callerUid: 'vendor_ind_1',
+      preferredCourierId: 'courier_indiv_a',
+      nowMs,
+    });
+    assert.equal(dispatchRes.targetCourierId, 'courier_indiv_a');
+    const offerNotifs = Array.from(db.docs.entries())
+      .filter(([k, v]) => k.startsWith('notifications/notif_offer_') && v.recipientId === 'courier_indiv_a' && v.orderDocId === 'LL-IND-AUTO')
+      .map(([, v]) => v);
+    assert.equal(offerNotifs.length >= 1, true);
+    const normalizedOfferMsg = String(offerNotifs[0].message || '').replace(/\s+/g, ' ');
+    assert.equal(normalizedOfferMsg.includes('Gain estimé'), true);
+    assert.equal(normalizedOfferMsg.replace(/[^\d]/g, '').includes('1870'), true);
+
+    const accIndA = await respondToDeliveryOffer(db as any, {
+      orderDocId: 'LL-IND-AUTO',
+      courierUid: 'courier_indiv_a',
+      action: 'accept',
+      nowMs,
+    });
+    assert.equal(accIndA.remunerationSnapshot?.usedGeneralTariff, false);
+    assert.equal(accIndA.remunerationSnapshot?.courierId, 'courier_indiv_a');
+    assert.equal(accIndA.remunerationSnapshot?.platformCommissionRatePercent, 2);
+    assert.equal(accIndA.remunerationSnapshot?.platformCommissionFCFA, 30);
+    assert.equal(accIndA.remunerationSnapshot?.fixedBonusFCFA, 300);
+    assert.equal(accIndA.remunerationSnapshot?.bonusFCFA, 200);
+    assert.equal(accIndA.remunerationSnapshot?.malusFCFA, 100);
+    assert.equal(accIndA.remunerationSnapshot?.netCourierEarningFCFA, 1870);
+    assert.equal(accIndA.courier?.netEarningFCFA, 1870);
+
+    db.docs.get('deliveries/LL-IND-AUTO')!.status = 'en_cours';
+    const podAutoRes = await fetch(`${baseUrl}/api/deliveries/LL-IND-AUTO/complete-pod`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer inda-tok' },
+      body: JSON.stringify({ otpCode: '2222', signatureDataUrl: '/api/pod/media?path=pod%2FLL-IND-AUTO%2Fsig.png', signedByName: 'Client' }),
+    });
+    assert.equal(podAutoRes.status, 200);
+    const podAutoBody = await podAutoRes.json();
+    assert.equal(podAutoBody.walletCreditAmountFCFA, 1870);
+    assert.equal(podAutoBody.commissionAmountFCFA, 30);
+    assert.equal(podAutoBody.commissionRatePercent, 2);
+
+    // 3) Idempotence au POD : un second appel ne double pas le crédit portefeuille
+    const podAutoDupRes = await fetch(`${baseUrl}/api/deliveries/LL-IND-AUTO/complete-pod`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer inda-tok' },
+      body: JSON.stringify({ otpCode: '2222', signatureDataUrl: '/api/pod/media?path=pod%2FLL-IND-AUTO%2Fsig.png', signedByName: 'Client' }),
+    });
+    assert.equal(podAutoDupRes.status === 200 || podAutoDupRes.status === 409, true);
+    assert.equal(db.docs.get('users/courier_indiv_a')!.walletBalanceFCFA, 1870);
+
+    // 4) Assignation administrative directe à courier_indiv_a + POD
+    db.docs.get('users/courier_indiv_a')!.status = 'en_ligne';
+    db.docs.get('users/courier_indiv_a')!.isAvailable = true;
+    db.docs.set('deliveries/LL-IND-ASSIGN', {
+      id: '#LL-IND-ASSIGN',
+      merchantId: 'vendor_ind_1',
+      status: 'en_attente',
+      deliveryFee: 2000,
+      distanceKm: 10,
+      pickupLocation: { commune: 'Cotonou' },
+      dropoffLocation: { commune: 'Calavi' },
+      remunerationSnapshot: preAssignGeneralSnapshot,
+    });
+    db.docs.set('deliveries/LL-IND-ASSIGN/private/otp', { otpCode: '3333', merchantId: 'vendor_ind_1' });
+    const assignRes = await fetch(`${baseUrl}/api/admin/deliveries/LL-IND-ASSIGN/assign`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer admin-tok' },
+      body: JSON.stringify({ courierId: 'courier_indiv_a' }),
+    });
+    assert.equal(assignRes.status, 200);
+    const assignBody = await assignRes.json();
+    assert.equal(assignBody.remunerationSnapshot.usedGeneralTariff, false);
+    assert.equal(assignBody.remunerationSnapshot.netCourierEarningFCFA, 1870);
+    assert.equal(assignBody.remunerationSnapshot.platformCommissionFCFA, 30);
+    assert.equal(assignBody.courier.netEarningFCFA, 1870);
+
+    db.docs.get('deliveries/LL-IND-ASSIGN')!.status = 'en_cours';
+    const podAssignRes = await fetch(`${baseUrl}/api/deliveries/LL-IND-ASSIGN/complete-pod`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer inda-tok' },
+      body: JSON.stringify({ otpCode: '3333', signatureDataUrl: '/api/pod/media?path=pod%2FLL-IND-ASSIGN%2Fsig.png', signedByName: 'Client' }),
+    });
+    assert.equal(podAssignRes.status, 200);
+    const podAssignBody = await podAssignRes.json();
+    assert.equal(podAssignBody.walletCreditAmountFCFA, 1870);
+    assert.equal(db.docs.get('users/courier_indiv_a')!.walletBalanceFCFA, 3740);
+
+    // 5) Réattribution de courier_indiv_a -> courier_indiv_b (plancher 1500 protège contre 5%, zéro fuite de malus/bonus de A)
+    db.docs.set('deliveries/LL-IND-REASSIGN', {
+      id: '#LL-IND-REASSIGN',
+      merchantId: 'vendor_ind_1',
+      status: 'assignee',
+      courierId: 'courier_indiv_a',
+      courierName: 'Coursier Indiv A',
+      deliveryFee: 2000,
+      distanceKm: 10,
+      remunerationSnapshot: assignBody.remunerationSnapshot,
+    });
+    db.docs.set('deliveries/LL-IND-REASSIGN/private/otp', { otpCode: '4444', merchantId: 'vendor_ind_1' });
+    const reassignRes = await fetch(`${baseUrl}/api/admin/deliveries/LL-IND-REASSIGN/reassign`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer admin-tok' },
+      body: JSON.stringify({ courierId: 'courier_indiv_b', reason: 'Panne moto du coursier A' }),
+    });
+    assert.equal(reassignRes.status, 200);
+    const reassignBody = await reassignRes.json();
+    assert.equal(reassignBody.remunerationSnapshot.courierId, 'courier_indiv_b');
+    assert.equal(reassignBody.remunerationSnapshot.minEarningFCFA, 1500);
+    assert.equal(reassignBody.remunerationSnapshot.eligibleBasePayFCFA, 1500);
+    assert.equal(reassignBody.remunerationSnapshot.fixedBonusFCFA, 0);
+    assert.equal(reassignBody.remunerationSnapshot.malusFCFA, 0);
+    assert.equal(reassignBody.remunerationSnapshot.malusReason ?? null, null);
+    assert.equal(reassignBody.remunerationSnapshot.bonusFCFA, 50);
+    assert.equal(reassignBody.remunerationSnapshot.platformCommissionFCFA, 0); // plancher 1500 respecté
+    assert.equal(reassignBody.remunerationSnapshot.netCourierEarningFCFA, 1550);
+
+    db.docs.get('deliveries/LL-IND-REASSIGN')!.status = 'en_cours';
+    const podReassignRes = await fetch(`${baseUrl}/api/deliveries/LL-IND-REASSIGN/complete-pod`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer indb-tok' },
+      body: JSON.stringify({ otpCode: '4444', signatureDataUrl: '/api/pod/media?path=pod%2FLL-IND-REASSIGN%2Fsig.png', signedByName: 'Client' }),
+    });
+    assert.equal(podReassignRes.status, 200);
+    const podReassignBody = await podReassignRes.json();
+    assert.equal(podReassignBody.walletCreditAmountFCFA, 1550);
+    assert.equal(podReassignBody.commissionAmountFCFA, 0);
+    assert.equal(db.docs.get('deliveries/LL-IND-REASSIGN')!.remunerationSnapshot.malusReason ?? null, null);
+
+    // 6) Réattribution de courier_indiv_a -> courier_gen (retour tarif général, zéro fuite de A)
+    db.docs.set('deliveries/LL-IND-REASSIGN-GEN', {
+      id: '#LL-IND-REASSIGN-GEN',
+      merchantId: 'vendor_ind_1',
+      status: 'assignee',
+      courierId: 'courier_indiv_a',
+      deliveryFee: 2000,
+      distanceKm: 10,
+      remunerationSnapshot: assignBody.remunerationSnapshot,
+    });
+    const reassignGenRes = await fetch(`${baseUrl}/api/admin/deliveries/LL-IND-REASSIGN-GEN/reassign`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer admin-tok' },
+      body: JSON.stringify({ courierId: 'courier_gen', reason: 'Retour tarif général' }),
+    });
+    assert.equal(reassignGenRes.status, 200);
+    const reassignGenBody = await reassignGenRes.json();
+    assert.equal(reassignGenBody.remunerationSnapshot.usedGeneralTariff, true);
+    assert.equal(reassignGenBody.remunerationSnapshot.fixedBonusFCFA, 0);
+    assert.equal(reassignGenBody.remunerationSnapshot.malusFCFA, 0);
+    assert.equal(reassignGenBody.remunerationSnapshot.malusReason ?? null, null);
+    assert.equal(reassignGenBody.remunerationSnapshot.netCourierEarningFCFA, 1900);
+
+    // 7) commissionEnabled = false -> 0% commission même si customCommissionRatePercent = 2% est défini
+    const cfgOff = structuredClone(DEFAULT_PLATFORM_CONFIG_BUNDLE);
+    cfgOff.commissions.commissionEnabled = false;
+    db.docs.set('system_config/platform_settings', cfgOff);
+    invalidatePlatformConfigCache(db as any);
+    db.docs.set('deliveries/LL-IND-OFF', {
+      id: '#LL-IND-OFF',
+      merchantId: 'vendor_ind_1',
+      status: 'en_attente',
+      deliveryFee: 2000,
+      distanceKm: 10,
+      remunerationSnapshot: preAssignGeneralSnapshot,
+    });
+    const assignOffRes = await fetch(`${baseUrl}/api/admin/deliveries/LL-IND-OFF/assign`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer admin-tok' },
+      body: JSON.stringify({ courierId: 'courier_indiv_a' }),
+    });
+    assert.equal(assignOffRes.status, 200);
+    const assignOffBody = await assignOffRes.json();
+    assert.equal(assignOffBody.remunerationSnapshot.platformCommissionFCFA, 0);
+    assert.equal(assignOffBody.remunerationSnapshot.netCourierEarningFCFA, 1900); // 1500 + 300 + 200 - 100
+
+    // 8) Course déjà livrée : jamais réattribuable, jamais réassignable, jamais recalculée rétroactivement
+    const snapshotBefore = structuredClone(db.docs.get('deliveries/LL-IND-AUTO')!.remunerationSnapshot);
+    db.docs.get('users/courier_indiv_a')!.remunerationConfig.customPricePerKmFCFA = 999;
+    const doneAssignRes = await fetch(`${baseUrl}/api/admin/deliveries/LL-IND-AUTO/assign`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer admin-tok' },
+      body: JSON.stringify({ courierId: 'courier_indiv_b' }),
+    });
+    assert.equal(doneAssignRes.status, 409);
+    const doneReassignRes = await fetch(`${baseUrl}/api/admin/deliveries/LL-IND-AUTO/reassign`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer admin-tok' },
+      body: JSON.stringify({ courierId: 'courier_indiv_b', reason: 'Tentative interdite' }),
+    });
+    assert.equal(doneReassignRes.status, 409);
+    assert.deepEqual(db.docs.get('deliveries/LL-IND-AUTO')!.remunerationSnapshot, snapshotBefore);
+  });
+
+  await t.test('17. Intégrité portefeuille (0 FCFA initial), sécurité RBAC, KYC strict et journalisation /api/admin/directory/user', async (tSec) => {
+    const serverMod = await import('../../server');
+    const { baseUrl, close } = await startSandboxServer();
+    const db = new CommissionSandboxFirestore();
+    invalidatePlatformConfigCache(db as any);
+
+    // Vérification statique : aucun solde fictif de 10 000 FCFA à la création
+    const adminConsoleSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/views/AdminConsole.tsx'), 'utf8');
+    const appCtxSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/context/AppContext.tsx'), 'utf8');
+    assert.equal(/walletBalanceFCFA:\s*10000/.test(adminConsoleSrc), false);
+    assert.equal(/walletBalanceFCFA:\s*10000/.test(appCtxSrc), false);
+
+    // Administrateurs avec permissions partielles + un compte admin protégé
+    db.docs.set('admins/admin_vendors_only', {
+      uid: 'admin_vendors_only',
+      email: 'vendors-mgr@livralink.bj',
+      roleId: 'responsable_vendeurs',
+      isActive: true,
+    });
+    db.docs.set('admins/admin_couriers_only', {
+      uid: 'admin_couriers_only',
+      email: 'couriers-mgr@livralink.bj',
+      roleId: 'responsable_livreurs',
+      isActive: true,
+    });
+    db.docs.set('users/protected_admin', {
+      uid: 'protected_admin',
+      role: 'admin',
+      fullName: 'Root Admin',
+      email: 'Pamphile.gbede@gmail.com',
+    });
+
+    serverMod.setFirestoreAdminForTests(db as any);
+    serverMod.setTokenVerifierForTests(async (tok: string) => {
+      if (tok === 'super-tok') return { uid: 'super_1', email: 'Pamphile.gbede@gmail.com', email_verified: true, admin: true };
+      if (tok === 'vendors-mgr-tok') return { uid: 'admin_vendors_only', email: 'vendors-mgr@livralink.bj', email_verified: true };
+      if (tok === 'couriers-mgr-tok') return { uid: 'admin_couriers_only', email: 'couriers-mgr@livralink.bj', email_verified: true };
+      if (tok === 'user-tok') return { uid: 'plain_user', email: 'plain@livralink.bj', email_verified: true };
+      throw new Error('Unauthorized');
+    });
+
+    tSec.after(async () => {
+      serverMod.setFirestoreAdminForTests(null);
+      serverMod.setTokenVerifierForTests(null);
+      await close();
+    });
+
+    const getAuditLogs = () =>
+      Array.from(db.docs.entries())
+        .filter(([k]) => k.startsWith('admin_audit_logs/'))
+        .map(([, v]) => v);
+
+    // 1) Non-admin rejeté (403)
+    const nonAdminRes = await fetch(`${baseUrl}/api/admin/directory/user`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer user-tok' },
+      body: JSON.stringify({ uid: 'c_no', role: 'livreur', fullName: 'Test No' }),
+    });
+    assert.equal(nonAdminRes.status, 403);
+
+    // 2) Admin sans couriers.manage (responsable_vendeurs) ne peut pas créer de livreur
+    const noCourierPermRes = await fetch(`${baseUrl}/api/admin/directory/user`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer vendors-mgr-tok' },
+      body: JSON.stringify({ uid: 'c_denied', role: 'livreur', fullName: 'Denied Courier' }),
+    });
+    assert.equal(noCourierPermRes.status, 403);
+    assert.equal((await noCourierPermRes.json()).code, 'RBAC_PERMISSION_DENIED');
+
+    // 3) Admin sans vendors.manage (responsable_livreurs) ne peut pas créer de vendeur
+    const noVendorPermRes = await fetch(`${baseUrl}/api/admin/directory/user`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer couriers-mgr-tok' },
+      body: JSON.stringify({ uid: 'v_denied', role: 'vendeur', fullName: 'Denied Vendor' }),
+    });
+    assert.equal(noVendorPermRes.status, 403);
+    assert.equal((await noVendorPermRes.json()).code, 'RBAC_PERMISSION_DENIED');
+
+    // 4) Création d'un compte role: 'admin' interdite (403)
+    const adminCreateRes = await fetch(`${baseUrl}/api/admin/directory/user`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer super-tok' },
+      body: JSON.stringify({ uid: 'a_evil', role: 'admin', fullName: 'Evil Admin' }),
+    });
+    assert.equal(adminCreateRes.status, 403);
+
+    // 5) Tentative de création avec walletBalanceFCFA: 10000 rejetée (400)
+    const tamperCreateRes = await fetch(`${baseUrl}/api/admin/directory/user`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer couriers-mgr-tok' },
+      body: JSON.stringify({ uid: 'c_rich', role: 'livreur', fullName: 'Rich Courier', walletBalanceFCFA: 10000 }),
+    });
+    assert.equal(tamperCreateRes.status, 400);
+    assert.equal((await tamperCreateRes.json()).code, 'INITIAL_WALLET_BALANCE_FORBIDDEN');
+    assert.equal(db.docs.has('users/c_rich'), false);
+
+    // 6) Tentative de création avec isKycVerified: true sans dossier KYC validé -> rejetée (403)
+    const kycBypassCreateRes = await fetch(`${baseUrl}/api/admin/directory/user`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer couriers-mgr-tok' },
+      body: JSON.stringify({ uid: 'c_fake_kyc', role: 'livreur', fullName: 'Fake KYC', isKycVerified: true }),
+    });
+    assert.equal(kycBypassCreateRes.status, 403);
+    assert.equal((await kycBypassCreateRes.json()).code, 'KYC_VALIDATION_REQUIRED');
+
+    // 7) Création normale d'un livreur par responsable_livreurs -> 0 FCFA, isKycVerified: false, aucune écriture wallet artificielle
+    const okCourierRes = await fetch(`${baseUrl}/api/admin/directory/user`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer couriers-mgr-tok' },
+      body: JSON.stringify({ uid: 'c_ok_1', role: 'livreur', fullName: 'Koffi Livreur', email: 'koffi@livralink.bj' }),
+    });
+    assert.equal(okCourierRes.status, 201);
+    const createdCourier = db.docs.get('users/c_ok_1')!;
+    assert.equal(createdCourier.walletBalanceFCFA, 0);
+    assert.equal(createdCourier.isKycVerified, false);
+    assert.equal(createdCourier.kycStatus, 'non_soumis');
+    const artificialTx = Array.from(db.docs.keys()).filter((k) => k.startsWith('wallet_transactions/'));
+    assert.equal(artificialTx.length, 0);
+
+    // 8) Ré-émission POST sur un uid existant rejetée (409) pour protéger le solde existant
+    db.docs.get('users/c_ok_1')!.walletBalanceFCFA = 2500;
+    const overwriteRes = await fetch(`${baseUrl}/api/admin/directory/user`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer couriers-mgr-tok' },
+      body: JSON.stringify({ uid: 'c_ok_1', role: 'livreur', fullName: 'Overwrite Attempt' }),
+    });
+    assert.equal(overwriteRes.status, 409);
+    assert.equal(db.docs.get('users/c_ok_1')!.walletBalanceFCFA, 2500);
+
+    // 9) PATCH walletBalanceFCFA interdit (403)
+    const patchWalletRes = await fetch(`${baseUrl}/api/admin/directory/user/c_ok_1`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer couriers-mgr-tok' },
+      body: JSON.stringify({ walletBalanceFCFA: 50000 }),
+    });
+    assert.equal(patchWalletRes.status, 403);
+    assert.equal((await patchWalletRes.json()).code, 'WALLET_MUTATION_FORBIDDEN');
+    assert.equal(db.docs.get('users/c_ok_1')!.walletBalanceFCFA, 2500);
+
+    // 10) PATCH isKycVerified: true sans dossier KYC validé -> rejeté (403)
+    const patchKycDeniedRes = await fetch(`${baseUrl}/api/admin/directory/user/c_ok_1`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer couriers-mgr-tok' },
+      body: JSON.stringify({ isKycVerified: true }),
+    });
+    assert.equal(patchKycDeniedRes.status, 403);
+
+    // 11) PATCH isKycVerified: true AVEC dossier KYC validé -> autorisé (200)
+    db.docs.set('kyc/c_ok_1', { status: 'valide', isApproved: true, courierId: 'c_ok_1' });
+    const patchKycOkRes = await fetch(`${baseUrl}/api/admin/directory/user/c_ok_1`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer couriers-mgr-tok' },
+      body: JSON.stringify({ isKycVerified: true, kycStatus: 'valide', fullName: 'Koffi Validé' }),
+    });
+    assert.equal(patchKycOkRes.status, 200);
+    assert.equal(db.docs.get('users/c_ok_1')!.isKycVerified, true);
+    assert.equal(db.docs.get('users/c_ok_1')!.fullName, 'Koffi Validé');
+
+    // 12) PATCH / DELETE d'un livreur par responsable_vendeurs -> rejeté (403)
+    const crossPatchRes = await fetch(`${baseUrl}/api/admin/directory/user/c_ok_1`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer vendors-mgr-tok' },
+      body: JSON.stringify({ status: 'suspendu' }),
+    });
+    assert.equal(crossPatchRes.status, 403);
+
+    // 13) DELETE compte admin interdit (403)
+    const delAdminRes = await fetch(`${baseUrl}/api/admin/directory/user/protected_admin`, {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer super-tok' },
+    });
+    assert.equal(delAdminRes.status, 403);
+
+    // 14) Création + suppression vendeur autorisée par responsable_vendeurs + vérification recordAdminAuditLog
+    const okVendorRes = await fetch(`${baseUrl}/api/admin/directory/user`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer vendors-mgr-tok' },
+      body: JSON.stringify({ uid: 'v_ok_1', role: 'vendeur', fullName: 'Amina Vendeuse', storeName: 'Amina Shop' }),
+    });
+    assert.equal(okVendorRes.status, 201);
+    assert.equal(db.docs.get('users/v_ok_1')!.isKycVerified, false);
+
+    const delVendorRes = await fetch(`${baseUrl}/api/admin/directory/user/v_ok_1`, {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer vendors-mgr-tok' },
+    });
+    assert.equal(delVendorRes.status, 200);
+    assert.equal(db.docs.has('users/v_ok_1'), false);
+
+    const logs = getAuditLogs();
+    const actions = new Set(logs.map((l) => `${l.action}:${l.result}`));
+    assert.equal(actions.has('PERMISSION_DENIED:couriers.manage:denied'), true);
+    assert.equal(actions.has('PERMISSION_DENIED:vendors.manage:denied'), true);
+    assert.equal(actions.has('DIRECTORY_WALLET_TAMPER_REJECTED:denied'), true);
+    assert.equal(actions.has('DIRECTORY_WALLET_MUTATION_DENIED:denied'), true);
+    assert.equal(actions.has('DIRECTORY_KYC_BYPASS_REJECTED:denied'), true);
+    assert.equal(actions.has('DIRECTORY_USER_CREATED:success'), true);
+    assert.equal(actions.has('DIRECTORY_USER_UPDATED:success'), true);
+    assert.equal(actions.has('DIRECTORY_USER_DELETED:success'), true);
+    for (const log of logs) {
+      assert.equal(Boolean(log.adminUid && log.adminEmail && log.action && log.targetId && log.timestamp && log.createdAtMs && log.result), true);
+    }
+  });
+
+  await t.test('18. FAQ Vendeur (4 combinaisons vendorCommissionEnabled x serviceFeeEnabled, indépendante de commissionEnabled livreur)', () => {
+    const combos = [
+      { vendorOn: false, serviceOn: false },
+      { vendorOn: true, serviceOn: false },
+      { vendorOn: false, serviceOn: true },
+      { vendorOn: true, serviceOn: true },
+    ];
+
+    for (const { vendorOn, serviceOn } of combos) {
+      const withCourierOff = buildVendorFaq2Content({
+        commissionEnabled: false,
+        platformCommissionPercent: 5,
+        vendorCommissionEnabled: vendorOn,
+        vendorCommissionPercent: 7,
+        serviceFeeEnabled: serviceOn,
+        serviceFeePercent: 3,
+      });
+      const withCourierOn = buildVendorFaq2Content({
+        commissionEnabled: true,
+        platformCommissionPercent: 19,
+        vendorCommissionEnabled: vendorOn,
+        vendorCommissionPercent: 7,
+        serviceFeeEnabled: serviceOn,
+        serviceFeePercent: 3,
+      });
+      // Strictement identique quel que soit l'état de la commission livreur
+      assert.deepEqual(withCourierOff, withCourierOn);
+
+      const joined = `${withCourierOff.answer} ${withCourierOff.keyPoints.join(' ')}`;
+      assert.equal(joined.includes('19%'), false);
+      // Aucune promesse de gratuité permanente
+      assert.equal(/gratuit.{0,20}(toujours|jamais|permanen|à vie)/i.test(joined), false);
+
+      if (vendorOn) {
+        assert.equal(joined.includes('Commission vendeur actuellement active (7%'), true);
+      } else {
+        assert.equal(joined.includes('Commission vendeur actuellement inactive'), true);
+      }
+
+      if (serviceOn) {
+        assert.equal(joined.includes('Frais de service plateforme actuellement actifs (3%'), true);
+      } else {
+        assert.equal(joined.includes('Frais de service plateforme actuellement inactifs'), true);
+      }
+    }
+
+    // Vérification source : VendeurFAQSection ne lit plus commissionEnabled / platformCommissionPercent
+    const faqSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/vendeur/VendeurFAQSection.tsx'), 'utf8');
+    assert.equal(faqSrc.includes('buildVendorFaq2Content'), true);
+    assert.equal(faqSrc.includes('commissions?.commissionEnabled'), false);
+    assert.equal(faqSrc.includes('commissions?.platformCommissionPercent'), false);
+  });
+
+  await t.test('19. Statistiques livreur (sans non-confirmés ni double comptage), priorité courierCommissionPercent, estimations personnalisées et e-mail bienvenue dynamique', async (tSec2) => {
+    // A. Priorité resolveEffectiveCourierCommissionRate & mergePlatformConfigBundle
+    assert.equal(
+      resolveEffectiveCourierCommissionRate({
+        commissionsConfig: { commissionEnabled: false, platformCommissionPercent: 5, courierCommissionPercent: 12 },
+      }).ratePercent,
+      0
+    );
+    assert.equal(
+      resolveEffectiveCourierCommissionRate({
+        commissionsConfig: { commissionEnabled: true, platformCommissionPercent: 5, courierCommissionPercent: 12 },
+      }).ratePercent,
+      5 // platformCommissionPercent explicite prioritaire sur l'ancien courierCommissionPercent
+    );
+    assert.equal(
+      resolveEffectiveCourierCommissionRate({
+        commissionsConfig: { commissionEnabled: true, platformCommissionPercent: 0, courierCommissionPercent: 12 },
+      }).ratePercent,
+      0 // 0% explicite ne se fait pas écraser par le champ legacy
+    );
+    assert.equal(
+      resolveEffectiveCourierCommissionRate({
+        commissionsConfig: { commissionEnabled: true, courierCommissionPercent: 8 },
+      }).ratePercent,
+      8 // compatibilité ascendante lorsque platformCommissionPercent est absent
+    );
+    assert.equal(
+      resolveEffectiveCourierCommissionRate({
+        commissionsConfig: { commissionEnabled: true, platformCommissionPercent: 5, courierCommissionPercent: 12 },
+        individualConfig: { useGeneralTariff: false, customCommissionRatePercent: 2 },
+      }).ratePercent,
+      2 // taux individuel livreur prioritaire sur le global
+    );
+    const mergedLegacy = mergePlatformConfigBundle({
+      commissions: { commissionEnabled: true, courierCommissionPercent: 9 },
+    });
+    assert.equal(mergedLegacy.commissions.platformCommissionPercent, 9);
+    const mergedCanonical = mergePlatformConfigBundle({
+      commissions: { commissionEnabled: true, platformCommissionPercent: 5, courierCommissionPercent: 9 },
+    });
+    assert.equal(mergedCanonical.commissions.platformCommissionPercent, 5);
+
+    // B. Statistiques livreur via helper ET endpoint GET /api/admin/couriers/:uid/details
+    const unitStats = computeCourierDetailStats(
+      [
+        {
+          _docId: 'ORD-CONF',
+          id: '#ORD-CONF',
+          status: 'livree',
+          deliveryFee: 2000,
+          walletCreditApplied: true,
+          walletCreditAmountFCFA: 1900,
+          commissionSnapshot: { calculatedOnConfirmation: true, commissionEnabled: true, platformCommissionFCFA: 100 },
+          remunerationSnapshot: { confirmedAt: '2026-01-01T00:00:00Z', platformCommissionFCFA: 100, netCourierEarningFCFA: 1900 },
+        },
+        {
+          _docId: 'ORD-UNCONF',
+          id: '#ORD-UNCONF',
+          status: 'livree',
+          deliveryFee: 2000,
+          // Snapshot non confirmé -> doit être exclu de totalCommissionPaid et ne pas être déduit des gains
+          commissionSnapshot: { confirmationStatus: 'estimated', calculatedOnConfirmation: false, commissionEnabled: true, platformCommissionFCFA: 100 },
+          remunerationSnapshot: { platformCommissionFCFA: 100, netCourierEarningFCFA: 1900 },
+        },
+        {
+          _docId: 'ORD-ACTIVE',
+          id: '#ORD-ACTIVE',
+          status: 'en_cours',
+          deliveryFee: 3000,
+          commissionSnapshot: { confirmationStatus: 'estimated', platformCommissionFCFA: 150 },
+        },
+        {
+          _docId: 'ORD-FAIL',
+          id: '#ORD-FAIL',
+          status: 'echec',
+          deliveryFee: 1000,
+        },
+      ],
+      [
+        { id: 'wtx_comm_ORD-CONF', uid: 'c_stat', type: 'platform_commission', status: 'committed', orderDocId: 'ORD-CONF', amountFCFA: 100 },
+        { id: 'wtx_comm_FAILED', uid: 'c_stat', type: 'platform_commission', status: 'failed', orderDocId: 'ORD-UNCONF', amountFCFA: 100 },
+      ]
+    );
+    assert.equal(unitStats.totalMissions, 4);
+    assert.equal(unitStats.completedDeliveries, 2);
+    assert.equal(unitStats.cancelledOrFailedDeliveries, 1);
+    assert.equal(unitStats.totalCommissionPaid, 100); // ORD-CONF compté une seule fois (pas 200 ni 300), ORD-UNCONF et failed exclus
+    assert.equal(unitStats.totalEarningsFCFA, 3900); // 1900 (confirmé) + 2000 (sans déduction non confirmée)
+
+    // C. Estimations financières actives personnalisées (vendeur + livreur) séparées des revenus réalisés
+    const bundle = structuredClone(DEFAULT_PLATFORM_CONFIG_BUNDLE);
+    bundle.commissions.commissionEnabled = true;
+    bundle.commissions.platformCommissionPercent = 5;
+    bundle.commissions.vendorCommissionEnabled = true;
+    bundle.commissions.vendorCommissionPercent = 4;
+    bundle.commissions.serviceFeeEnabled = true;
+    bundle.commissions.serviceFeePercent = 1;
+
+    const usersById = new Map<string, Record<string, any>>([
+      ['v_custom', { commercialConfig: { customCommissionRatePercent: 10, fixedOrderFeeFCFA: 250, serviceFeePercent: 4 } }],
+      ['c_custom', { remunerationConfig: { useGeneralTariff: false, customPricePerKmFCFA: 150, customMinEarningFCFA: 500, customCommissionRatePercent: 2 } }],
+    ]);
+
+    const kpis = computeFinanceSummaryMetrics({
+      deliveries: [
+        {
+          docId: 'ACT-1',
+          data: {
+            merchantId: 'v_custom',
+            courierId: 'c_custom',
+            status: 'en_cours',
+            deliveryFee: 2000,
+            distanceKm: 10,
+            itemValueCOD: 15000,
+          },
+        },
+      ],
+      transactions: [],
+      refunds: [],
+      bundle,
+      usersById,
+    });
+    assert.equal(kpis.totalPlatformCommissions, 0);
+    assert.equal(kpis.totalVendorCommissions, 0);
+    assert.equal(kpis.totalServiceFees, 0);
+    assert.equal(kpis.estimatedPlatformCommissions, 30); // 2% de min(2000, 1500) = 30
+    assert.equal(kpis.estimatedVendorCommissions, 450); // 10% de 2000 (200) + 250 fixe
+    assert.equal(kpis.estimatedServiceFees, 80); // 4% de 2000
+
+    // D. Endpoint GET /api/admin/couriers/:uid/details + absence de tarifs figés "100 FCFA/km net" / "100 F/km" dans server.ts
+    const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+    assert.equal(serverSrc.includes('100 FCFA/km'), false);
+    assert.equal(serverSrc.includes('100 F/km'), false);
+
+    const serverMod = await import('../../server');
+    const { baseUrl, close } = await startSandboxServer();
+    const db = new CommissionSandboxFirestore();
+    invalidatePlatformConfigCache(db as any);
+    db.docs.set('users/c_stat_http', { uid: 'c_stat_http', role: 'livreur', fullName: 'Stat Courier', walletBalanceFCFA: 1900 });
+    db.docs.set('deliveries/ORD-HTTP-CONF', {
+      id: '#ORD-HTTP-CONF',
+      courierId: 'c_stat_http',
+      status: 'livree',
+      deliveryFee: 2000,
+      walletCreditApplied: true,
+      walletCreditAmountFCFA: 1900,
+      commissionSnapshot: { calculatedOnConfirmation: true, commissionEnabled: true, platformCommissionFCFA: 100 },
+      remunerationSnapshot: { confirmedAt: '2026-01-01T00:00:00Z', platformCommissionFCFA: 100, netCourierEarningFCFA: 1900 },
+    });
+    db.docs.set('deliveries/ORD-HTTP-UNCONF', {
+      id: '#ORD-HTTP-UNCONF',
+      courierId: 'c_stat_http',
+      status: 'livree',
+      deliveryFee: 2000,
+      commissionSnapshot: { confirmationStatus: 'estimated', calculatedOnConfirmation: false, platformCommissionFCFA: 100 },
+      remunerationSnapshot: { platformCommissionFCFA: 100, netCourierEarningFCFA: 1900 },
+    });
+    db.docs.set('wallet_transactions/wtx_comm_ORD-HTTP-CONF', {
+      uid: 'c_stat_http',
+      type: 'platform_commission',
+      status: 'committed',
+      orderDocId: 'ORD-HTTP-CONF',
+      amountFCFA: 100,
+    });
+
+    serverMod.setFirestoreAdminForTests(db as any);
+    serverMod.setTokenVerifierForTests(async (tok: string) => {
+      if (tok === 'admin-tok') return { uid: 'admin_s', email: 'Pamphile.gbede@gmail.com', email_verified: true, admin: true };
+      throw new Error('Unauthorized');
+    });
+    tSec2.after(async () => {
+      serverMod.setFirestoreAdminForTests(null);
+      serverMod.setTokenVerifierForTests(null);
+      await close();
+    });
+
+    const detailRes = await fetch(`${baseUrl}/api/admin/couriers/c_stat_http/details`, {
+      headers: { Authorization: 'Bearer admin-tok' },
+    });
+    assert.equal(detailRes.status, 200);
+    const detailBody = await detailRes.json();
+    assert.equal(detailBody.stats.completedDeliveries, 2);
+    assert.equal(detailBody.stats.totalCommissionPaid, 100);
+    assert.equal(detailBody.stats.totalEarningsFCFA, 3900);
+    assert.equal(detailBody.orders.every((o: any) => !('_docId' in o)), true);
+  });
+
+  await t.test('20. Mentions tarifaires dynamiques & distinction estimé/POD (LivreurSearchModal & UrgentMissionModal)', () => {
+    const livreurModalSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/modals/LivreurSearchModal.tsx'),
+      'utf8'
+    );
+    const urgentModalSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/modals/UrgentMissionModal.tsx'),
+      'utf8'
+    );
+
+    assert.equal(/100\s*(F|FCFA)\/km/i.test(livreurModalSrc), false);
+    assert.equal(/100\s*(F|FCFA)\/km/i.test(urgentModalSrc), false);
+    assert.equal(/Revenu net garanti/i.test(urgentModalSrc), false);
+    assert.equal(urgentModalSrc.includes('750 FCFA'), false);
+    assert.equal(livreurModalSrc.includes('formatCourierDirectoryTariffLabel'), true);
+    assert.equal(livreurModalSrc.includes('POD'), true);
+    assert.equal(urgentModalSrc.includes('buildUrgentOfferEstimate'), true);
+    assert.equal(urgentModalSrc.includes('estimé'), true);
+    assert.equal(urgentModalSrc.includes('POD'), true);
+
+    assert.equal(
+      formatCourierDirectoryTariffLabel({ pricingConfig: { pricePerKmFCFA: 100 } }),
+      'Tarif indicatif : 100 F/km'
+    );
+    assert.equal(
+      formatCourierDirectoryTariffLabel({ pricingConfig: { pricePerKmFCFA: 150 } }),
+      'Tarif indicatif : 150 F/km'
+    );
+    assert.equal(
+      formatCourierDirectoryTariffLabel({ pricingConfig: { pricePerKmFCFA: 0 } }),
+      'Tarif indicatif selon grille (avant POD)'
+    );
+    // Un vendeur ne doit pas voir le tarif interne individuel du livreur
+    assert.equal(
+      formatCourierDirectoryTariffLabel({
+        pricingConfig: { pricePerKmFCFA: 150 },
+        courierRemunerationConfig: { useGeneralTariff: false, customPricePerKmFCFA: 250 },
+        isAdminViewer: false,
+      }),
+      'Tarif indicatif : 150 F/km'
+    );
+    // Un administrateur voit le barème individuel estimatif
+    assert.equal(
+      formatCourierDirectoryTariffLabel({
+        pricingConfig: { pricePerKmFCFA: 150 },
+        courierRemunerationConfig: { useGeneralTariff: false, customPricePerKmFCFA: 250 },
+        isAdminViewer: true,
+      }),
+      'Barème individuel : 250 F/km (est.)'
+    );
+
+    const stdDefault = buildUrgentOfferEstimate({
+      distanceKm: URGENT_PREVIEW_DISTANCE_KM,
+      deliveryType: 'standard',
+      pricingConfig: DEFAULT_PLATFORM_CONFIG_BUNDLE.pricing,
+      commissionsConfig: DEFAULT_COMMISSIONS_CONFIG,
+    });
+    assert.equal(stdDefault.isEstimated, true);
+    assert.equal(stdDefault.deliveryFeeFCFA, 750);
+    assert.equal(stdDefault.commissionEnabled, false);
+    assert.equal(stdDefault.commissionFCFA, 0);
+    assert.equal(stdDefault.netCourierEarningFCFA, 750);
+
+    const expressDefault = buildUrgentOfferEstimate({
+      distanceKm: URGENT_PREVIEW_DISTANCE_KM,
+      deliveryType: 'express',
+      pricingConfig: DEFAULT_PLATFORM_CONFIG_BUNDLE.pricing,
+      commissionsConfig: DEFAULT_COMMISSIONS_CONFIG,
+    });
+    assert.equal(expressDefault.deliveryFeeFCFA, 900);
+    assert.equal(expressDefault.deliveryTypeSurchargeFCFA > 0, true);
+    assert.equal(expressDefault.commissionFCFA, 0);
+    assert.equal(expressDefault.netCourierEarningFCFA, 900);
+
+    const updatedConfig = buildUrgentOfferEstimate({
+      distanceKm: 8,
+      deliveryType: 'standard',
+      pricingConfig: {
+        ...DEFAULT_PLATFORM_CONFIG_BUNDLE.pricing,
+        pricePerKmFCFA: 150,
+        distanceTiers: [{ id: 't1', label: 'Unique', minKm: 0, maxKm: null, ratePerKmFCFA: 150, fixedFeeFCFA: 0 }],
+      },
+      commissionsConfig: {
+        ...DEFAULT_COMMISSIONS_CONFIG,
+        commissionEnabled: true,
+        platformCommissionPercent: 5,
+      },
+    });
+    assert.equal(updatedConfig.effectiveRatePerKmFCFA, 150);
+    assert.equal(updatedConfig.deliveryFeeFCFA, 1200);
+    assert.equal(updatedConfig.commissionFCFA, 60);
+    assert.equal(updatedConfig.netCourierEarningFCFA, 1140);
+
+    const customCourier = buildUrgentOfferEstimate({
+      distanceKm: 10,
+      deliveryType: 'express',
+      existingOrderDeliveryFeeFCFA: 2000,
+      existingOrderPricePerKmFCFA: 200,
+      individualRemunerationConfig: {
+        useGeneralTariff: false,
+        customPricePerKmFCFA: 150,
+        customFixedBonusFCFA: 200,
+        malusFCFA: 50,
+        customCommissionRatePercent: 2,
+      },
+      commissionsConfig: {
+        ...DEFAULT_COMMISSIONS_CONFIG,
+        commissionEnabled: true,
+        platformCommissionPercent: 5,
+      },
+    });
+    assert.equal(customCourier.usesExistingOrder, true);
+    assert.equal(customCourier.deliveryFeeFCFA, 2000);
+    assert.equal(customCourier.usedGeneralTariff, false);
+    assert.equal(customCourier.courierGrossEarningFCFA, 1500);
+    assert.equal(customCourier.commissionRatePercent, 2);
+    assert.equal(customCourier.commissionFCFA, 30);
+    assert.equal(customCourier.netCourierEarningFCFA, 1620); // 1500 - 30 + 200 - 50
+  });
+
+  await t.test('21. Synchronisation client sécurisée (executeAdminDirectoryMutation & AppContext.tsx)', async () => {
+    let state = [{ id: 'c1', status: 'en_ligne' }];
+    const errors: string[] = [];
+    let successCount = 0;
+
+    // 1) 200 OK -> met à jour l'état local
+    const okRes = await executeAdminDirectoryMutation({
+      request: async () => ({ ok: true, status: 200, json: async () => ({ success: true }) }),
+      fallbackErrorMessage: 'fallback',
+      networkErrorMessage: 'network',
+      onSuccess: () => {
+        successCount += 1;
+        state = state.map((c) => ({ ...c, status: 'suspendu' }));
+      },
+      onError: (m) => errors.push(m),
+    });
+    assert.equal(okRes.ok, true);
+    assert.equal(successCount, 1);
+    assert.equal(state[0].status, 'suspendu');
+    assert.equal(errors.length, 0);
+
+    // 2) 403 avec message JSON -> état préservé, erreur serveur affichée
+    const deniedRes = await executeAdminDirectoryMutation({
+      request: async () => ({
+        ok: false,
+        status: 403,
+        json: async () => ({ error: 'Permission insuffisante (couriers.manage).' }),
+      }),
+      fallbackErrorMessage: 'fallback',
+      networkErrorMessage: 'network',
+      onSuccess: () => {
+        successCount += 1;
+        state = [];
+      },
+      onError: (m) => errors.push(m),
+    });
+    assert.equal(deniedRes.ok, false);
+    assert.equal(successCount, 1);
+    assert.equal(state.length, 1);
+    assert.equal(errors[0], 'Permission insuffisante (couriers.manage).');
+
+    // 3) 500 sans JSON valide -> fallback utilisé, état préservé
+    const err500 = await executeAdminDirectoryMutation({
+      request: async () => ({
+        ok: false,
+        status: 500,
+        json: async () => {
+          throw new Error('invalid json');
+        },
+      }),
+      fallbackErrorMessage: 'Erreur serveur fallback',
+      networkErrorMessage: 'network',
+      onSuccess: () => {
+        state = [];
+      },
+      onError: (m) => errors.push(m),
+    });
+    assert.equal(err500.ok, false);
+    assert.equal(state.length, 1);
+    assert.equal(errors[1], 'Erreur serveur fallback');
+
+    // 4) Erreur réseau -> état préservé, message réseau affiché
+    const netErr = await executeAdminDirectoryMutation({
+      request: async () => {
+        throw new Error('Failed to fetch');
+      },
+      fallbackErrorMessage: 'fallback',
+      networkErrorMessage: 'Erreur réseau',
+      onSuccess: () => {
+        state = [];
+      },
+      onError: (m) => errors.push(m),
+    });
+    assert.equal(netErr.ok, false);
+    assert.equal(state.length, 1);
+    assert.equal(errors[2], 'Erreur réseau');
+
+    // Vérification source : les 4 fonctions cibles (+ deleteDelivery) utilisent executeAdminDirectoryMutation sans catch {}
+    const appCtxSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/context/AppContext.tsx'), 'utf8');
+    const extractFnBody = (src: string, marker: string) => {
+      const start = src.indexOf(marker);
+      assert.notEqual(start, -1, `Introuvable: ${marker}`);
+      return src.slice(start, start + 1400);
+    };
+    for (const marker of [
+      'const toggleCourierStatus = async',
+      'const deleteDelivery = async',
+      'const deleteCourier = async',
+      'const deleteMerchant = async',
+      'const toggleMerchantStatus = async',
+    ]) {
+      const snippet = extractFnBody(appCtxSrc, marker);
+      assert.equal(snippet.includes('executeAdminDirectoryMutation'), true, `${marker} doit utiliser executeAdminDirectoryMutation`);
+      assert.equal(/catch\s*\{\s*\}/.test(snippet), false, `${marker} ne doit pas contenir de catch {} silencieux`);
+    }
+
+    const merchantsPanelSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/admin/AdminMerchantsPanel.tsx'),
+      'utf8'
+    );
+    const kycToggleSnippet = extractFnBody(merchantsPanelSrc, 'const toggleMerchantKyc = async');
+    assert.equal(/catch\s*\{\s*\}/.test(kycToggleSnippet), false);
+    assert.equal(kycToggleSnippet.includes("'error'"), true);
+  });
+
+  await t.test('22. Durcissement /api/admin/merchants/:uid & /api/admin/couriers/:uid (anti-admin, rôle, wallet, KYC) et défauts financiers', async (tSec3) => {
+    assert.equal(DEFAULT_COMMISSIONS_CONFIG.commissionEnabled, false);
+    assert.equal(DEFAULT_COMMISSIONS_CONFIG.platformCommissionPercent, 5);
+    assert.equal(DEFAULT_COMMISSIONS_CONFIG.vendorCommissionEnabled, false);
+    assert.equal(DEFAULT_COMMISSIONS_CONFIG.vendorCommissionPercent, 0);
+    assert.equal(DEFAULT_COMMISSIONS_CONFIG.serviceFeeEnabled, false);
+    assert.equal(DEFAULT_COMMISSIONS_CONFIG.serviceFeePercent, 0);
+
+    const serverMod = await import('../../server');
+    const { baseUrl, close } = await startSandboxServer();
+    const db = new CommissionSandboxFirestore();
+    db.docs.set('users/admin_target', { uid: 'admin_target', role: 'admin', fullName: 'Admin Target', email: 'a@livralink.bj' });
+    db.docs.set('users/vendor_target', { uid: 'vendor_target', role: 'vendeur', fullName: 'Vendor Target', storeName: 'Shop', isKycVerified: false, walletBalanceFCFA: 0 });
+    db.docs.set('users/courier_target', { uid: 'courier_target', role: 'livreur', fullName: 'Courier Target', isKycVerified: false, walletBalanceFCFA: 0 });
+
+    serverMod.setFirestoreAdminForTests(db as any);
+    serverMod.setTokenVerifierForTests(async (tok: string) => {
+      if (tok === 'super-tok') return { uid: 'super_1', email: 'Pamphile.gbede@gmail.com', email_verified: true, admin: true };
+      throw new Error('Unauthorized');
+    });
+    tSec3.after(async () => {
+      serverMod.setFirestoreAdminForTests(null);
+      serverMod.setTokenVerifierForTests(null);
+      await close();
+    });
+
+    const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer super-tok' };
+
+    // Route vendeur ne peut pas modifier un admin ni un livreur
+    const mAdmin = await fetch(`${baseUrl}/api/admin/merchants/admin_target`, { method: 'PATCH', headers, body: JSON.stringify({ accountStatus: 'suspendu' }) });
+    assert.equal(mAdmin.status, 403);
+    assert.equal((await mAdmin.json()).code, 'ADMIN_MUTATION_FORBIDDEN');
+
+    const mCourier = await fetch(`${baseUrl}/api/admin/merchants/courier_target`, { method: 'PATCH', headers, body: JSON.stringify({ storeName: 'Hack' }) });
+    assert.equal(mCourier.status, 403);
+    assert.equal((await mCourier.json()).code, 'INVALID_TARGET_ROLE');
+
+    // Route vendeur bloque walletBalanceFCFA et KYC sans dossier validé
+    const mWallet = await fetch(`${baseUrl}/api/admin/merchants/vendor_target`, { method: 'PATCH', headers, body: JSON.stringify({ walletBalanceFCFA: 50000 }) });
+    assert.equal(mWallet.status, 403);
+    assert.equal((await mWallet.json()).code, 'WALLET_MUTATION_FORBIDDEN');
+    assert.equal(db.docs.get('users/vendor_target')!.walletBalanceFCFA, 0);
+
+    const mKycBypass = await fetch(`${baseUrl}/api/admin/merchants/vendor_target`, { method: 'PATCH', headers, body: JSON.stringify({ isVerified: true }) });
+    assert.equal(mKycBypass.status, 403);
+    assert.equal((await mKycBypass.json()).code, 'KYC_VALIDATION_REQUIRED');
+
+    // Avec dossier KYC validé, la route vendeur accepte isKycVerified: true
+    db.docs.set('kyc/vendor_target', { id: 'vendor_target', userId: 'vendor_target', status: 'valide' });
+    const mKycOk = await fetch(`${baseUrl}/api/admin/merchants/vendor_target`, { method: 'PATCH', headers, body: JSON.stringify({ isKycVerified: true }) });
+    assert.equal(mKycOk.status, 200);
+    assert.equal(db.docs.get('users/vendor_target')!.isKycVerified, true);
+
+    // Route livreur ne peut pas modifier un admin ni un vendeur, ni wallet, ni KYC
+    const cAdmin = await fetch(`${baseUrl}/api/admin/couriers/admin_target`, { method: 'PATCH', headers, body: JSON.stringify({ accountStatus: 'suspendu' }) });
+    assert.equal(cAdmin.status, 403);
+    assert.equal((await cAdmin.json()).code, 'ADMIN_MUTATION_FORBIDDEN');
+
+    const cVendor = await fetch(`${baseUrl}/api/admin/couriers/vendor_target`, { method: 'PATCH', headers, body: JSON.stringify({ accountStatus: 'suspendu' }) });
+    assert.equal(cVendor.status, 403);
+    assert.equal((await cVendor.json()).code, 'INVALID_TARGET_ROLE');
+
+    const cWallet = await fetch(`${baseUrl}/api/admin/couriers/courier_target`, { method: 'PATCH', headers, body: JSON.stringify({ walletBalanceFCFA: 10000 }) });
+    assert.equal(cWallet.status, 403);
+    assert.equal((await cWallet.json()).code, 'WALLET_MUTATION_FORBIDDEN');
+
+    const cKyc = await fetch(`${baseUrl}/api/admin/couriers/courier_target`, { method: 'PATCH', headers, body: JSON.stringify({ isKycVerified: true }) });
+    assert.equal(cKyc.status, 403);
+    assert.equal((await cKyc.json()).code, 'KYC_VALIDATION_REQUIRED');
+
+    const remunAdmin = await fetch(`${baseUrl}/api/admin/couriers/admin_target/remuneration`, { method: 'PUT', headers, body: JSON.stringify({ useGeneralTariff: false }) });
+    assert.equal(remunAdmin.status, 403);
+    assert.equal((await remunAdmin.json()).code, 'INVALID_TARGET_ROLE');
+
+    // Vérifier qu'au moins un audit log 'denied' a bien été créé
+    const auditLogs = Array.from(db.docs.entries())
+      .filter(([k]) => k.startsWith('admin_audit_logs/'))
+      .map(([, v]) => v);
+    assert.equal(auditLogs.some((l) => l.action === 'VENDOR_ROUTE_ADMIN_MUTATION_DENIED' && l.result === 'denied'), true);
+    assert.equal(auditLogs.some((l) => l.action === 'VENDOR_KYC_BYPASS_REJECTED' && l.result === 'denied'), true);
+    assert.equal(auditLogs.some((l) => l.action === 'COURIER_ROUTE_ADMIN_MUTATION_DENIED' && l.result === 'denied'), true);
+  });
+
+  await t.test('23. Transparence UI (Onboarding/KYC), champ wallet neutre, routage PATCH statut admin et préservation des snapshots', async (tSec4) => {
+    // 1. Défauts financiers strictement préservés
+    assert.equal(DEFAULT_COMMISSIONS_CONFIG.commissionEnabled, false);
+    assert.equal(DEFAULT_COMMISSIONS_CONFIG.platformCommissionPercent, 5);
+    assert.equal(DEFAULT_COMMISSIONS_CONFIG.vendorCommissionEnabled, false);
+    assert.equal(DEFAULT_COMMISSIONS_CONFIG.vendorCommissionPercent, 0);
+    assert.equal(DEFAULT_COMMISSIONS_CONFIG.serviceFeeEnabled, false);
+    assert.equal(DEFAULT_COMMISSIONS_CONFIG.serviceFeePercent, 0);
+
+    // 2. OnboardingGuideModal : aucune promesse de gain net garanti ni tarif statique 100 FCFA / km
+    const onboardingSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/modals/OnboardingGuideModal.tsx'),
+      'utf8'
+    );
+    assert.equal(/gain net garanti/i.test(onboardingSrc), false);
+    assert.equal(/100\s*FCFA\s*\/\s*km/i.test(onboardingSrc), false);
+    assert.equal(/Prix garanti/i.test(onboardingSrc), false);
+    assert.equal(onboardingSrc.includes('estimé'), true);
+    assert.equal(onboardingSrc.includes('POD'), true);
+
+    // 3. LivreurSearchModal : distinction claire vérifiés KYC vs KYC en cours
+    const searchModalSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/modals/LivreurSearchModal.tsx'),
+      'utf8'
+    );
+    assert.equal(searchModalSrc.includes('Tous les livreurs affichés sont vérifiés KYC'), false);
+    assert.equal(searchModalSrc.includes('KYC en cours'), true);
+    assert.equal(searchModalSrc.includes('verifiedCount'), true);
+    assert.equal(searchModalSrc.includes('pendingKycCount'), true);
+
+    // 4. AdminConsole : valeur neutre sur walletAmount + reset à l'ouverture + bouton désactivé si vide/<=0
+    const adminConsoleSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/views/AdminConsole.tsx'),
+      'utf8'
+    );
+    assert.equal(/walletAmount,\s*setWalletAmount\]\s*=\s*useState\(['"]10000['"]\)/.test(adminConsoleSrc), false);
+    assert.equal(/walletAmount,\s*setWalletAmount\]\s*=\s*useState\(['"]['"]\)/.test(adminConsoleSrc), true);
+    assert.equal(adminConsoleSrc.includes('const openWalletModal ='), true);
+    assert.equal(adminConsoleSrc.includes('disabled={!walletAmount.trim() || Number(walletAmount) <= 0}'), true);
+
+    // 5. AppContext : persistNonPodStatus passe par PATCH /api/deliveries/:id pour les superviseurs
+    const appCtxSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/context/AppContext.tsx'), 'utf8');
+    const persistIdx = appCtxSrc.indexOf('persistNonPodStatus:');
+    assert.notEqual(persistIdx, -1);
+    const persistSnippet = appCtxSrc.slice(persistIdx, persistIdx + 900);
+    assert.equal(persistSnippet.includes('if (isSupervisory)'), true);
+    assert.equal(persistSnippet.includes("method: 'PATCH'"), true);
+    assert.equal(persistSnippet.includes('/api/deliveries/${encodeURIComponent(docId)}'), true);
+
+    // 6. Sandbox HTTP PATCH /api/deliveries/:orderId (statut/note admin seul préserve tarif & snapshots)
+    const serverMod = await import('../../server');
+    const { baseUrl, close } = await startSandboxServer();
+    const db = new CommissionSandboxFirestore();
+    db.docs.set('admins/admin_kyc_only', {
+      uid: 'admin_kyc_only',
+      email: 'kyc-only@livralink.bj',
+      roleId: 'responsable_kyc',
+      isActive: true,
+    });
+    const originalPricingSnapshot = {
+      finalDeliveryFeeFCFA: 777,
+      distanceKm: 2.5,
+      source: 'server',
+      computedAt: 1700000000000,
+    };
+    const originalRemunerationSnapshot = {
+      grossCourierFeeFCFA: 777,
+      netCourierFeeFCFA: 777,
+      commissionEnabled: false,
+    };
+    const originalCommissionSnapshot = {
+      enabled: false,
+      ratePercent: 5,
+      amountFCFA: 0,
+    };
+    db.docs.set('deliveries/deliv_status_23', {
+      id: 'deliv_status_23',
+      merchantId: 'vendor_23',
+      courierId: 'courier_23',
+      clientName: 'Client 23',
+      clientPhone: '+22997000023',
+      itemDescription: 'Colis fragile',
+      pickupLocation: { name: 'Boutique 23', commune: 'Cotonou', address: 'Haie Vive', lat: 6.356, lng: 2.398 },
+      dropoffLocation: { name: 'Client 23', commune: 'Cotonou', address: 'Fidjrossè', lat: 6.365, lng: 2.372 },
+      distanceKm: 2.5,
+      itemWeightKg: 1,
+      itemValueCOD: 3000,
+      deliveryFee: 777,
+      totalCustomerPayable: 3777,
+      deliveryType: 'standard',
+      vehicleCategory: 'moto',
+      status: 'en_cours',
+      pricingSnapshot: originalPricingSnapshot,
+      remunerationSnapshot: originalRemunerationSnapshot,
+      commissionSnapshot: originalCommissionSnapshot,
+    });
+    db.docs.set('priority_missions/deliv_status_23', {
+      id: 'deliv_status_23',
+      orderId: 'deliv_status_23',
+      merchantId: 'vendor_23',
+      courierId: 'courier_23',
+      fee: 777,
+      cod: 3000,
+      status: 'en_cours',
+    });
+
+    serverMod.setFirestoreAdminForTests(db as any);
+    serverMod.setTokenVerifierForTests(async (tok: string) => {
+      if (tok === 'super-tok') return { uid: 'super_1', email: 'Pamphile.gbede@gmail.com', email_verified: true, admin: true };
+      if (tok === 'kyc-tok') return { uid: 'admin_kyc_only', email: 'kyc-only@livralink.bj', email_verified: true, admin: true };
+      throw new Error('Unauthorized');
+    });
+    tSec4.after(async () => {
+      serverMod.setFirestoreAdminForTests(null);
+      serverMod.setTokenVerifierForTests(null);
+      await close();
+    });
+
+    // Admin sans permission d'arbitrage livraison -> 403
+    const deniedRes = await fetch(`${baseUrl}/api/deliveries/deliv_status_23`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer kyc-tok' },
+      body: JSON.stringify({ status: 'echec', statusNote: 'Test non autorisé' }),
+    });
+    assert.equal(deniedRes.status, 403);
+    assert.equal((await deniedRes.json()).code, 'RBAC_PERMISSION_DENIED');
+
+    // Tentative de clôture livree via PATCH -> 409 POD_ENDPOINT_REQUIRED
+    const podBypassRes = await fetch(`${baseUrl}/api/deliveries/deliv_status_23`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer super-tok' },
+      body: JSON.stringify({ status: 'livree' }),
+    });
+    assert.equal(podBypassRes.status, 409);
+    assert.equal((await podBypassRes.json()).code, 'POD_ENDPOINT_REQUIRED');
+
+    // Mise à jour statut/note par super admin -> 200, statut et mission synchronisés, tarif & snapshots préservés
+    const okRes = await fetch(`${baseUrl}/api/deliveries/deliv_status_23`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer super-tok' },
+      body: JSON.stringify({ status: 'echec', statusNote: 'Litige arbitré : client absent' }),
+    });
+    assert.equal(okRes.status, 200);
+    const updatedDeliv = db.docs.get('deliveries/deliv_status_23')!;
+    const updatedMission = db.docs.get('priority_missions/deliv_status_23')!;
+    assert.equal(updatedDeliv.status, 'echec');
+    assert.equal(updatedDeliv.statusNote, 'Litige arbitré : client absent');
+    assert.equal(updatedDeliv.deliveryFee, 777);
+    assert.equal(updatedDeliv.totalCustomerPayable, 3777);
+    assert.deepEqual(updatedDeliv.pricingSnapshot, originalPricingSnapshot);
+    assert.deepEqual(updatedDeliv.remunerationSnapshot, originalRemunerationSnapshot);
+    assert.deepEqual(updatedDeliv.commissionSnapshot, originalCommissionSnapshot);
+    assert.equal(updatedMission.status, 'echec');
+    assert.equal(updatedMission.fee, 777);
+
+    const auditLogs = Array.from(db.docs.entries())
+      .filter(([k]) => k.startsWith('admin_audit_logs/'))
+      .map(([, v]) => v);
+    assert.equal(auditLogs.some((l) => l.action === 'ADMIN_DELIVERY_STATUS_UPDATED' && l.targetId === 'deliv_status_23'), true);
   });
 });
 

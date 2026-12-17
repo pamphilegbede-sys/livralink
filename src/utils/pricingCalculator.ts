@@ -346,14 +346,32 @@ export function applyCommissionToCourierBase(params: {
   };
 }
 
+/**
+ * Résout le taux effectif de commission prélevée sur la part livreur.
+ *
+ * Règle de priorité (du plus prioritaire au moins prioritaire) :
+ * 1. `commissionEnabled !== true` -> `0 %` (désactivée).
+ * 2. Barème individuel du livreur (`individualConfig.useGeneralTariff === false` et
+ *    `customCommissionRatePercent` numérique fini `>= 0`) -> `customCommissionRatePercent`.
+ * 3. Taux global canonique `commissionsConfig.platformCommissionPercent` lorsqu'il est
+ *    explicitement défini (numérique fini `>= 0`). L'ancien champ `courierCommissionPercent`
+ *    ne peut jamais supplanter silencieusement un `platformCommissionPercent` explicite.
+ * 4. Compatibilité ascendante : ancien champ `commissionsConfig.courierCommissionPercent` (`> 0`)
+ *    utilisé uniquement si `platformCommissionPercent` est absent (`undefined` / `null`).
+ * 5. Ancien champ `pricingConfig.commissionRatePercent` (si numérique fini `>= 0`).
+ * 6. Valeur par défaut `DEFAULT_COMMISSIONS_CONFIG.platformCommissionPercent` (`5 %`).
+ *
+ * Les commandes déjà livrées conservent leurs snapshots enregistrés sans recalcul rétroactif.
+ */
 export function resolveEffectiveCourierCommissionRate(params: {
   commissionsConfig?: Partial<CommissionsConfig> | null;
   pricingConfig?: Partial<ExtendedPricingConfig> | null;
   individualConfig?: CourierIndividualRemunerationConfig | null;
 }): { commissionEnabled: boolean; ratePercent: number } {
+  const rawComm = params.commissionsConfig || null;
   const comm: CommissionsConfig = {
     ...DEFAULT_COMMISSIONS_CONFIG,
-    ...(params.commissionsConfig || {}),
+    ...(rawComm || {}),
   };
   const commissionEnabled = comm.commissionEnabled === true;
   if (!commissionEnabled) {
@@ -372,15 +390,27 @@ export function resolveEffectiveCourierCommissionRate(params: {
       ratePercent: Math.min(50, Math.max(0, indiv.customCommissionRatePercent)),
     };
   }
-  const hasCourierOverride =
-    typeof comm.courierCommissionPercent === 'number' &&
-    Number.isFinite(comm.courierCommissionPercent) &&
-    comm.courierCommissionPercent > 0;
-  const rawRate = hasCourierOverride
-    ? comm.courierCommissionPercent
-    : typeof comm.platformCommissionPercent === 'number' && Number.isFinite(comm.platformCommissionPercent)
-    ? comm.platformCommissionPercent
-    : Number(params.pricingConfig?.commissionRatePercent ?? DEFAULT_COMMISSIONS_CONFIG.platformCommissionPercent);
+
+  const hasExplicitPlatformRate =
+    rawComm !== null &&
+    typeof rawComm.platformCommissionPercent === 'number' &&
+    Number.isFinite(rawComm.platformCommissionPercent);
+  const hasLegacyCourierRate =
+    rawComm !== null &&
+    typeof rawComm.courierCommissionPercent === 'number' &&
+    Number.isFinite(rawComm.courierCommissionPercent) &&
+    rawComm.courierCommissionPercent > 0;
+  const hasLegacyPricingRate =
+    typeof params.pricingConfig?.commissionRatePercent === 'number' &&
+    Number.isFinite(params.pricingConfig.commissionRatePercent);
+
+  const rawRate = hasExplicitPlatformRate
+    ? rawComm!.platformCommissionPercent!
+    : hasLegacyCourierRate
+    ? rawComm!.courierCommissionPercent!
+    : hasLegacyPricingRate
+    ? params.pricingConfig!.commissionRatePercent!
+    : DEFAULT_COMMISSIONS_CONFIG.platformCommissionPercent;
 
   return {
     commissionEnabled: true,

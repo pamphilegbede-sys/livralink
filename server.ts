@@ -110,9 +110,15 @@ import {
 } from './src/server/performanceCache';
 import {
   computeAuthoritativeOrderFinancials,
+  recomputeAssignedCourierSnapshots,
   resolveAuthoritativeRouteDistance,
   ServerRouteValidationError,
 } from './src/server/pricingEngine';
+import {
+  computeCourierDetailStats,
+  computeFinanceSummaryMetrics,
+} from './src/server/financeSummaryHelper';
+import { DEFAULT_PLATFORM_CONFIG_BUNDLE } from './src/utils/pricingCalculator';
 import {
   AccountLifecycleStatus,
   AdminPermission,
@@ -1500,6 +1506,33 @@ const handleWelcomeEmailRequest = async (req: AuthenticatedRequest, res: Respons
     const roleBadgeBg = isVendeur ? '#eff6ff' : '#f0fdf4';
     const roleBadgeText = isVendeur ? '#1d4ed8' : '#15803d';
 
+    const cfgBundle = await loadPlatformConfigBundle(getActiveDb())
+      .then((r) => r.bundle)
+      .catch(() => DEFAULT_PLATFORM_CONFIG_BUNDLE);
+    const dynamicPricePerKm = Math.max(
+      0,
+      Math.round(Number(cfgBundle.pricing?.pricePerKmFCFA ?? DEFAULT_PLATFORM_CONFIG_BUNDLE.pricing.pricePerKmFCFA) || 0)
+    );
+    const remunCfg = cfgBundle.courierRemuneration || DEFAULT_PLATFORM_CONFIG_BUNDLE.courierRemuneration;
+    const commCfg = cfgBundle.commissions || DEFAULT_PLATFORM_CONFIG_BUNDLE.commissions;
+    const courierTariffSummary =
+      remunCfg.mode === 'per_km_plus_base'
+        ? `${Math.max(0, Math.round(Number(remunCfg.perKmFCFA) || 0)).toLocaleString('fr-FR')} FCFA/km` +
+          (Number(remunCfg.baseFixedFCFA) > 0
+            ? ` + ${Math.round(Number(remunCfg.baseFixedFCFA)).toLocaleString('fr-FR')} FCFA de base`
+            : '')
+        : `${Math.min(100, Math.max(10, Number(remunCfg.courierSharePercent ?? 100) || 100))} % des frais de livraison`;
+    const courierCommissionNote =
+      commCfg.commissionEnabled === true
+        ? ` (hors commission plateforme de ${Number(commCfg.platformCommissionPercent ?? 5)} % calculée après confirmation POD)`
+        : ' (montant définitif confirmé après validation POD)';
+    const safeCourierTariffNote = escapeHtml(`${courierTariffSummary}${courierCommissionNote}`);
+    const safeVendorTariffNote = escapeHtml(
+      dynamicPricePerKm > 0
+        ? `à partir de ${dynamicPricePerKm.toLocaleString('fr-FR')} FCFA/km selon la distance, la formule et les conditions en vigueur`
+        : 'selon la grille tarifaire en vigueur'
+    );
+
     const headerName = sanitizeEmailHeaderText(cleanName, 100);
     const subject = `Bienvenue sur LivraLink, ${headerName} ! Votre compte ${roleLabel} est prêt`;
     const previewText = `Félicitations ! Votre compte LivraLink ${roleLabel} a été créé avec succès. Découvrez comment utiliser votre espace.`;
@@ -1529,7 +1562,7 @@ const handleWelcomeEmailRequest = async (req: AuthenticatedRequest, res: Respons
             ${
               isVendeur
                 ? 'Votre compte marchand est désormais actif. LivraLink vous permet de gérer vos livraisons urbaines en toute simplicité avec suivi GPS en direct et certification par code secret OTP.'
-                : 'Votre compte livreur partenaire est créé avec succès. Rejoignez notre réseau de coursiers certifiés à Cotonou et Calavi et profitez d\'une rétribution directe à 100 FCFA/km net.'
+                : `Votre compte livreur partenaire est créé avec succès. Rejoignez notre réseau de coursiers certifiés et bénéficiez d'une rémunération calculée selon la grille tarifaire en vigueur : ${safeCourierTariffNote}, sauf barème individuel convenu.`
             }
           </p>
 
@@ -1574,7 +1607,7 @@ const handleWelcomeEmailRequest = async (req: AuthenticatedRequest, res: Respons
                 ? `
                 <ol style="margin: 0; padding-left: 20px; font-size: 13px; color: #334155; line-height: 1.7;">
                   <li style="margin-bottom: 8px;">
-                    <strong>Créer une course en 30 secondes :</strong> Renseignez l'adresse de votre client. L'application calcule automatiquement la distance et le tarif kilométrique (100 F/km).
+                    <strong>Créer une course en 30 secondes :</strong> Renseignez l'adresse de votre client. L'application calcule automatiquement la distance et le tarif de livraison (${safeVendorTariffNote}).
                   </li>
                   <li style="margin-bottom: 8px;">
                     <strong>Partager le suivi WhatsApp :</strong> Transmettez le lien de suivi en temps réel à votre client pour qu'il suive la progression du livreur sur la carte.
@@ -1590,7 +1623,7 @@ const handleWelcomeEmailRequest = async (req: AuthenticatedRequest, res: Respons
                     <strong>Passer « En ligne » :</strong> Activez votre disponibilité pour recevoir en temps réel les notifications de missions publiées dans votre zone.
                   </li>
                   <li style="margin-bottom: 8px;">
-                    <strong>Accepter &amp; Guider :</strong> Consultez le gain garanti et l'itinéraire Google Maps avant d'accepter une course.
+                    <strong>Accepter &amp; Guider :</strong> Consultez le gain estimé et l'itinéraire Google Maps avant d'accepter une course. Le montant définitif est confirmé à la validation POD.
                   </li>
                   <li>
                     <strong>Valider la Preuve POD :</strong> Saisissez le code OTP communiqué par le client, prenez la photo du colis et recueillez sa signature tactile.
@@ -6001,7 +6034,8 @@ app.post('/api/admin/wallet/adjust', requireAdminPermission('finance.manage') as
 
 app.post('/api/admin/deliveries/:orderId/assign', requireVerifiedUser as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    if (!firestoreAdmin) {
+    const activeDb = getActiveDb();
+    if (!activeDb) {
       return res.status(503).json({ success: false, error: 'Firestore Admin SDK indisponible.' });
     }
     const cleanDocId = String(req.params.orderId || '').replace(/[^a-zA-Z0-9_-]/g, '');
@@ -6013,9 +6047,9 @@ app.post('/api/admin/deliveries/:orderId/assign', requireVerifiedUser as any, as
     const callerUid = req.user!.uid;
     const isAdmin = await checkCallerIsAdmin(req.user);
 
-    const deliveryRef = firestoreAdmin.collection('deliveries').doc(cleanDocId);
-    const courierRef = firestoreAdmin.collection('users').doc(cleanCourierId);
-    const missionRef = firestoreAdmin.collection('priority_missions').doc(cleanDocId);
+    const deliveryRef = activeDb.collection('deliveries').doc(cleanDocId);
+    const courierRef = activeDb.collection('users').doc(cleanCourierId);
+    const missionRef = activeDb.collection('priority_missions').doc(cleanDocId);
 
     const [deliverySnap, courierSnap, missionSnap] = await Promise.all([
       deliveryRef.get(),
@@ -6061,6 +6095,11 @@ app.post('/api/admin/deliveries/:orderId/assign', requireVerifiedUser as any, as
     const courierPhone = String(courierData.phone || '').trim();
     const nowIso = new Date().toISOString();
     const fee = Number(deliveryData.deliveryFee || 0);
+    const snapshots = await recomputeAssignedCourierSnapshots(activeDb, {
+      deliveryData,
+      courierUid: cleanCourierId,
+      courierData,
+    });
     const courierObj = {
       id: cleanCourierId,
       name: courierName,
@@ -6075,16 +6114,18 @@ app.post('/api/admin/deliveries/:orderId/assign', requireVerifiedUser as any, as
       etaMinutes: 10,
       status: 'en_course',
       priceFCFA: fee,
-      commissionFCFA: 0,
-      netEarningFCFA: fee,
+      commissionFCFA: snapshots.courierCommissionFCFA,
+      netEarningFCFA: snapshots.netCourierEarningFCFA,
       isKycVerified: true,
     };
 
-    const batch = firestoreAdmin.batch();
+    const batch = activeDb.batch();
     batch.update(deliveryRef, {
       courierId: cleanCourierId,
       courierName,
       courier: courierObj,
+      remunerationSnapshot: snapshots.remunerationSnapshot,
+      commissionSnapshot: snapshots.commissionSnapshot,
       status: 'assignee',
       dispatchState: 'assigned',
       targetCourierId: null,
@@ -6108,13 +6149,13 @@ app.post('/api/admin/deliveries/:orderId/assign', requireVerifiedUser as any, as
     }
 
     const notifId = `notif_assign_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
-    batch.set(firestoreAdmin.collection('notifications').doc(notifId), {
+    batch.set(activeDb.collection('notifications').doc(notifId), {
       id: notifId,
       senderId: callerUid,
       recipientId: cleanCourierId,
       type: 'order_assigned',
       title: `Nouvelle mission assignée (${deliveryData.id || cleanDocId})`,
-      message: `Course ${deliveryData.id || cleanDocId} : ${deliveryData.pickupLocation?.commune || 'Retrait'} → ${deliveryData.dropoffLocation?.commune || 'Destination'} (${fee.toLocaleString('fr-FR')} FCFA).`,
+      message: `Course ${deliveryData.id || cleanDocId} : ${deliveryData.pickupLocation?.commune || 'Retrait'} → ${deliveryData.dropoffLocation?.commune || 'Destination'} — Gain estimé : ${snapshots.netCourierEarningFCFA.toLocaleString('fr-FR')} FCFA (montant définitif confirmé au POD).`,
       orderId: String(deliveryData.id || cleanDocId),
       orderDocId: cleanDocId,
       actionView: 'livreur-missions',
@@ -6130,6 +6171,8 @@ app.post('/api/admin/deliveries/:orderId/assign', requireVerifiedUser as any, as
       success: true,
       orderId: deliveryData.id || cleanDocId,
       courier: courierObj,
+      remunerationSnapshot: snapshots.remunerationSnapshot,
+      commissionSnapshot: snapshots.commissionSnapshot,
     });
   } catch (err: any) {
     console.error('[ASSIGN DELIVERY ERROR]:', err?.message || err);
@@ -6690,11 +6733,72 @@ app.delete('/api/admin/deliveries/:orderId', requireAdminPermission('deliveries.
 
 app.post('/api/admin/directory/user', requireAdminAuthorization as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    if (!firestoreAdmin) {
+    const activeDb = getActiveDb();
+    if (!activeDb) {
       return res.status(503).json({ success: false, error: 'Firestore Admin SDK indisponible.' });
     }
+    const adminCtx = req.adminContext!;
     const body = req.body || {};
-    const role = body.role === 'livreur' ? 'livreur' : 'vendeur';
+    const requestedRoleRaw = body.role !== undefined ? String(body.role).trim().toLowerCase() : 'vendeur';
+    if (requestedRoleRaw !== 'livreur' && requestedRoleRaw !== 'vendeur') {
+      await recordAdminAuditLog(activeDb, {
+        adminUid: adminCtx.uid,
+        adminEmail: adminCtx.email,
+        adminRole: adminCtx.roleId || 'unknown',
+        category: 'rbac',
+        action: 'DIRECTORY_USER_CREATE_DENIED_ROLE',
+        targetType: 'user',
+        targetId: String(body.uid || body.id || 'unknown'),
+        newValue: { requestedRole: requestedRoleRaw },
+        result: 'denied',
+      });
+      return res.status(403).json({
+        success: false,
+        code: 'INVALID_DIRECTORY_ROLE',
+        error: 'Seuls les rôles livreur ou vendeur peuvent être créés via l’annuaire.',
+      });
+    }
+    const role: 'livreur' | 'vendeur' = requestedRoleRaw;
+    const requiredPermission = role === 'livreur' ? 'couriers.manage' : 'vendors.manage';
+    if (!hasAdminPermission(adminCtx, requiredPermission)) {
+      recordSecurityAnomaly(getClientIp(req), 'RBAC_PERMISSION_DENIED', `${adminCtx.email} (${adminCtx.roleId}) bloqué pour ${requiredPermission} sur POST /api/admin/directory/user`);
+      await recordAdminAuditLog(activeDb, {
+        adminUid: adminCtx.uid,
+        adminEmail: adminCtx.email,
+        adminRole: adminCtx.roleId || 'unknown',
+        category: 'rbac',
+        action: `PERMISSION_DENIED:${requiredPermission}`,
+        targetType: role === 'livreur' ? 'courier' : 'vendor',
+        targetId: String(body.uid || body.id || 'new'),
+        result: 'denied',
+      });
+      return res.status(403).json({
+        success: false,
+        code: 'RBAC_PERMISSION_DENIED',
+        requiredPermission,
+        error: `Permission insuffisante (${requiredPermission}) pour créer ce compte.`,
+      });
+    }
+
+    if (body.walletBalanceFCFA !== undefined && Number(body.walletBalanceFCFA) !== 0) {
+      await recordAdminAuditLog(activeDb, {
+        adminUid: adminCtx.uid,
+        adminEmail: adminCtx.email,
+        adminRole: adminCtx.roleId || 'admin',
+        category: 'finance',
+        action: 'DIRECTORY_WALLET_TAMPER_REJECTED',
+        targetType: role === 'livreur' ? 'courier' : 'vendor',
+        targetId: String(body.uid || body.id || 'new'),
+        newValue: { walletBalanceFCFA: body.walletBalanceFCFA },
+        result: 'denied',
+      });
+      return res.status(400).json({
+        success: false,
+        code: 'INITIAL_WALLET_BALANCE_FORBIDDEN',
+        error: 'Le solde initial d’un compte créé via l’annuaire doit être strictement nul (0 FCFA).',
+      });
+    }
+
     const uid = String(body.uid || body.id || `${role === 'livreur' ? 'c' : 'm'}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`)
       .trim()
       .replace(/[^a-zA-Z0-9_-]/g, '');
@@ -6702,8 +6806,60 @@ app.post('/api/admin/directory/user', requireAdminAuthorization as any, async (r
     if (!uid || fullName.length < 2) {
       return res.status(400).json({ success: false, error: 'Nom complet valide requis (min 2 caractères).' });
     }
+
+    const existingUserSnap = await activeDb.collection('users').doc(uid).get();
+    if (existingUserSnap.exists) {
+      await recordAdminAuditLog(activeDb, {
+        adminUid: adminCtx.uid,
+        adminEmail: adminCtx.email,
+        adminRole: adminCtx.roleId || 'admin',
+        category: role === 'livreur' ? 'courier' : 'vendor',
+        action: 'DIRECTORY_USER_CREATE_CONFLICT',
+        targetType: role === 'livreur' ? 'courier' : 'vendor',
+        targetId: uid,
+        result: 'denied',
+      });
+      return res.status(409).json({
+        success: false,
+        code: 'USER_ALREADY_EXISTS',
+        error: 'Un compte existe déjà avec cet identifiant.',
+      });
+    }
+
+    const requestedKycTrue =
+      body.isKycVerified === true ||
+      String(body.isKycVerified || '').trim().toLowerCase() === 'true' ||
+      body.isVerified === true ||
+      String(body.isVerified || '').trim().toLowerCase() === 'true' ||
+      (typeof body.kycStatus === 'string' && body.kycStatus.trim().toLowerCase() === 'valide');
+    let hasValidatedKycDossier = false;
+    if (requestedKycTrue) {
+      const kycSnap = await activeDb.collection('kyc').doc(uid).get();
+      const kycData = kycSnap.exists ? kycSnap.data() || {} : null;
+      hasValidatedKycDossier = Boolean(
+        kycData && (kycData.status === 'valide' || kycData.isApproved === true)
+      );
+      if (!hasValidatedKycDossier) {
+        await recordAdminAuditLog(activeDb, {
+          adminUid: adminCtx.uid,
+          adminEmail: adminCtx.email,
+          adminRole: adminCtx.roleId || 'admin',
+          category: 'kyc',
+          action: 'DIRECTORY_KYC_BYPASS_REJECTED',
+          targetType: role === 'livreur' ? 'courier' : 'vendor',
+          targetId: uid,
+          newValue: { isKycVerified: body.isKycVerified, isVerified: body.isVerified, kycStatus: body.kycStatus },
+          result: 'denied',
+        });
+        return res.status(403).json({
+          success: false,
+          code: 'KYC_VALIDATION_REQUIRED',
+          error: 'Impossible de définir isKycVerified: true sans validation préalable d’un dossier KYC.',
+        });
+      }
+    }
+
     const nowIso = new Date().toISOString();
-    const isVerified = Boolean(body.isKycVerified || body.isVerified);
     const docPayload: Record<string, any> = {
       uid,
       id: uid,
@@ -6712,8 +6868,8 @@ app.post('/api/admin/directory/user', requireAdminAuthorization as any, async (r
       email: String(body.email || '').trim().toLowerCase().slice(0, 128),
       phone: String(body.phone || '').trim().slice(0, 32),
       status: body.status || (role === 'livreur' ? 'en_ligne' : 'actif'),
-      isKycVerified: isVerified,
-      kycStatus: isVerified ? 'valide' : 'non_soumis',
+      isKycVerified: hasValidatedKycDossier,
+      kycStatus: hasValidatedKycDossier ? 'valide' : 'non_soumis',
       createdAt: body.createdAt || nowIso,
       updatedAt: nowIso,
       createdByAdmin: req.user?.email || req.user?.uid || 'admin',
@@ -6726,10 +6882,27 @@ app.post('/api/admin/directory/user', requireAdminAuthorization as any, async (r
     } else {
       docPayload.vehicleType = String(body.vehicle || body.vehicleType || 'Moto 125cc').trim().slice(0, 64);
       docPayload.locationCommune = String(body.zone || body.locationCommune || 'Cotonou').trim().slice(0, 128);
-      docPayload.walletBalanceFCFA = typeof body.walletBalanceFCFA === 'number' ? body.walletBalanceFCFA : 0;
+      docPayload.walletBalanceFCFA = 0;
     }
 
-    await firestoreAdmin.collection('users').doc(uid).set(docPayload, { merge: true });
+    await activeDb.collection('users').doc(uid).set(docPayload, { merge: true });
+    await recordAdminAuditLog(activeDb, {
+      adminUid: adminCtx.uid,
+      adminEmail: adminCtx.email,
+      adminRole: adminCtx.roleId || 'admin',
+      category: role === 'livreur' ? 'courier' : 'vendor',
+      action: 'DIRECTORY_USER_CREATED',
+      targetType: role === 'livreur' ? 'courier' : 'vendor',
+      targetId: uid,
+      newValue: {
+        role,
+        fullName: docPayload.fullName,
+        email: docPayload.email,
+        isKycVerified: docPayload.isKycVerified,
+        ...(role === 'livreur' ? { walletBalanceFCFA: 0 } : {}),
+      },
+      result: 'success',
+    });
     return res.status(201).json({ success: true, uid, user: docPayload });
   } catch (err: any) {
     console.error('[ADMIN DIRECTORY CREATE ERROR]:', err?.message || err);
@@ -6739,37 +6912,175 @@ app.post('/api/admin/directory/user', requireAdminAuthorization as any, async (r
 
 app.patch('/api/admin/directory/user/:uid', requireAdminAuthorization as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    if (!firestoreAdmin) {
+    const activeDb = getActiveDb();
+    if (!activeDb) {
       return res.status(503).json({ success: false, error: 'Firestore Admin SDK indisponible.' });
     }
+    const adminCtx = req.adminContext!;
     const uid = String(req.params.uid || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
     if (!uid) {
       return res.status(400).json({ success: false, error: 'Identifiant utilisateur requis.' });
     }
-    const allowedFields = [
-      'fullName', 'email', 'phone', 'status', 'isKycVerified', 'kycStatus',
-      'storeName', 'storeCommune', 'storeAddress', 'channel',
-      'vehicleType', 'vehiclePlate', 'locationCommune', 'preferredRateDiscountPercent',
-    ];
-    const patch: Record<string, any> = { updatedAt: new Date().toISOString() };
+
+    const userRef = activeDb.collection('users').doc(uid);
+    const existingSnap = await userRef.get();
+    if (!existingSnap.exists) {
+      return res.status(404).json({ success: false, error: 'Compte utilisateur introuvable.' });
+    }
+    const oldData = existingSnap.data() || {};
     const body = req.body || {};
-    for (const key of allowedFields) {
-      if (body[key] !== undefined) {
-        patch[key] = body[key];
+
+    if (oldData.role === 'admin' || String(body.role || '').trim().toLowerCase() === 'admin') {
+      await recordAdminAuditLog(activeDb, {
+        adminUid: adminCtx.uid,
+        adminEmail: adminCtx.email,
+        adminRole: adminCtx.roleId || 'unknown',
+        category: 'rbac',
+        action: 'DIRECTORY_ADMIN_MUTATION_DENIED',
+        targetType: 'user',
+        targetId: uid,
+        result: 'denied',
+      });
+      return res.status(403).json({
+        success: false,
+        code: 'ADMIN_MUTATION_FORBIDDEN',
+        error: 'Modification de compte administrateur interdite via cette route.',
+      });
+    }
+
+    const targetRole = oldData.role === 'livreur' ? 'livreur' : oldData.role === 'vendeur' ? 'vendeur' : null;
+    if (!targetRole) {
+      return res.status(403).json({ success: false, error: 'Rôle cible non géré par l’annuaire.' });
+    }
+    const requiredPermission = targetRole === 'livreur' ? 'couriers.manage' : 'vendors.manage';
+    if (!hasAdminPermission(adminCtx, requiredPermission)) {
+      recordSecurityAnomaly(getClientIp(req), 'RBAC_PERMISSION_DENIED', `${adminCtx.email} (${adminCtx.roleId}) bloqué pour ${requiredPermission} sur PATCH /api/admin/directory/user/${uid}`);
+      await recordAdminAuditLog(activeDb, {
+        adminUid: adminCtx.uid,
+        adminEmail: adminCtx.email,
+        adminRole: adminCtx.roleId || 'unknown',
+        category: 'rbac',
+        action: `PERMISSION_DENIED:${requiredPermission}`,
+        targetType: targetRole === 'livreur' ? 'courier' : 'vendor',
+        targetId: uid,
+        result: 'denied',
+      });
+      return res.status(403).json({
+        success: false,
+        code: 'RBAC_PERMISSION_DENIED',
+        requiredPermission,
+        error: `Permission insuffisante (${requiredPermission}) pour modifier ce compte.`,
+      });
+    }
+
+    if (body.walletBalanceFCFA !== undefined) {
+      await recordAdminAuditLog(activeDb, {
+        adminUid: adminCtx.uid,
+        adminEmail: adminCtx.email,
+        adminRole: adminCtx.roleId || 'admin',
+        category: 'finance',
+        action: 'DIRECTORY_WALLET_MUTATION_DENIED',
+        targetType: targetRole === 'livreur' ? 'courier' : 'vendor',
+        targetId: uid,
+        oldValue: { walletBalanceFCFA: oldData.walletBalanceFCFA ?? 0 },
+        newValue: { walletBalanceFCFA: body.walletBalanceFCFA },
+        result: 'denied',
+      });
+      return res.status(403).json({
+        success: false,
+        code: 'WALLET_MUTATION_FORBIDDEN',
+        error: 'La modification directe du solde portefeuille via l’annuaire est interdite. Utilisez le workflow portefeuille.',
+      });
+    }
+
+    const requestedKycTrue =
+      body.isKycVerified === true ||
+      String(body.isKycVerified || '').trim().toLowerCase() === 'true' ||
+      body.isVerified === true ||
+      String(body.isVerified || '').trim().toLowerCase() === 'true' ||
+      (typeof body.kycStatus === 'string' && body.kycStatus.trim().toLowerCase() === 'valide');
+    if (requestedKycTrue && oldData.isKycVerified !== true && oldData.kycStatus !== 'valide') {
+      const kycSnap = await activeDb.collection('kyc').doc(uid).get();
+      const kycData = kycSnap.exists ? kycSnap.data() || {} : null;
+      const hasValidatedKycDossier = Boolean(
+        kycData && (kycData.status === 'valide' || kycData.isApproved === true)
+      );
+      if (!hasValidatedKycDossier) {
+        await recordAdminAuditLog(activeDb, {
+          adminUid: adminCtx.uid,
+          adminEmail: adminCtx.email,
+          adminRole: adminCtx.roleId || 'admin',
+          category: 'kyc',
+          action: 'DIRECTORY_KYC_BYPASS_REJECTED',
+          targetType: targetRole === 'livreur' ? 'courier' : 'vendor',
+          targetId: uid,
+          oldValue: { isKycVerified: Boolean(oldData.isKycVerified), kycStatus: oldData.kycStatus || 'non_soumis' },
+          newValue: { isKycVerified: body.isKycVerified, isVerified: body.isVerified, kycStatus: body.kycStatus },
+          result: 'denied',
+        });
+        return res.status(403).json({
+          success: false,
+          code: 'KYC_VALIDATION_REQUIRED',
+          error: 'Impossible d’accorder la vérification KYC sans validation réelle d’un dossier KYC (/api/admin/kyc/decision).',
+        });
       }
     }
-    if (body.name && !patch.fullName) patch.fullName = String(body.name).trim().slice(0, 128);
-    if (body.managerName && !patch.fullName) patch.fullName = String(body.managerName).trim().slice(0, 128);
-    if (body.commune && !patch.storeCommune) patch.storeCommune = String(body.commune).trim().slice(0, 128);
-    if (body.address && !patch.storeAddress) patch.storeAddress = String(body.address).trim().slice(0, 256);
-    if (body.vehicle && !patch.vehicleType) patch.vehicleType = String(body.vehicle).trim().slice(0, 64);
-    if (body.zone && !patch.locationCommune) patch.locationCommune = String(body.zone).trim().slice(0, 128);
+
+    const allowedStringLimits: Record<string, number> = {
+      fullName: 128,
+      email: 128,
+      phone: 32,
+      status: 32,
+      kycStatus: 32,
+      storeName: 128,
+      storeCommune: 128,
+      storeAddress: 256,
+      channel: 64,
+      vehicleType: 64,
+      vehiclePlate: 32,
+      locationCommune: 128,
+    };
+    const patch: Record<string, any> = { updatedAt: new Date().toISOString() };
+    for (const [key, maxLen] of Object.entries(allowedStringLimits)) {
+      if (body[key] !== undefined && typeof body[key] === 'string') {
+        const val = body[key].trim().slice(0, maxLen);
+        patch[key] = key === 'email' || key === 'kycStatus' ? val.toLowerCase() : val;
+      }
+    }
+    if (typeof body.isKycVerified === 'boolean') {
+      patch.isKycVerified = body.isKycVerified;
+    }
+    if (typeof body.preferredRateDiscountPercent === 'number' && Number.isFinite(body.preferredRateDiscountPercent)) {
+      patch.preferredRateDiscountPercent = Math.min(100, Math.max(0, body.preferredRateDiscountPercent));
+    }
+    if (typeof body.name === 'string' && body.name.trim() && !patch.fullName) patch.fullName = body.name.trim().slice(0, 128);
+    if (typeof body.managerName === 'string' && body.managerName.trim() && !patch.fullName) patch.fullName = body.managerName.trim().slice(0, 128);
+    if (typeof body.commune === 'string' && body.commune.trim() && !patch.storeCommune) patch.storeCommune = body.commune.trim().slice(0, 128);
+    if (typeof body.address === 'string' && body.address.trim() && !patch.storeAddress) patch.storeAddress = body.address.trim().slice(0, 256);
+    if (typeof body.vehicle === 'string' && body.vehicle.trim() && !patch.vehicleType) patch.vehicleType = body.vehicle.trim().slice(0, 64);
+    if (typeof body.zone === 'string' && body.zone.trim() && !patch.locationCommune) patch.locationCommune = body.zone.trim().slice(0, 128);
     if (typeof body.isVerified === 'boolean' && patch.isKycVerified === undefined) {
       patch.isKycVerified = body.isVerified;
       patch.kycStatus = body.isVerified ? 'valide' : 'non_soumis';
     }
 
-    await firestoreAdmin.collection('users').doc(uid).set(patch, { merge: true });
+    await userRef.set(patch, { merge: true });
+    await recordAdminAuditLog(activeDb, {
+      adminUid: adminCtx.uid,
+      adminEmail: adminCtx.email,
+      adminRole: adminCtx.roleId || 'admin',
+      category: targetRole === 'livreur' ? 'courier' : 'vendor',
+      action: 'DIRECTORY_USER_UPDATED',
+      targetType: targetRole === 'livreur' ? 'courier' : 'vendor',
+      targetId: uid,
+      oldValue: {
+        fullName: oldData.fullName,
+        status: oldData.status,
+        isKycVerified: Boolean(oldData.isKycVerified),
+      },
+      newValue: patch,
+      result: 'success',
+    });
     return res.json({ success: true, uid, updated: patch });
   } catch (err: any) {
     console.error('[ADMIN DIRECTORY UPDATE ERROR]:', err?.message || err);
@@ -6779,15 +7090,80 @@ app.patch('/api/admin/directory/user/:uid', requireAdminAuthorization as any, as
 
 app.delete('/api/admin/directory/user/:uid', requireAdminAuthorization as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    if (!firestoreAdmin) {
+    const activeDb = getActiveDb();
+    if (!activeDb) {
       return res.status(503).json({ success: false, error: 'Firestore Admin SDK indisponible.' });
     }
+    const adminCtx = req.adminContext!;
     const uid = String(req.params.uid || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
     if (!uid) {
       return res.status(400).json({ success: false, error: 'Identifiant utilisateur requis.' });
     }
-    await firestoreAdmin.collection('users').doc(uid).delete();
-    await firestoreAdmin.collection('kyc').doc(uid).delete().catch(() => {});
+    const userRef = activeDb.collection('users').doc(uid);
+    const existingSnap = await userRef.get();
+    if (!existingSnap.exists) {
+      return res.status(404).json({ success: false, error: 'Compte utilisateur introuvable.' });
+    }
+    const oldData = existingSnap.data() || {};
+    if (oldData.role === 'admin') {
+      await recordAdminAuditLog(activeDb, {
+        adminUid: adminCtx.uid,
+        adminEmail: adminCtx.email,
+        adminRole: adminCtx.roleId || 'unknown',
+        category: 'rbac',
+        action: 'DIRECTORY_ADMIN_DELETE_DENIED',
+        targetType: 'user',
+        targetId: uid,
+        result: 'denied',
+      });
+      return res.status(403).json({
+        success: false,
+        code: 'ADMIN_DELETE_FORBIDDEN',
+        error: 'Suppression d’un compte administrateur interdite.',
+      });
+    }
+    const targetRole = oldData.role === 'livreur' ? 'livreur' : oldData.role === 'vendeur' ? 'vendeur' : null;
+    if (!targetRole) {
+      return res.status(403).json({ success: false, error: 'Rôle cible non géré par l’annuaire.' });
+    }
+    const requiredPermission = targetRole === 'livreur' ? 'couriers.manage' : 'vendors.manage';
+    if (!hasAdminPermission(adminCtx, requiredPermission)) {
+      recordSecurityAnomaly(getClientIp(req), 'RBAC_PERMISSION_DENIED', `${adminCtx.email} (${adminCtx.roleId}) bloqué pour ${requiredPermission} sur DELETE /api/admin/directory/user/${uid}`);
+      await recordAdminAuditLog(activeDb, {
+        adminUid: adminCtx.uid,
+        adminEmail: adminCtx.email,
+        adminRole: adminCtx.roleId || 'unknown',
+        category: 'rbac',
+        action: `PERMISSION_DENIED:${requiredPermission}`,
+        targetType: targetRole === 'livreur' ? 'courier' : 'vendor',
+        targetId: uid,
+        result: 'denied',
+      });
+      return res.status(403).json({
+        success: false,
+        code: 'RBAC_PERMISSION_DENIED',
+        requiredPermission,
+        error: `Permission insuffisante (${requiredPermission}) pour supprimer ce compte.`,
+      });
+    }
+
+    await userRef.delete();
+    await activeDb.collection('kyc').doc(uid).delete().catch(() => {});
+    await recordAdminAuditLog(activeDb, {
+      adminUid: adminCtx.uid,
+      adminEmail: adminCtx.email,
+      adminRole: adminCtx.roleId || 'admin',
+      category: targetRole === 'livreur' ? 'courier' : 'vendor',
+      action: 'DIRECTORY_USER_DELETED',
+      targetType: targetRole === 'livreur' ? 'courier' : 'vendor',
+      targetId: uid,
+      oldValue: {
+        role: targetRole,
+        fullName: oldData.fullName || oldData.storeName || uid,
+        email: oldData.email || '',
+      },
+      result: 'success',
+    });
     return res.json({ success: true, deletedUid: uid });
   } catch (err: any) {
     console.error('[ADMIN DIRECTORY DELETE ERROR]:', err?.message || err);
@@ -7691,63 +8067,89 @@ app.patch('/api/deliveries/:orderId', requireVerifiedUser as any, async (req: Au
       requestedAdminStatus = body.status;
     }
 
-    const financials = await computeAuthoritativeOrderFinancials(activeDb, {
-      distanceKm: validatedRoute.distanceKm,
-      isFragile: nextIsFragile,
-      itemWeightKg: nextWeight,
-      deliveryType: nextDeliveryType,
-      vehicleCategory: nextVehicleCategory,
-      promoCode: nextPromoCode,
-      merchantId: String(orderData.merchantId || callerUid),
-      courierId: orderData.courierId ? String(orderData.courierId) : undefined,
-    });
+    const isAdminStatusOrNoteOnlyPatch =
+      isAdmin &&
+      orderData.status !== 'livree' &&
+      (adminStatusChanged || typeof body.statusNote === 'string') &&
+      body.clientName === undefined &&
+      body.clientPhone === undefined &&
+      body.itemDescription === undefined &&
+      body.pickupLocation === undefined &&
+      body.dropoffLocation === undefined &&
+      body.itemValueCOD === undefined &&
+      body.itemWeightKg === undefined &&
+      body.isFragile === undefined &&
+      body.deliveryType === undefined &&
+      body.vehicleCategory === undefined &&
+      body.promoCode === undefined &&
+      body.deliveryFee === undefined;
 
-    let finalFee = financials.pricingSnapshot.finalDeliveryFeeFCFA;
+    let finalFee = Math.max(0, Math.round(Number(orderData.deliveryFee || 0)));
     let adminManualFeeApplied = false;
-    if (isAdmin && body.deliveryFee !== undefined && orderData.status !== 'livree') {
-      const parsedFee = Math.round(Number(body.deliveryFee));
-      if (!Number.isFinite(parsedFee) || parsedFee < 100 || parsedFee > 500_000) {
-        return res.status(400).json({ success: false, error: 'Tarif administratif invalide (100 - 500 000 FCFA).' });
-      }
-      finalFee = parsedFee;
-      adminManualFeeApplied = true;
-    }
-
-    const totalCustomerPayable = nextCod + finalFee;
     const nowEpoch = Date.now();
     const isCompletedLocked = orderData.status === 'livree';
-    const patch: Record<string, any> = isCompletedLocked
-      ? {
-          clientName: nextClientName,
-          clientPhone: nextClientPhone,
-          itemDescription: nextItemDesc,
-          updatedAt: nowEpoch,
+    let patch: Record<string, any>;
+
+    if (isCompletedLocked) {
+      patch = {
+        clientName: nextClientName,
+        clientPhone: nextClientPhone,
+        itemDescription: nextItemDesc,
+        updatedAt: nowEpoch,
+      };
+    } else if (isAdminStatusOrNoteOnlyPatch) {
+      patch = {
+        updatedAt: nowEpoch,
+      };
+    } else {
+      const financials = await computeAuthoritativeOrderFinancials(activeDb, {
+        distanceKm: validatedRoute.distanceKm,
+        isFragile: nextIsFragile,
+        itemWeightKg: nextWeight,
+        deliveryType: nextDeliveryType,
+        vehicleCategory: nextVehicleCategory,
+        promoCode: nextPromoCode,
+        merchantId: String(orderData.merchantId || callerUid),
+        courierId: orderData.courierId ? String(orderData.courierId) : undefined,
+      });
+
+      finalFee = financials.pricingSnapshot.finalDeliveryFeeFCFA;
+      if (isAdmin && body.deliveryFee !== undefined) {
+        const parsedFee = Math.round(Number(body.deliveryFee));
+        if (!Number.isFinite(parsedFee) || parsedFee < 100 || parsedFee > 500_000) {
+          return res.status(400).json({ success: false, error: 'Tarif administratif invalide (100 - 500 000 FCFA).' });
         }
-      : {
-          clientName: nextClientName,
-          clientPhone: nextClientPhone,
-          itemDescription: nextItemDesc,
-          pickupLocation: validatedRoute.pickupLocation,
-          dropoffLocation: validatedRoute.dropoffLocation,
-          distanceKm: validatedRoute.distanceKm,
-          itemWeightKg: nextWeight,
-          isFragile: nextIsFragile,
-          itemValueCOD: nextCod,
-          deliveryFee: finalFee,
-          totalCustomerPayable,
-          deliveryType: nextDeliveryType,
-          vehicleCategory: nextVehicleCategory,
-          ...(typeof nextPromoCode === 'string' ? { promoCode: nextPromoCode || null } : {}),
-          promoDiscountFCFA: financials.pricingSnapshot.promoDiscountFCFA,
-          pricingSnapshot: {
-            ...financials.pricingSnapshot,
-            finalDeliveryFeeFCFA: finalFee,
-            ...(adminManualFeeApplied ? { adminManualOverride: true } : {}),
-          },
-          remunerationSnapshot: financials.remunerationSnapshot,
-          commissionSnapshot: financials.commissionSnapshot,
-          updatedAt: nowEpoch,
-        };
+        finalFee = parsedFee;
+        adminManualFeeApplied = true;
+      }
+
+      const totalCustomerPayable = nextCod + finalFee;
+      patch = {
+        clientName: nextClientName,
+        clientPhone: nextClientPhone,
+        itemDescription: nextItemDesc,
+        pickupLocation: validatedRoute.pickupLocation,
+        dropoffLocation: validatedRoute.dropoffLocation,
+        distanceKm: validatedRoute.distanceKm,
+        itemWeightKg: nextWeight,
+        isFragile: nextIsFragile,
+        itemValueCOD: nextCod,
+        deliveryFee: finalFee,
+        totalCustomerPayable,
+        deliveryType: nextDeliveryType,
+        vehicleCategory: nextVehicleCategory,
+        ...(typeof nextPromoCode === 'string' ? { promoCode: nextPromoCode || null } : {}),
+        promoDiscountFCFA: financials.pricingSnapshot.promoDiscountFCFA,
+        pricingSnapshot: {
+          ...financials.pricingSnapshot,
+          finalDeliveryFeeFCFA: finalFee,
+          ...(adminManualFeeApplied ? { adminManualOverride: true } : {}),
+        },
+        remunerationSnapshot: financials.remunerationSnapshot,
+        commissionSnapshot: financials.commissionSnapshot,
+        updatedAt: nowEpoch,
+      };
+    }
     if (adminStatusChanged && requestedAdminStatus) {
       patch.status = requestedAdminStatus;
     }
@@ -8442,6 +8844,94 @@ app.patch('/api/admin/merchants/:uid', requireAdminPermission('vendors.manage') 
     const oldData = snap.data() || {};
     const body = req.body || {};
 
+    if (oldData.role === 'admin' || String(body.role || '').trim().toLowerCase() === 'admin') {
+      await recordAdminAuditLog(activeDb, {
+        adminUid: req.adminContext!.uid,
+        adminEmail: req.adminContext!.email,
+        adminRole: req.adminContext!.roleId || 'admin',
+        category: 'rbac',
+        action: 'VENDOR_ROUTE_ADMIN_MUTATION_DENIED',
+        targetType: 'user',
+        targetId: uid,
+        result: 'denied',
+      });
+      return res.status(403).json({
+        success: false,
+        code: 'ADMIN_MUTATION_FORBIDDEN',
+        error: 'Modification d’un compte administrateur interdite via la route vendeur.',
+      });
+    }
+    if (oldData.role !== 'vendeur') {
+      await recordAdminAuditLog(activeDb, {
+        adminUid: req.adminContext!.uid,
+        adminEmail: req.adminContext!.email,
+        adminRole: req.adminContext!.roleId || 'admin',
+        category: 'rbac',
+        action: 'VENDOR_ROUTE_ROLE_MISMATCH_DENIED',
+        targetType: 'user',
+        targetId: uid,
+        oldValue: { role: oldData.role || null },
+        result: 'denied',
+      });
+      return res.status(403).json({
+        success: false,
+        code: 'INVALID_TARGET_ROLE',
+        error: 'Ce compte n’est pas un compte vendeur.',
+      });
+    }
+    if (body.walletBalanceFCFA !== undefined) {
+      await recordAdminAuditLog(activeDb, {
+        adminUid: req.adminContext!.uid,
+        adminEmail: req.adminContext!.email,
+        adminRole: req.adminContext!.roleId || 'admin',
+        category: 'finance',
+        action: 'VENDOR_WALLET_MUTATION_DENIED',
+        targetType: 'vendor',
+        targetId: uid,
+        oldValue: { walletBalanceFCFA: oldData.walletBalanceFCFA ?? 0 },
+        newValue: { walletBalanceFCFA: body.walletBalanceFCFA },
+        result: 'denied',
+      });
+      return res.status(403).json({
+        success: false,
+        code: 'WALLET_MUTATION_FORBIDDEN',
+        error: 'La modification directe du solde portefeuille est interdite via cette route.',
+      });
+    }
+
+    const requestedKycTrue =
+      body.isKycVerified === true ||
+      String(body.isKycVerified || '').trim().toLowerCase() === 'true' ||
+      body.isVerified === true ||
+      String(body.isVerified || '').trim().toLowerCase() === 'true' ||
+      (typeof body.kycStatus === 'string' && body.kycStatus.trim().toLowerCase() === 'valide');
+    if (requestedKycTrue && oldData.isKycVerified !== true && oldData.kycStatus !== 'valide') {
+      const kycSnap = await activeDb.collection('kyc').doc(uid).get();
+      const kycData = kycSnap.exists ? kycSnap.data() || {} : null;
+      const hasValidatedKycDossier = Boolean(
+        kycData && (kycData.status === 'valide' || kycData.isApproved === true)
+      );
+      if (!hasValidatedKycDossier) {
+        await recordAdminAuditLog(activeDb, {
+          adminUid: req.adminContext!.uid,
+          adminEmail: req.adminContext!.email,
+          adminRole: req.adminContext!.roleId || 'admin',
+          category: 'kyc',
+          action: 'VENDOR_KYC_BYPASS_REJECTED',
+          targetType: 'vendor',
+          targetId: uid,
+          oldValue: { isKycVerified: Boolean(oldData.isKycVerified), kycStatus: oldData.kycStatus || 'non_soumis' },
+          newValue: { isKycVerified: body.isKycVerified, isVerified: body.isVerified, kycStatus: body.kycStatus },
+          result: 'denied',
+        });
+        return res.status(403).json({
+          success: false,
+          code: 'KYC_VALIDATION_REQUIRED',
+          error: 'Impossible d’accorder la vérification KYC sans dossier KYC validé (/api/admin/kyc/decision).',
+        });
+      }
+    }
+
     const nowIso = new Date().toISOString();
     const patch: Record<string, any> = { updatedAt: nowIso };
     if (typeof body.storeName === 'string' && body.storeName.trim()) patch.storeName = body.storeName.trim().slice(0, 128);
@@ -8454,9 +8944,15 @@ app.patch('/api/admin/merchants/:uid', requireAdminPermission('vendors.manage') 
     if (typeof body.address === 'string') patch.storeAddress = body.address.trim().slice(0, 256);
     if (typeof body.storeAddress === 'string') patch.storeAddress = body.storeAddress.trim().slice(0, 256);
     if (typeof body.channel === 'string') patch.channel = body.channel;
-    if (typeof body.isVerified === 'boolean') {
-      patch.isKycVerified = body.isVerified;
-      patch.kycStatus = body.isVerified ? 'valide' : 'non_soumis';
+    const requestedVerifiedBool =
+      typeof body.isKycVerified === 'boolean'
+        ? body.isKycVerified
+        : typeof body.isVerified === 'boolean'
+        ? body.isVerified
+        : undefined;
+    if (typeof requestedVerifiedBool === 'boolean') {
+      patch.isKycVerified = requestedVerifiedBool;
+      patch.kycStatus = requestedVerifiedBool ? 'valide' : 'non_soumis';
     }
     if (typeof body.preferredRateDiscountPercent === 'number') {
       patch.preferredRateDiscountPercent = Math.max(0, Math.min(50, body.preferredRateDiscountPercent));
@@ -8510,6 +9006,7 @@ app.patch('/api/admin/merchants/:uid', requireAdminPermission('vendors.manage') 
       oldValue: { status: oldData.status, accountStatus: oldData.accountStatus, storeName: oldData.storeName },
       newValue: { status: patch.status || oldData.status, accountStatus: patch.accountStatus, storeName: patch.storeName },
       reason: typeof body.reason === 'string' ? body.reason : undefined,
+      result: 'success',
     });
 
     if (requestedAccountStatus && oldData.email) {
@@ -8567,11 +9064,11 @@ app.get('/api/admin/couriers/:uid/details', requireAdminPermission('couriers.rea
 
     if (!userSnap.exists) return res.status(404).json({ success: false, error: 'Livreur introuvable.' });
     const courier = { id: uid, ...(userSnap.data() || {}) };
-    const orders: any[] = [];
+    const ordersWithDocId: any[] = [];
     deliveriesSnap.forEach((d: any) => {
       const data = d.data() || {};
       if (getAssignedCourierIdFromOrder(data) === uid) {
-        orders.push({ id: data.id || d.id, ...data });
+        ordersWithDocId.push({ _docId: d.id, id: data.id || d.id, ...data });
       }
     });
 
@@ -8581,33 +9078,24 @@ app.get('/api/admin/couriers/:uid/details', requireAdminPermission('couriers.rea
         const data = t.data() || {};
         if (data.uid === uid) ledger.push({ id: t.id, ...data });
       });
+    } else if (Array.isArray((txSnap as any)?.docs)) {
+      for (const t of (txSnap as any).docs) {
+        const data = t.data() || {};
+        if (data.uid === uid) ledger.push({ id: t.id, ...data });
+      }
     }
 
-    const completedDeliveries = orders.filter((o) => o.status === 'livree').length;
-    const cancelledOrFailedDeliveries = orders.filter((o) => o.status === 'echec').length;
-    const totalEarningsFCFA = orders
-      .filter((o) => o.status === 'livree')
-      .reduce((acc, o) => acc + Number(o.remunerationSnapshot?.netCourierEarningFCFA ?? o.deliveryFee ?? 0), 0);
-    const totalCommissionPaid = orders
-      .filter((o) => o.status === 'livree')
-      .reduce(
-        (acc, o) =>
-          acc + Number(o.commissionSnapshot?.platformCommissionFCFA ?? o.remunerationSnapshot?.platformCommissionFCFA ?? 0),
-        0
-      );
+    const computedStats = computeCourierDetailStats(ordersWithDocId, ledger);
+    const sanitizedOrders = ordersWithDocId.slice(0, 50).map(({ _docId, ...rest }) => rest);
 
     return res.json({
       success: true,
       courier,
       stats: {
-        totalMissions: orders.length,
-        completedDeliveries,
-        cancelledOrFailedDeliveries,
-        totalEarningsFCFA,
-        totalCommissionPaid,
+        ...computedStats,
         walletBalanceFCFA: Number(courier.walletBalanceFCFA || 0),
       },
-      orders: orders.slice(0, 50),
+      orders: sanitizedOrders,
       walletTransactions: ledger.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 40),
     });
   } catch (err: any) {
@@ -8627,6 +9115,84 @@ app.patch('/api/admin/couriers/:uid', requireAdminPermission('couriers.manage') 
     if (!snap.exists) return res.status(404).json({ success: false, error: 'Compte livreur introuvable.' });
     const oldData = snap.data() || {};
     const body = req.body || {};
+
+    if (oldData.role === 'admin' || String(body.role || '').trim().toLowerCase() === 'admin') {
+      await recordAdminAuditLog(activeDb, {
+        adminUid: req.adminContext!.uid,
+        adminEmail: req.adminContext!.email,
+        adminRole: req.adminContext!.roleId || 'admin',
+        category: 'rbac',
+        action: 'COURIER_ROUTE_ADMIN_MUTATION_DENIED',
+        targetType: 'user',
+        targetId: uid,
+        result: 'denied',
+      });
+      return res.status(403).json({
+        success: false,
+        code: 'ADMIN_MUTATION_FORBIDDEN',
+        error: 'Modification d’un compte administrateur interdite via la route livreur.',
+      });
+    }
+    if (oldData.role !== 'livreur') {
+      await recordAdminAuditLog(activeDb, {
+        adminUid: req.adminContext!.uid,
+        adminEmail: req.adminContext!.email,
+        adminRole: req.adminContext!.roleId || 'admin',
+        category: 'rbac',
+        action: 'COURIER_ROUTE_ROLE_MISMATCH_DENIED',
+        targetType: 'user',
+        targetId: uid,
+        oldValue: { role: oldData.role || null },
+        result: 'denied',
+      });
+      return res.status(403).json({
+        success: false,
+        code: 'INVALID_TARGET_ROLE',
+        error: 'Ce compte n’est pas un compte livreur.',
+      });
+    }
+    if (body.walletBalanceFCFA !== undefined) {
+      await recordAdminAuditLog(activeDb, {
+        adminUid: req.adminContext!.uid,
+        adminEmail: req.adminContext!.email,
+        adminRole: req.adminContext!.roleId || 'admin',
+        category: 'finance',
+        action: 'COURIER_WALLET_MUTATION_DENIED',
+        targetType: 'courier',
+        targetId: uid,
+        oldValue: { walletBalanceFCFA: oldData.walletBalanceFCFA ?? 0 },
+        newValue: { walletBalanceFCFA: body.walletBalanceFCFA },
+        result: 'denied',
+      });
+      return res.status(403).json({
+        success: false,
+        code: 'WALLET_MUTATION_FORBIDDEN',
+        error: 'La modification directe du solde portefeuille est interdite via cette route.',
+      });
+    }
+    const requestedCourierKycTrue =
+      body.isKycVerified === true ||
+      String(body.isKycVerified || '').trim().toLowerCase() === 'true' ||
+      body.isVerified === true ||
+      String(body.isVerified || '').trim().toLowerCase() === 'true' ||
+      (typeof body.kycStatus === 'string' && body.kycStatus.trim().toLowerCase() === 'valide');
+    if (requestedCourierKycTrue && oldData.isKycVerified !== true && oldData.kycStatus !== 'valide') {
+      await recordAdminAuditLog(activeDb, {
+        adminUid: req.adminContext!.uid,
+        adminEmail: req.adminContext!.email,
+        adminRole: req.adminContext!.roleId || 'admin',
+        category: 'kyc',
+        action: 'COURIER_KYC_BYPASS_REJECTED',
+        targetType: 'courier',
+        targetId: uid,
+        result: 'denied',
+      });
+      return res.status(403).json({
+        success: false,
+        code: 'KYC_VALIDATION_REQUIRED',
+        error: 'La validation KYC d’un livreur doit passer exclusivement par /api/admin/kyc/decision.',
+      });
+    }
 
     const nowIso = new Date().toISOString();
     const patch: Record<string, any> = { updatedAt: nowIso };
@@ -8685,6 +9251,7 @@ app.patch('/api/admin/couriers/:uid', requireAdminPermission('couriers.manage') 
       oldValue: { status: oldData.status, accountStatus: oldData.accountStatus },
       newValue: { status: patch.status || oldData.status, accountStatus: patch.accountStatus },
       reason: typeof body.reason === 'string' ? body.reason : undefined,
+      result: 'success',
     });
 
     if (requestedAccountStatus && oldData.email) {
@@ -8737,6 +9304,13 @@ app.put('/api/admin/couriers/:uid/remuneration', requireAdminPermission('courier
     const snap = await userRef.get();
     if (!snap.exists) return res.status(404).json({ success: false, error: 'Livreur introuvable.' });
     const oldData = snap.data() || {};
+    if (oldData.role === 'admin' || oldData.role !== 'livreur') {
+      return res.status(403).json({
+        success: false,
+        code: 'INVALID_TARGET_ROLE',
+        error: 'La rémunération individuelle ne peut être configurée que pour un compte livreur.',
+      });
+    }
     const body = req.body || {};
     const useGeneralTariff = body.useGeneralTariff !== false;
 
@@ -8967,6 +9541,12 @@ app.post('/api/admin/deliveries/:orderId/reassign', requireAdminPermission('deli
 
     const courierName = String(courierData.fullName || courierData.name || 'Coursier LivraLink').trim();
     const nowIso = new Date().toISOString();
+    const fee = Number(deliveryData.deliveryFee || 0);
+    const snapshots = await recomputeAssignedCourierSnapshots(activeDb, {
+      deliveryData,
+      courierUid: cleanCourierId,
+      courierData,
+    });
     const courierObj = {
       id: cleanCourierId,
       name: courierName,
@@ -8980,27 +9560,26 @@ app.post('/api/admin/deliveries/:orderId/reassign', requireAdminPermission('deli
       distanceKm: 1,
       etaMinutes: 10,
       status: 'en_course',
-      priceFCFA: Number(deliveryData.deliveryFee || 0),
-      commissionFCFA: 0,
-      netEarningFCFA: Number(deliveryData.deliveryFee || 0),
+      priceFCFA: fee,
+      commissionFCFA: snapshots.courierCommissionFCFA,
+      netEarningFCFA: snapshots.netCourierEarningFCFA,
       isKycVerified: true,
     };
 
-    await deliveryRef.set(
-      {
-        courierId: cleanCourierId,
-        courierName,
-        courier: courierObj,
-        status: 'assignee',
-        dispatchState: 'assigned',
-        targetCourierId: null,
-        reassignedAt: nowIso,
-        reassignedReason: reason,
-        statusNote: `Réattribuée à ${courierName} : ${reason}`,
-        updatedAt: nowIso,
-      },
-      { merge: true }
-    );
+    await deliveryRef.update({
+      courierId: cleanCourierId,
+      courierName,
+      courier: courierObj,
+      remunerationSnapshot: snapshots.remunerationSnapshot,
+      commissionSnapshot: snapshots.commissionSnapshot,
+      status: 'assignee',
+      dispatchState: 'assigned',
+      targetCourierId: null,
+      reassignedAt: nowIso,
+      reassignedReason: reason,
+      statusNote: `Réattribuée à ${courierName} : ${reason}`,
+      updatedAt: nowIso,
+    });
 
     await activeDb.collection('priority_missions').doc(cleanDocId).set(
       {
@@ -9022,11 +9601,22 @@ app.post('/api/admin/deliveries/:orderId/reassign', requireAdminPermission('deli
       targetType: 'delivery',
       targetId: cleanDocId,
       oldValue: { courierId: deliveryData.courierId || null, courierName: deliveryData.courierName || null },
-      newValue: { courierId: cleanCourierId, courierName },
+      newValue: {
+        courierId: cleanCourierId,
+        courierName,
+        netCourierEarningFCFA: snapshots.netCourierEarningFCFA,
+        usedGeneralTariff: snapshots.remunerationSnapshot.usedGeneralTariff,
+      },
       reason,
     });
 
-    return res.json({ success: true, orderId: deliveryData.id || cleanDocId, courier: courierObj });
+    return res.json({
+      success: true,
+      orderId: deliveryData.id || cleanDocId,
+      courier: courierObj,
+      remunerationSnapshot: snapshots.remunerationSnapshot,
+      commissionSnapshot: snapshots.commissionSnapshot,
+    });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: 'Erreur lors de la réattribution de la course.' });
   }
@@ -9140,212 +9730,87 @@ app.get('/api/admin/finance/summary', requireAdminPermission('finance.read') as 
     const activeDb = getActiveDb();
     if (!activeDb) return res.status(503).json({ success: false, error: 'Firestore Admin SDK indisponible.' });
 
-    const [deliveriesSnap, txSnap, refundsSnap, cfgRes] = await Promise.all([
+    const [deliveriesSnap, txSnap, refundsSnap, usersSnap, cfgRes] = await Promise.all([
       activeDb.collection('deliveries').get(),
       activeDb.collection('wallet_transactions').get().catch(() => ({ forEach: () => {} })),
       activeDb.collection('refunds').get().catch(() => ({ forEach: () => {} })),
+      activeDb.collection('users').get().catch(() => ({ forEach: () => {} })),
       loadPlatformConfigBundle(activeDb),
     ]);
 
-    const transactions: any[] = [];
-    let payoutsSucceeded = 0;
-    let payoutsPending = 0;
-    let payoutsFailed = 0;
-    const ledgerCommissionsByOrderDocId = new Map<string, number>();
-    let unlinkedLedgerCommissions = 0;
-
-    if (typeof (txSnap as any).forEach === 'function') {
-      (txSnap as any).forEach((t: any) => {
-        const raw = t.data() || {};
-        const inferredDirection =
-          raw.direction === 'credit' || raw.direction === 'debit'
-            ? raw.direction
-            : raw.type === 'payout_debit' || raw.type === 'payout' || raw.type === 'withdrawal' || raw.type === 'admin_debit'
-            ? 'debit'
-            : 'credit';
-        const tx = {
-          id: t.id,
-          ...raw,
-          direction: inferredDirection,
-          createdAtIso:
-            raw.createdAtIso ||
-            (typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt)
-              ? new Date(raw.createdAt).toISOString()
-              : ''),
-        };
-        transactions.push(tx);
-        const amt = Math.max(0, Number(tx.amountFCFA || 0));
-        if (tx.type === 'payout' || tx.type === 'withdrawal' || tx.type === 'payout_debit') {
-          if (tx.status === 'succeeded' || tx.status === 'completed' || tx.status === 'committed') payoutsSucceeded += amt;
-          else if (tx.status === 'failed' || tx.status === 'compensated' || tx.status === 'reversed') payoutsFailed += amt;
-          else payoutsPending += amt;
-        }
-        if (
-          tx.type === 'platform_commission' &&
-          tx.status !== 'failed' &&
-          tx.status !== 'reversed' &&
-          tx.status !== 'compensated'
-        ) {
-          const orderDocKey = typeof raw.orderDocId === 'string' && raw.orderDocId.trim() ? raw.orderDocId.trim() : '';
-          if (orderDocKey) {
-            ledgerCommissionsByOrderDocId.set(
-              orderDocKey,
-              (ledgerCommissionsByOrderDocId.get(orderDocKey) || 0) + amt
-            );
-          } else {
-            unlinkedLedgerCommissions += amt;
-          }
-        }
+    const usersById = new Map<string, Record<string, any>>();
+    if (typeof (usersSnap as any)?.forEach === 'function') {
+      (usersSnap as any).forEach((u: any) => {
+        usersById.set(u.id, u.data() || {});
       });
+    } else if (Array.isArray((usersSnap as any)?.docs)) {
+      for (const u of (usersSnap as any).docs) {
+        usersById.set(u.id, u.data() || {});
+      }
     }
 
-    let totalTurnoverCOD = 0;
-    let totalDeliveryFees = 0;
-    let totalAllOrdersCOD = 0;
-    let totalAllDeliveryFees = 0;
-    let totalPlatformCommissions = unlinkedLedgerCommissions;
-    let estimatedPlatformCommissions = 0;
-    let totalVendorCommissions = 0;
-    let estimatedVendorCommissions = 0;
-    let totalServiceFees = 0;
-    let estimatedServiceFees = 0;
-    let totalCourierEarnings = 0;
-    let deliveredCount = 0;
-    const deliveryStatusByDocId = new Map<string, string>();
-    const activeNonTerminalStatuses = new Set([
-      'en_attente',
-      'assignee',
-      'acceptee',
-      'colis_recupere',
-      'en_cours',
-    ]);
+    const transactions: any[] = [];
+    const collectTx = (t: any) => {
+      const raw = t.data() || {};
+      const inferredDirection =
+        raw.direction === 'credit' || raw.direction === 'debit'
+          ? raw.direction
+          : raw.type === 'payout_debit' || raw.type === 'payout' || raw.type === 'withdrawal' || raw.type === 'admin_debit'
+          ? 'debit'
+          : 'credit';
+      transactions.push({
+        id: t.id,
+        ...raw,
+        direction: inferredDirection,
+        createdAtIso:
+          raw.createdAtIso ||
+          (typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt)
+            ? new Date(raw.createdAt).toISOString()
+            : ''),
+      });
+    };
+    if (typeof (txSnap as any)?.forEach === 'function') {
+      (txSnap as any).forEach(collectTx);
+    } else if (Array.isArray((txSnap as any)?.docs)) {
+      for (const t of (txSnap as any).docs) collectTx(t);
+    }
 
-    deliveriesSnap.forEach((d: any) => {
-      const o = d.data() || {};
-      const fee = Math.max(0, Number(o.deliveryFee || 0));
-      const cod = Math.max(0, Number(o.itemValueCOD || 0));
-      const st = String(o.status || '');
-      deliveryStatusByDocId.set(d.id, st);
-      totalAllDeliveryFees += fee;
-      totalAllOrdersCOD += cod;
-
-      if (st === 'livree') {
-        deliveredCount += 1;
-        totalTurnoverCOD += cod;
-        totalDeliveryFees += fee;
-
-        let confirmedComm = 0;
-        if (ledgerCommissionsByOrderDocId.has(d.id)) {
-          confirmedComm = ledgerCommissionsByOrderDocId.get(d.id)!;
-        } else if (o.commissionSnapshot?.calculatedOnConfirmation === true) {
-          confirmedComm =
-            o.commissionSnapshot.commissionEnabled === false
-              ? 0
-              : Math.max(0, Number(o.commissionSnapshot.platformCommissionFCFA || 0));
-        } else if (o.commissionApplied === true && typeof o.commissionAmountFCFA === 'number') {
-          confirmedComm = Math.max(0, Number(o.commissionAmountFCFA || 0));
-        }
-
-        const vComm =
-          o.commissionSnapshot?.calculatedOnConfirmation === true &&
-          o.commissionSnapshot.vendorCommissionEnabled !== false
-            ? Math.max(0, Math.round(Number(o.commissionSnapshot.vendorCommissionFCFA || 0)))
-            : 0;
-        const sFee =
-          o.commissionSnapshot?.calculatedOnConfirmation === true &&
-          o.commissionSnapshot.serviceFeeEnabled !== false
-            ? Math.max(0, Math.round(Number(o.commissionSnapshot.serviceFeeFCFA || 0)))
-            : 0;
-        const cNet = Math.max(
-          0,
-          Number(o.remunerationSnapshot?.netCourierEarningFCFA ?? Math.max(0, fee - confirmedComm))
-        );
-        totalPlatformCommissions += confirmedComm;
-        totalVendorCommissions += vComm;
-        totalServiceFees += sFee;
-        totalCourierEarnings += cNet;
-      } else if (activeNonTerminalStatuses.has(st)) {
-        if (cfgRes.bundle.commissions.commissionEnabled === true) {
-          if (
-            o.commissionSnapshot?.confirmationStatus === 'estimated' &&
-            o.commissionSnapshot?.commissionEnabled === true
-          ) {
-            estimatedPlatformCommissions += Math.max(0, Number(o.commissionSnapshot.platformCommissionFCFA || 0));
-          } else if (fee > 0) {
-            estimatedPlatformCommissions += Math.round(
-              (fee * Number(cfgRes.bundle.commissions.platformCommissionPercent || 0)) / 100
-            );
-          }
-        }
-
-        if (cfgRes.bundle.commissions.vendorCommissionEnabled === true) {
-          if (
-            o.commissionSnapshot?.confirmationStatus === 'estimated' &&
-            o.commissionSnapshot?.vendorCommissionEnabled === true
-          ) {
-            estimatedVendorCommissions += Math.max(0, Number(o.commissionSnapshot.vendorCommissionFCFA || 0));
-          } else if (fee > 0) {
-            estimatedVendorCommissions += Math.round(
-              (fee * Number(cfgRes.bundle.commissions.vendorCommissionPercent || 0)) / 100
-            );
-          }
-        }
-
-        if (cfgRes.bundle.commissions.serviceFeeEnabled === true) {
-          if (
-            o.commissionSnapshot?.confirmationStatus === 'estimated' &&
-            o.commissionSnapshot?.serviceFeeEnabled === true
-          ) {
-            estimatedServiceFees += Math.max(0, Number(o.commissionSnapshot.serviceFeeFCFA || 0));
-          } else if (fee > 0) {
-            estimatedServiceFees += Math.round(
-              (fee * Number(cfgRes.bundle.commissions.serviceFeePercent || 0)) / 100
-            );
-          }
-        }
-      }
-    });
-
-    for (const [orderDocKey, amt] of ledgerCommissionsByOrderDocId.entries()) {
-      if (!deliveryStatusByDocId.has(orderDocKey)) {
-        totalPlatformCommissions += amt;
+    const deliveries: Array<{ docId: string; data: Record<string, any> }> = [];
+    if (typeof (deliveriesSnap as any)?.forEach === 'function') {
+      (deliveriesSnap as any).forEach((d: any) => {
+        deliveries.push({ docId: d.id, data: d.data() || {} });
+      });
+    } else if (Array.isArray((deliveriesSnap as any)?.docs)) {
+      for (const d of (deliveriesSnap as any).docs) {
+        deliveries.push({ docId: d.id, data: d.data() || {} });
       }
     }
 
     const refunds: any[] = [];
-    let totalRefundsFCFA = 0;
-    if (typeof (refundsSnap as any).forEach === 'function') {
+    if (typeof (refundsSnap as any)?.forEach === 'function') {
       (refundsSnap as any).forEach((r: any) => {
-        const ref = { id: r.id, ...(r.data() || {}) };
-        refunds.push(ref);
-        if (ref.status === 'valide') totalRefundsFCFA += Number(ref.amountFCFA || 0);
+        refunds.push({ id: r.id, ...(r.data() || {}) });
       });
+    } else if (Array.isArray((refundsSnap as any)?.docs)) {
+      for (const r of (refundsSnap as any).docs) {
+        refunds.push({ id: r.id, ...(r.data() || {}) });
+      }
     }
+
+    const kpis = computeFinanceSummaryMetrics({
+      deliveries,
+      transactions,
+      refunds,
+      bundle: cfgRes.bundle,
+      usersById,
+    });
 
     transactions.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     refunds.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
 
     return res.json({
       success: true,
-      kpis: {
-        totalTurnoverCOD,
-        totalDeliveryFees,
-        totalAllOrdersCOD,
-        totalAllDeliveryFees,
-        totalPlatformCommissions,
-        estimatedPlatformCommissions,
-        totalVendorCommissions,
-        estimatedVendorCommissions,
-        totalServiceFees,
-        estimatedServiceFees,
-        totalVendorRevenue: Math.max(0, totalTurnoverCOD - totalVendorCommissions - totalServiceFees),
-        totalCourierEarnings,
-        payoutsSucceeded,
-        payoutsPending,
-        payoutsFailed,
-        totalRefundsFCFA,
-        deliveredCount,
-      },
+      kpis,
       commissions: cfgRes.bundle.commissions,
       courierRemuneration: cfgRes.bundle.courierRemuneration,
       transactions: transactions.slice(0, 60),

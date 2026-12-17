@@ -15,6 +15,7 @@ import {
   DeliveryCommissionSnapshot,
   DeliveryPricingSnapshot,
   DeliveryRemunerationSnapshot,
+  PlatformConfigBundle,
   VendorCommercialConfig,
 } from '../types';
 import { loadPlatformConfigBundle, DbLike } from './platformConfigService';
@@ -255,4 +256,119 @@ export async function computeAuthoritativeOrderFinancials(
     remunerationSnapshot,
     commissionSnapshot,
   };
+}
+
+export function computeAssignedCourierSnapshotsFromBundle(params: {
+  bundle: PlatformConfigBundle;
+  deliveryData: Record<string, any>;
+  courierUid: string;
+  courierData?: Record<string, any> | null;
+  vendorData?: Record<string, any> | null;
+}): {
+  remunerationSnapshot: DeliveryRemunerationSnapshot;
+  commissionSnapshot: DeliveryCommissionSnapshot;
+  courierCommissionFCFA: number;
+  netCourierEarningFCFA: number;
+  platformCommissionRatePercent: number;
+} {
+  const { bundle, deliveryData, courierUid, courierData, vendorData } = params;
+  const fee = Math.max(
+    0,
+    Math.round(
+      Number(deliveryData.deliveryFee ?? deliveryData.pricingSnapshot?.finalDeliveryFeeFCFA ?? 0) || 0
+    )
+  );
+  const distanceKm = Math.max(
+    0.5,
+    Number(deliveryData.distanceKm ?? deliveryData.pricingSnapshot?.distanceKm ?? 1) || 1
+  );
+
+  const courierConfig =
+    courierData?.remunerationConfig && typeof courierData.remunerationConfig === 'object'
+      ? (courierData.remunerationConfig as CourierIndividualRemunerationConfig)
+      : null;
+
+  const vendorConfig =
+    vendorData?.commercialConfig && typeof vendorData.commercialConfig === 'object'
+      ? (vendorData.commercialConfig as VendorCommercialConfig)
+      : null;
+
+  const existingComm =
+    deliveryData.commissionSnapshot && typeof deliveryData.commissionSnapshot === 'object'
+      ? (deliveryData.commissionSnapshot as Record<string, any>)
+      : null;
+
+  const vendorDiscountFCFA = Math.max(
+    0,
+    Number(deliveryData.pricingSnapshot?.promoDiscountFCFA ?? existingComm?.vendorDiscountFCFA ?? 0) || 0
+  );
+
+  const remunerationSnapshot = calculateCourierRemuneration({
+    deliveryFeeFCFA: fee,
+    distanceKm,
+    courierId: courierUid,
+    individualConfig: courierConfig,
+    generalConfig: bundle.courierRemuneration,
+    commissionsConfig: bundle.commissions,
+    pricingConfig: bundle.pricing,
+  });
+
+  const commissionSnapshot = calculateCommissionBreakdown({
+    deliveryFeeFCFA: fee,
+    vendorConfig,
+    courierConfig,
+    commissionsConfig: bundle.commissions,
+    pricingConfig: bundle.pricing,
+    vendorDiscountFCFA,
+    courierCommissionFCFAOverride: remunerationSnapshot.platformCommissionFCFA,
+    platformCommissionRateOverridePercent: remunerationSnapshot.platformCommissionRatePercent,
+  });
+
+  return {
+    remunerationSnapshot,
+    commissionSnapshot,
+    courierCommissionFCFA: remunerationSnapshot.platformCommissionFCFA,
+    netCourierEarningFCFA: remunerationSnapshot.netCourierEarningFCFA,
+    platformCommissionRatePercent: remunerationSnapshot.platformCommissionRatePercent,
+  };
+}
+
+export async function recomputeAssignedCourierSnapshots(
+  db: DbLike | null | undefined,
+  params: {
+    deliveryData: Record<string, any>;
+    courierUid: string;
+    courierData?: Record<string, any> | null;
+    vendorData?: Record<string, any> | null;
+  }
+): Promise<{
+  remunerationSnapshot: DeliveryRemunerationSnapshot;
+  commissionSnapshot: DeliveryCommissionSnapshot;
+  courierCommissionFCFA: number;
+  netCourierEarningFCFA: number;
+  platformCommissionRatePercent: number;
+}> {
+  const { bundle } = await loadPlatformConfigBundle(db);
+  let resolvedVendorData = params.vendorData || null;
+  const merchantId =
+    typeof params.deliveryData.merchantId === 'string' ? params.deliveryData.merchantId.trim() : '';
+
+  if (!resolvedVendorData && db && merchantId) {
+    try {
+      const mSnap = await db.collection('users').doc(merchantId).get();
+      if (mSnap.exists) {
+        resolvedVendorData = mSnap.data() || null;
+      }
+    } catch {
+      // ignore read failure, use defaults
+    }
+  }
+
+  return computeAssignedCourierSnapshotsFromBundle({
+    bundle,
+    deliveryData: params.deliveryData,
+    courierUid: params.courierUid,
+    courierData: params.courierData,
+    vendorData: resolvedVendorData,
+  });
 }

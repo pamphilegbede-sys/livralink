@@ -327,12 +327,56 @@ service cloud.firestore {
              ]);
     }
 
+    function canAdminUpdateOwnSafeProfile(userId, oldData, newData) {
+      let affected = newData.diff(oldData).affectedKeys();
+      return isOwner(userId) &&
+             hasVerifiedEmail() &&
+             ('role' in oldData) &&
+             oldData.role == 'admin' &&
+             ('role' in newData) &&
+             newData.role == 'admin' &&
+             ('uid' in newData) &&
+             newData.uid == userId &&
+             (!('uid' in oldData) || oldData.uid == '' || newData.uid == oldData.uid) &&
+             (!('email' in oldData) || oldData.email == '' || (('email' in newData) && newData.email == oldData.email)) &&
+             (!('fullName' in newData) || (newData.fullName is string && newData.fullName.size() >= 2 && newData.fullName.size() <= 128)) &&
+             (!('phone' in newData) || (newData.phone is string && newData.phone.size() <= 32)) &&
+             (!('avatarUrl' in newData) || (newData.avatarUrl is string && newData.avatarUrl.size() <= 1000)) &&
+             (!('gpsCoordinates' in newData) || (newData.gpsCoordinates is string && newData.gpsCoordinates.size() <= 64)) &&
+             (!('locationCommune' in newData) || (newData.locationCommune is string && newData.locationCommune.size() <= 128)) &&
+             (!('locationAddress' in newData) || (newData.locationAddress is string && newData.locationAddress.size() <= 256)) &&
+             (!('locationLat' in newData) || (newData.locationLat is number)) &&
+             (!('locationLng' in newData) || (newData.locationLng is number)) &&
+             (!('locationUpdatedAt' in newData) || (newData.locationUpdatedAt is string && newData.locationUpdatedAt.size() <= 64)) &&
+             (!('locationSource' in newData) || (newData.locationSource is string && newData.locationSource in ['browser_gps', 'benin_default', 'live_watch', 'manual'])) &&
+             (!('locationAccuracyMeters' in newData) || (newData.locationAccuracyMeters is number && newData.locationAccuracyMeters >= 0)) &&
+             (!('mfaEnabled' in newData) || (newData.mfaEnabled is bool)) &&
+             !('walletBalanceFCFA' in affected) &&
+             !('role' in affected) &&
+             !('isKycVerified' in affected) &&
+             !('kycStatus' in affected) &&
+             affected.hasOnly([
+               'fullName', 'phone', 'avatarUrl',
+               'gpsCoordinates', 'locationCommune', 'locationAddress',
+               'locationLat', 'locationLng', 'locationUpdatedAt',
+               'locationSource', 'locationAccuracyMeters',
+               'mfaEnabled', 'mfaMethod', 'updatedAt'
+             ]);
+    }
+
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
-      allow create: if isValidId(userId) && ((isOwner(userId) && isValidUserOnCreate(incoming())) || isAdmin());
-      allow update: if isValidId(userId) && (isAdmin() || canOwnerUpdateUserDoc(userId, existing(), incoming()));
-      allow delete: if isAdmin();
+      // Toute création administrative de compte passe exclusivement par POST /api/admin/directory/user (Admin SDK).
+      allow create: if isValidId(userId) && isOwner(userId) && isValidUserOnCreate(incoming());
+      // Toute modification d'un autre compte ou de champs sensibles (rôle, KYC, solde, rémunération, statut)
+      // passe exclusivement par les routes backend administrateur sécurisées (Admin SDK) avec RBAC et audit.
+      allow update: if isValidId(userId) && (
+        canOwnerUpdateUserDoc(userId, existing(), incoming()) ||
+        canAdminUpdateOwnSafeProfile(userId, existing(), incoming())
+      );
+      // Toute suppression de compte passe exclusivement par DELETE /api/admin/directory/user/:uid (Admin SDK).
+      allow delete: if false;
     }
 
     // -------------------------------------------------------------------------
@@ -488,33 +532,40 @@ service cloud.firestore {
 
       // Les livraisons DOIVENT être créées côté serveur (POST /api/deliveries via Admin SDK)
       // pour garantir le calcul autoritaire des distances, tarifs, remises et totaux.
-      allow create: if isAdmin();
+      allow create: if false;
 
+      // Les modifications administratives (statuts, tarifs, assignation, clôture POD) passent
+      // exclusivement par les routes backend Express (Admin SDK) avec RBAC granulaire et audit.
       allow update: if isValidId(deliveryId) &&
                     hasVerifiedEmail() &&
                     isValidDelivery(incoming()) &&
                     incoming().id == existing().id &&
                     incoming().merchantId == existing().merchantId &&
-                    (isAdminFast() || (
-                      !incoming().diff(existing()).affectedKeys().hasAny([
-                        'paymentStatus', 'paidAt', 'paidAtIso', 'paidAmountFCFA',
-                        'paymentCurrency', 'paymentProvider', 'paymentProviderRef', 'paymentId',
-                        'refundedAmountFCFA', 'refundStatus', 'lastRefundId', 'lastRefundedAt'
-                      ]) &&
-                      canNonAdminUpdateDelivery(existing(), incoming())
-                    ));
+                    !incoming().diff(existing()).affectedKeys().hasAny([
+                      'deliveryFee', 'totalCustomerPayable', 'itemValueCOD',
+                      'promoCode', 'promoDiscountFCFA',
+                      'pricingSnapshot', 'remunerationSnapshot', 'commissionSnapshot',
+                      'commissionApplied', 'commissionAmountFCFA', 'commissionRatePercent', 'commissionEnabled',
+                      'walletCreditApplied', 'walletCreditAmountFCFA', 'walletCreditTxId',
+                      'podData', 'deliveredAt',
+                      'paymentStatus', 'paidAt', 'paidAtIso', 'paidAmountFCFA',
+                      'paymentCurrency', 'paymentProvider', 'paymentProviderRef', 'paymentId',
+                      'refundedAmountFCFA', 'refundStatus', 'lastRefundId', 'lastRefundedAt'
+                    ]) &&
+                    canNonAdminUpdateDelivery(existing(), incoming());
 
-      allow delete: if isAdmin();
+      // Toute suppression de livraison passe exclusivement par DELETE /api/admin/deliveries/:orderId (Admin SDK).
+      allow delete: if false;
 
-      // Private delivery OTP storage (readable/writable ONLY by owning vendor or admin; NEVER readable by couriers)
+      // Private delivery OTP storage (readable ONLY by owning vendor or admin; NEVER readable by couriers)
+      // Admin OTP generation/deletion is performed exclusively server-side via Admin SDK.
       match /private/{privateDocId} {
         allow get, list: if isValidId(deliveryId) && hasVerifiedEmail() && (
           isAdminFast() || canVendorReadPrivateOtp(deliveryId)
         );
-        allow create, update: if isValidId(deliveryId) && privateDocId == 'otp' && hasVerifiedEmail() && (
-          isAdminFast() || canVendorWritePrivateOtp(deliveryId, incoming())
-        );
-        allow delete: if isAdmin();
+        allow create, update: if isValidId(deliveryId) && privateDocId == 'otp' && hasVerifiedEmail() &&
+                              canVendorWritePrivateOtp(deliveryId, incoming());
+        allow delete: if false;
       }
     }
 
@@ -559,35 +610,32 @@ service cloud.firestore {
                     incoming().userId == request.auth.uid &&
                     (!('courierId' in incoming()) || incoming().courierId == request.auth.uid) &&
                     incoming().status == 'en_attente';
-      allow update: if isValidId(userId) && (
-        isAdmin() ||
-        (
-          hasVerifiedEmail() &&
-          isOwner(userId) &&
-          isValidKYCDossier(incoming()) &&
-          (!('isApproved' in incoming()) || incoming().isApproved == false) &&
-          (!('verified' in incoming()) || incoming().verified == false) &&
-          (!('status' in existing()) || existing().status in ['refuse', 'non_soumis']) &&
-          (!('id' in existing()) || existing().id == '' || incoming().id == existing().id) &&
-          incoming().id == userId &&
-          (!('userId' in existing()) || existing().userId == '' || incoming().userId == existing().userId) &&
-          incoming().userId == request.auth.uid &&
-          (!('courierId' in existing()) || existing().courierId == '' || incoming().courierId == existing().courierId) &&
-          (!('courierId' in incoming()) || incoming().courierId == request.auth.uid) &&
-          (!('role' in existing()) || existing().role == '' || !('role' in incoming()) || incoming().role == existing().role) &&
-          incoming().status == 'en_attente' &&
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'id', 'userId', 'courierId', 'role',
-            'lastName', 'firstName', 'fullName', 'phone', 'email',
-            'vehicleType', 'vehiclePlate',
-            'idType', 'idNumber', 'ifuNumber', 'npi', 'operatingZone',
-            'documentPhotoUrl', 'documentStoragePath', 'documentMimeType', 'documentFileName',
-            'documents', 'status', 'isApproved',
-            'verified', 'submittedAt', 'updatedAt'
-          ])
-        )
-      );
-      allow delete: if isAdmin();
+      // Les décisions KYC administratives (validation/refus) passent exclusivement par POST /api/admin/kyc/decision (Admin SDK).
+      allow update: if isValidId(userId) &&
+                    hasVerifiedEmail() &&
+                    isOwner(userId) &&
+                    isValidKYCDossier(incoming()) &&
+                    (!('isApproved' in incoming()) || incoming().isApproved == false) &&
+                    (!('verified' in incoming()) || incoming().verified == false) &&
+                    (!('status' in existing()) || existing().status in ['refuse', 'non_soumis']) &&
+                    (!('id' in existing()) || existing().id == '' || incoming().id == existing().id) &&
+                    incoming().id == userId &&
+                    (!('userId' in existing()) || existing().userId == '' || incoming().userId == existing().userId) &&
+                    incoming().userId == request.auth.uid &&
+                    (!('courierId' in existing()) || existing().courierId == '' || incoming().courierId == existing().courierId) &&
+                    (!('courierId' in incoming()) || incoming().courierId == request.auth.uid) &&
+                    (!('role' in existing()) || existing().role == '' || !('role' in incoming()) || incoming().role == existing().role) &&
+                    incoming().status == 'en_attente' &&
+                    incoming().diff(existing()).affectedKeys().hasOnly([
+                      'id', 'userId', 'courierId', 'role',
+                      'lastName', 'firstName', 'fullName', 'phone', 'email',
+                      'vehicleType', 'vehiclePlate',
+                      'idType', 'idNumber', 'ifuNumber', 'npi', 'operatingZone',
+                      'documentPhotoUrl', 'documentStoragePath', 'documentMimeType', 'documentFileName',
+                      'documents', 'status', 'isApproved',
+                      'verified', 'submittedAt', 'updatedAt'
+                    ]);
+      allow delete: if false;
     }
 
     // -------------------------------------------------------------------------
@@ -766,8 +814,8 @@ service cloud.firestore {
         (isVendeurFast() && resource.data.merchantId == request.auth.uid)
       );
 
-      // Les missions prioritaires sont créées atomiquement côté serveur (POST /api/deliveries).
-      allow create: if isAdmin();
+      // Les missions prioritaires sont créées et administrées exclusivement côté serveur (Admin SDK).
+      allow create: if false;
 
       allow update: if isValidId(missionId) &&
                     hasVerifiedEmail() &&
@@ -775,9 +823,9 @@ service cloud.firestore {
                     incoming().id == existing().id &&
                     incoming().orderId == existing().orderId &&
                     (!('merchantId' in existing()) || incoming().merchantId == existing().merchantId) &&
-                    (isAdminFast() || canNonAdminUpdateMission(existing(), incoming()));
+                    canNonAdminUpdateMission(existing(), incoming());
 
-      allow delete: if isAdmin();
+      allow delete: if false;
     }
 
     // -------------------------------------------------------------------------

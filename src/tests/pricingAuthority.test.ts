@@ -530,10 +530,10 @@ test('Server Pricing Authority & Client Price Manipulation Lock (Problem #4)', a
   await t.test('firestore.rules forbids client-side delivery/mission creation and financial field edits', () => {
     const rules = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
     const delivBlock = rules.slice(rules.indexOf('match /deliveries/{deliveryId}'), rules.indexOf('match /notifications/{notificationId}'));
-    assert.match(delivBlock, /allow create:\s*if isAdmin\(\);/);
+    assert.match(delivBlock, /allow create:\s*if false;/);
 
     const missionBlock = rules.slice(rules.indexOf('match /priority_missions/{missionId}'), rules.indexOf('match /test/{testId}'));
-    assert.match(missionBlock, /allow create:\s*if isAdmin\(\);/);
+    assert.match(missionBlock, /allow create:\s*if false;/);
 
     const vendorDelivUpdate = rules.slice(rules.indexOf('function canNonAdminUpdateDelivery'), rules.indexOf('function canVendorReadPrivateOtp'));
     for (const forbidden of ["'deliveryFee'", "'totalCustomerPayable'", "'itemValueCOD'", "'itemWeightKg'", "'pickupLocation'", "'dropoffLocation'"]) {

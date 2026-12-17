@@ -6,7 +6,7 @@ import { MobileBottomNav } from '../common/MobileBottomNav';
 import { GoogleMapDelivery } from '../maps/GoogleMapDelivery';
 import { getLocationForCommune, calculateDistanceKm } from '../../config/maps';
 import { getLiveOrderCourierPosition, isValidGpsCoordinate } from '../../utils/dispatchEngine';
-import { calculatePostDeliveryCommission } from '../../utils/pricingCalculator';
+import { calculateCourierRemuneration, calculatePostDeliveryCommission } from '../../utils/pricingCalculator';
 import { DeliveryOrder } from '../../types';
 
 import { OnboardingGuideModal } from '../modals/OnboardingGuideModal';
@@ -56,6 +56,9 @@ export const LivreurDashboard: React.FC = () => {
 
   const activeUid = userProfile?.uid || firebaseUser?.uid || '';
   const isSupervisory = isAdminAuthenticated && isUserMasterAdmin;
+  const currentCourierProfile =
+    (activeUid ? couriers.find((c) => c.id === activeUid) : undefined) ||
+    (isSupervisory ? selectedCourier : undefined);
 
   // Propositions ciblées exclusivement à ce livreur (aucune diffusion massive)
   const pendingDeliveries = deliveries.filter((d) => {
@@ -440,11 +443,25 @@ export const LivreurDashboard: React.FC = () => {
                   const distKm = calculateDistanceKm(pOrigin, pDropoff);
                   const price = order.deliveryFee || computeQuotePreview({ distanceKm: distKm }).finalDeliveryFeeFCFA;
                   const estimatedNet =
-                    order.remunerationSnapshot?.netCourierEarningFCFA ??
-                    calculatePostDeliveryCommission({
-                      deliveryFeeFCFA: price,
-                      commissionsConfig: platformConfig?.commissions,
-                    }).netCourierFCFA;
+                    order.remunerationSnapshot &&
+                    (!currentCourierProfile?.remunerationConfig ||
+                      currentCourierProfile.remunerationConfig.useGeneralTariff !== false ||
+                      order.remunerationSnapshot.courierId === currentCourierProfile.id)
+                      ? order.remunerationSnapshot.netCourierEarningFCFA
+                      : currentCourierProfile?.remunerationConfig?.useGeneralTariff === false
+                      ? calculateCourierRemuneration({
+                          deliveryFeeFCFA: price,
+                          distanceKm: order.distanceKm || distKm,
+                          courierId: currentCourierProfile.id,
+                          individualConfig: currentCourierProfile.remunerationConfig,
+                          generalConfig: platformConfig?.courierRemuneration,
+                          commissionsConfig: platformConfig?.commissions,
+                          pricingConfig: platformConfig?.pricing,
+                        }).netCourierEarningFCFA
+                      : calculatePostDeliveryCommission({
+                          deliveryFeeFCFA: price,
+                          commissionsConfig: platformConfig?.commissions,
+                        }).netCourierFCFA;
                   const isMapExpanded = expandedMapOrderId === order.id;
                   const expMs = typeof order.offerExpiresAt === 'number'
                     ? order.offerExpiresAt
@@ -564,7 +581,10 @@ export const LivreurDashboard: React.FC = () => {
                   FCFA net estimé
                   {platformConfig?.commissions?.commissionEnabled && (
                     <span className="block text-[10px] font-normal text-slate-400">
-                      Brut {(activeOrder.deliveryFee || activeFee).toLocaleString('fr-FR')} F · Comm. {platformConfig.commissions.platformCommissionPercent}% à la validation POD
+                      Brut {(activeOrder.deliveryFee || activeFee).toLocaleString('fr-FR')} F · Comm.{' '}
+                      {activeOrder.remunerationSnapshot?.platformCommissionRatePercent ??
+                        platformConfig.commissions.platformCommissionPercent}
+                      % à la validation POD
                     </span>
                   )}
                 </div>

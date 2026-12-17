@@ -1,5 +1,5 @@
 import { BENIN_COMMUNES_COORDS, getLocationForCommune } from '../config/maps';
-import { Courier, DeliveryOrder } from '../types';
+import { Courier, CourierIndividualRemunerationConfig, DeliveryOrder } from '../types';
 
 export const DEFAULT_OFFER_TIMEOUT_SECONDS = 30;
 export const MIN_OFFER_TIMEOUT_SECONDS = 15;
@@ -41,6 +41,7 @@ export interface DispatchCourierInput {
   locationAccuracyMeters?: number;
   rating?: number;
   totalDeliveries?: number;
+  remunerationConfig?: CourierIndividualRemunerationConfig | null;
 }
 
 export interface RankedCourierCandidate {
@@ -60,6 +61,7 @@ export interface RankedCourierCandidate {
   locationLng?: number;
   locationUpdatedAtIso?: string;
   gpsAgeMs?: number;
+  remunerationConfig?: CourierIndividualRemunerationConfig | null;
 }
 
 export interface CandidateQueueItem {
@@ -341,6 +343,7 @@ function toRankedCandidate(
     locationLng: gpsEval?.coords?.lng,
     locationUpdatedAtIso: gpsEval?.updatedAtMs ? new Date(gpsEval.updatedAtMs).toISOString() : undefined,
     gpsAgeMs: gpsEval?.ageMs ?? undefined,
+    ...(courier.remunerationConfig ? { remunerationConfig: courier.remunerationConfig } : {}),
   };
 }
 
