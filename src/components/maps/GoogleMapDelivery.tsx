@@ -115,6 +115,14 @@ export interface OnlineCourierPin {
   status?: 'en_ligne' | 'en_course';
 }
 
+export interface TourWaypointPin {
+  orderId: string;
+  sequence: number;
+  kind: 'pickup' | 'dropoff';
+  label: string;
+  position: LatLng;
+}
+
 export interface GoogleMapDeliveryProps {
   origin?: LatLng | null;
   destination?: LatLng | null;
@@ -123,6 +131,7 @@ export interface GoogleMapDeliveryProps {
   courierPosition?: LatLng | null;
   courierName?: string;
   onlineCouriers?: OnlineCourierPin[];
+  waypoints?: TourWaypointPin[];
   onSelectOnlineCourier?: (courierId: string) => void;
   interactive?: boolean;
   onDestinationChange?: (newPos: LatLng) => void;
@@ -146,9 +155,10 @@ const MapRouteRenderer: React.FC<{
   destination?: LatLng | null;
   courierPosition?: LatLng | null;
   onlineCouriers?: OnlineCourierPin[];
+  waypoints?: TourWaypointPin[];
   travelMode: DeliveryTravelMode;
   onRouteStateChange: (state: InternalRouteState | null) => void;
-}> = ({ origin, destination, courierPosition, onlineCouriers, travelMode, onRouteStateChange }) => {
+}> = ({ origin, destination, courierPosition, onlineCouriers, waypoints, travelMode, onRouteStateChange }) => {
   const map = useMap();
   const routesLib = useMapsLibrary('routes');
   const polylinesRef = useRef<google.maps.Polyline[]>([]);
@@ -157,6 +167,9 @@ const MapRouteRenderer: React.FC<{
 
   const onlineCouriersKey = (onlineCouriers || [])
     .map((c) => `${c.id}:${c.position.lat.toFixed(4)},${c.position.lng.toFixed(4)}`)
+    .join('|');
+  const waypointsKey = (waypoints || [])
+    .map((w) => `${w.sequence}:${w.kind}:${w.position.lat.toFixed(4)},${w.position.lng.toFixed(4)}`)
     .join('|');
 
   useEffect(() => {
@@ -170,6 +183,39 @@ const MapRouteRenderer: React.FC<{
     }
 
     clearPolylines();
+
+    if (waypoints && waypoints.length > 0) {
+      const sorted = [...waypoints].sort((a, b) => a.sequence - b.sequence);
+      const bounds = new google.maps.LatLngBounds();
+      const path: LatLng[] = [];
+      if (courierPosition) {
+        bounds.extend(courierPosition);
+        path.push(courierPosition);
+      }
+      sorted.forEach((wp) => {
+        bounds.extend(wp.position);
+        path.push(wp.position);
+      });
+      if (sorted.length === 1 && !courierPosition) {
+        map.setCenter(sorted[0].position);
+        map.setZoom(14);
+      } else {
+        map.fitBounds(bounds, { top: 55, right: 45, bottom: 55, left: 45 });
+      }
+      if (path.length >= 2) {
+        const line = new google.maps.Polyline({
+          path,
+          geodesic: true,
+          strokeColor: '#2563eb',
+          strokeOpacity: 0.85,
+          strokeWeight: 4,
+        });
+        line.setMap(map);
+        polylinesRef.current.push(line);
+      }
+      onRouteStateChangeRef.current(null);
+      return;
+    }
 
     if (!origin && !destination) {
       if (onlineCouriers && onlineCouriers.length === 1) {
@@ -406,7 +452,7 @@ const MapRouteRenderer: React.FC<{
       cancelled = true;
       clearPolylines();
     };
-  }, [map, routesLib, origin?.lat, origin?.lng, destination?.lat, destination?.lng, courierPosition?.lat, courierPosition?.lng, onlineCouriersKey, travelMode]);
+  }, [map, routesLib, origin?.lat, origin?.lng, destination?.lat, destination?.lng, courierPosition?.lat, courierPosition?.lng, onlineCouriersKey, waypointsKey, travelMode]);
 
   return null;
 };
@@ -419,6 +465,7 @@ export const GoogleMapDelivery: React.FC<GoogleMapDeliveryProps> = ({
   courierPosition,
   courierName = 'Coursier LivraLink',
   onlineCouriers = [],
+  waypoints = [],
   onSelectOnlineCourier,
   interactive = false,
   onDestinationChange,
@@ -741,12 +788,35 @@ export const GoogleMapDelivery: React.FC<GoogleMapDeliveryProps> = ({
                 destination={destination}
                 courierPosition={courierPosition}
                 onlineCouriers={onlineCouriers}
+                waypoints={waypoints}
                 travelMode={selectedTravelMode}
                 onRouteStateChange={handleRouteStateChange}
               />
 
+              {/* Arrêts ordonnés d'une tournée multi-colis */}
+              {waypoints.length > 0 && waypoints.map((wp) => (
+                <AdvancedMarker
+                  key={`wp-${wp.orderId}-${wp.kind}-${wp.sequence}`}
+                  position={wp.position}
+                  title={`${wp.sequence}. ${wp.kind === 'pickup' ? 'Collecte' : 'Livraison'} — ${wp.label}`}
+                >
+                  <div className="relative flex flex-col items-center">
+                    <div
+                      className={`w-7 h-7 rounded-full text-white text-[11px] font-black shadow-lg border-2 border-white flex items-center justify-center ${
+                        wp.kind === 'pickup' ? 'bg-blue-600' : 'bg-emerald-600'
+                      }`}
+                    >
+                      {wp.sequence}
+                    </div>
+                    <span className="bg-slate-900/90 text-white text-[9px] font-bold px-1.5 py-0.5 rounded shadow mt-0.5 whitespace-nowrap">
+                      {wp.kind === 'pickup' ? 'Retrait' : 'Client'} {wp.orderId}
+                    </span>
+                  </div>
+                </AdvancedMarker>
+              ))}
+
               {/* Pin Ramassage Boutique (Bleu) */}
-              {origin && (
+              {waypoints.length === 0 && origin && (
                 <AdvancedMarker position={origin} title={originLabel}>
                   <div className="relative group cursor-pointer flex flex-col items-center">
                     <div className="bg-blue-600 text-white p-2 rounded-xl shadow-lg border-2 border-white flex items-center justify-center transform hover:scale-110 transition-transform">
@@ -760,7 +830,7 @@ export const GoogleMapDelivery: React.FC<GoogleMapDeliveryProps> = ({
               )}
 
               {/* Pin Destination Client (Émeraude) */}
-              {destination && (
+              {waypoints.length === 0 && destination && (
                 <AdvancedMarker position={destination} title={destinationLabel}>
                   <div className="relative group cursor-pointer flex flex-col items-center">
                     <div className="bg-emerald-600 text-white p-2 rounded-xl shadow-lg border-2 border-white flex items-center justify-center transform hover:scale-110 transition-transform">

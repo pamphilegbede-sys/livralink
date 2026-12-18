@@ -74,6 +74,8 @@ export interface Courier {
   gpsFresh?: boolean;
   gpsStatus?: 'live' | 'stale' | 'unavailable';
   remunerationConfig?: CourierIndividualRemunerationConfig;
+  maxActiveParcels?: number;
+  acceptsBatchTours?: boolean;
   createdAt?: string;
 }
 
@@ -274,6 +276,72 @@ export interface DeliveryOrder {
   offerStartedAt?: number;
   offerExpiresAt?: number;
   dispatchFailureReason?: string;
+  tourId?: string | null;
+  tourOrderIndex?: number | null;
+  allowBatching?: boolean;
+}
+
+export type TourStopKind = 'pickup' | 'dropoff';
+
+export interface TourStop {
+  orderDocId: string;
+  orderId: string;
+  kind: TourStopKind;
+  sequence: number;
+  commune: string;
+  label: string;
+  lat: number;
+  lng: number;
+  vendorId?: string;
+  vendorName?: string;
+}
+
+export interface CourierTour {
+  id: string;
+  courierId: string;
+  courierName: string;
+  status: 'active' | 'completed' | 'cancelled';
+  orderDocIds: string[];
+  orderIds: string[];
+  stopSequence: TourStop[];
+  totalEstimatedDistanceKm: number;
+  totalEstimatedEarningFCFA: number;
+  totalWeightKg: number;
+  maxCapacityParcels: number;
+  vendorCount: number;
+  createdAt: string;
+  updatedAt: string;
+  completedAt?: string;
+}
+
+export interface CompatibleParcelCandidate {
+  orderDocId: string;
+  orderId: string;
+  merchantId: string;
+  vendorName: string;
+  pickupCommune: string;
+  pickupLabel: string;
+  pickupLat: number;
+  pickupLng: number;
+  dropoffCommune: string;
+  dropoffLat: number;
+  dropoffLng: number;
+  distanceKm: number;
+  pickupDistanceFromCourierKm: number | null;
+  bearingDegrees: number;
+  deliveryType: 'standard' | 'express' | 'urgent';
+  vehicleCategory: 'moto' | 'tricycle' | 'voiture' | 'camionnette';
+  itemFormat: 'S' | 'M' | 'L' | 'XL';
+  itemWeightKg: number;
+  isFragile: boolean;
+  hasCOD: boolean;
+  deliveryFeeFCFA: number;
+  estimatedNetEarningFCFA: number;
+  isTargetedToCaller: boolean;
+  compatibleWithActiveTour: boolean;
+  compatibilityScore: number;
+  compatibilityReason: string;
+  createdAt?: string;
 }
 
 export type KycStorageDocType =
@@ -751,6 +819,8 @@ export interface CourierSettings {
   kycStatus?: 'non_soumis' | 'en_attente' | 'valide' | 'refuse';
   kycRejectionReason?: string;
   twoFactorAuth: boolean;
+  acceptsBatchTours?: boolean;
+  maxActiveParcels?: number;
 }
 
 export interface SystemAuditLog {

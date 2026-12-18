@@ -33,6 +33,8 @@ import {
   AdminPermission,
   CourierIndividualRemunerationConfig,
   VendorCommercialConfig,
+  CompatibleParcelCandidate,
+  TourStop,
   AccountLifecycleStatus,
   DeliveryPricingSnapshot,
 } from '../types';
@@ -267,6 +269,21 @@ interface AppContextType {
   gpsTrackingStatus: 'active' | 'denied' | 'unavailable' | 'idle';
   acceptDelivery: (orderId: string, customCourier?: Courier) => void | Promise<void>;
   refuseDelivery: (orderId: string, reason?: string) => void | Promise<void>;
+  compatibleParcels: CompatibleParcelCandidate[];
+  activeTourMeta: {
+    tourId: string | null;
+    activeParcelCount: number;
+    maxActiveParcels: number;
+    remainingCapacity: number;
+    activeWeightKg: number;
+    maxWeightKg: number;
+    acceptsBatchTours: boolean;
+    vendorCount: number;
+    stopSequence: TourStop[];
+    totalEstimatedDistanceKm: number;
+  } | null;
+  fetchCompatibleParcels: () => Promise<CompatibleParcelCandidate[]>;
+  acceptBatchTour: (orderDocIds: string[]) => Promise<{ success: boolean; code?: string; error?: string; tourId?: string | null; offendingOrderDocIds?: string[] }>;
   updateDeliveryStatus: (orderId: string, newStatus: DeliveryStatus, note?: string, callerRoleOverride?: UserRole) => { success: boolean; reason?: string };
   assignCourierToDelivery: (orderId: string, courierId: string) => Promise<boolean>;
   validatePOD: (
@@ -708,6 +725,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const lastAuthUidRef = React.useRef<string | null>(null);
   const [merchantSettings, setMerchantSettings] = useState<MerchantSettings>(INITIAL_MERCHANT_SETTINGS);
   const [courierSettings, setCourierSettings] = useState<CourierSettings>(INITIAL_COURIER_SETTINGS);
+  const [compatibleParcels, setCompatibleParcels] = useState<CompatibleParcelCandidate[]>([]);
+  const [activeTourMeta, setActiveTourMeta] = useState<{
+    tourId: string | null;
+    activeParcelCount: number;
+    maxActiveParcels: number;
+    remainingCapacity: number;
+    activeWeightKg: number;
+    maxWeightKg: number;
+    acceptsBatchTours: boolean;
+    vendorCount: number;
+    stopSequence: TourStop[];
+    totalEstimatedDistanceKm: number;
+  } | null>(null);
   const [kycRequests, setKycRequests] = useState<KYCUserRequest[]>(INITIAL_KYC_REQUESTS);
   const [auditLogs, setAuditLogs] = useState<SystemAuditLog[]>(INITIAL_AUDIT_LOGS);
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -2135,6 +2165,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               kycStatus: authoritativeKycStatus,
               kycRejectionReason: prof.kycRejectionReason || loadedCourier.kycRejectionReason,
               isAvailable: isAccredited ? (typeof (prof as any).isAvailable === 'boolean' || (prof as any).status ? serverAvailable : loadedCourier.isAvailable) : false,
+              acceptsBatchTours: typeof prof.acceptsBatchTours === 'boolean' ? prof.acceptsBatchTours : loadedCourier.acceptsBatchTours,
+              maxActiveParcels: typeof prof.maxActiveParcels === 'number' ? prof.maxActiveParcels : loadedCourier.maxActiveParcels,
             };
             try {
               localStorage.setItem(`livralink_courier_settings_${user.uid}`, JSON.stringify(loadedCourier));
@@ -2811,6 +2843,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setCourierSettings((prev) => ({
           ...prev,
           isAvailable: (userData.isKycVerified === true || userData.kycStatus === 'valide') ? isServerAvail : false,
+          acceptsBatchTours: typeof userData.acceptsBatchTours === 'boolean' ? userData.acceptsBatchTours : prev.acceptsBatchTours,
+          maxActiveParcels: typeof userData.maxActiveParcels === 'number' ? userData.maxActiveParcels : prev.maxActiveParcels,
         }));
         setCouriers((prev) =>
           prev.map((c) =>
@@ -2819,6 +2853,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   ...c,
                   status: userData.status || c.status,
                   isAvailable: isServerAvail,
+                  acceptsBatchTours: typeof userData.acceptsBatchTours === 'boolean' ? userData.acceptsBatchTours : c.acceptsBatchTours,
+                  maxActiveParcels: typeof userData.maxActiveParcels === 'number' ? userData.maxActiveParcels : c.maxActiveParcels,
                   locationLat: typeof userData.locationLat === 'number' ? userData.locationLat : c.locationLat,
                   locationLng: typeof userData.locationLng === 'number' ? userData.locationLng : c.locationLng,
                   locationUpdatedAt: userData.locationUpdatedAt || c.locationUpdatedAt,
@@ -3398,6 +3434,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setNotifications([]);
     setChatMessages([]);
     setSelectedDelivery(null);
+    setCompatibleParcels([]);
+    setActiveTourMeta(null);
     setMerchantSettings(INITIAL_MERCHANT_SETTINGS);
     setCourierSettings(INITIAL_COURIER_SETTINGS);
     setViewHistory([]);
@@ -4090,6 +4128,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             setDeliveries((prev) => prev.filter((d) => d.id !== orderId && d.id.replace(/^#/, '') !== cleanDocId));
           } else if (data?.code === 'COURIER_BUSY') {
             showToast("Terminez votre course active avant d'en accepter une nouvelle.", 'error');
+          } else if (data?.code === 'CAPACITY_EXCEEDED') {
+            showToast(data?.error || "Capacité maximale de votre tournée atteinte.", 'error');
           } else {
             showToast(data?.error || "Impossible d'accepter cette proposition.", 'error');
           }
@@ -4261,6 +4301,77 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast(`Course ${orderId} acceptée avec succès par ${courier.name} ! Vous êtes assigné à cette livraison.`, 'success');
   };
 
+  const fetchCompatibleParcels = async (): Promise<CompatibleParcelCandidate[]> => {
+    if (!auth.currentUser || isDirectorModeActive) return [];
+    try {
+      const token = await auth.currentUser.getIdToken();
+      const res = await fetch('/api/couriers/compatible-parcels', {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        const list = Array.isArray(data.parcels) ? data.parcels : [];
+        setCompatibleParcels(list);
+        if (data.activeTour) {
+          setActiveTourMeta(data.activeTour);
+        }
+        return list;
+      }
+      return [];
+    } catch {
+      return [];
+    }
+  };
+
+  const acceptBatchTour = async (orderDocIds: string[]) => {
+    const cleanIds = Array.from(new Set(orderDocIds.map((id) => id.replace(/[^a-zA-Z0-9_-]/g, '')).filter(Boolean)));
+    if (cleanIds.length === 0) {
+      return { success: false, code: 'EMPTY_BATCH', error: 'Sélectionnez au moins un colis.' };
+    }
+    if (!auth.currentUser || isDirectorModeActive) {
+      showToast('Session authentifiée requise pour accepter une tournée.', 'error');
+      return { success: false, code: 'AUTH_REQUIRED', error: 'Authentification requise.' };
+    }
+    try {
+      const token = await auth.currentUser.getIdToken();
+      const res = await fetch('/api/couriers/tours/accept-batch', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ orderDocIds: cleanIds }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        setCourierSettings((prev) => ({ ...prev, isAvailable: false }));
+        const count = Number(data.acceptedOrderDocIds?.length || cleanIds.length);
+        const vendors = Number(data.vendorCount || 1);
+        showToast(
+          count > 1
+            ? `Tournée acceptée : ${count} colis (${vendors} vendeur${vendors > 1 ? 's' : ''}).`
+            : `Course acceptée avec succès.`,
+          'success'
+        );
+        void fetchCompatibleParcels();
+        return { success: true, tourId: data.tourId || null };
+      }
+      showToast(data?.error || 'Impossible d’accepter cette sélection de colis.', 'error');
+      return {
+        success: false,
+        code: data?.code,
+        error: data?.error || 'Acceptation groupée refusée.',
+        offendingOrderDocIds: Array.isArray(data?.offendingOrderDocIds) ? data.offendingOrderDocIds : undefined,
+      };
+    } catch {
+      showToast('Erreur réseau lors de l’acceptation de la tournée.', 'error');
+      return { success: false, code: 'NETWORK_ERROR', error: 'Erreur réseau.' };
+    }
+  };
+
   const refuseDelivery = async (orderId: string, reason?: string) => {
     const cleanDocId = orderId.replace(/[^a-zA-Z0-9_-]/g, '');
     const activeUid = auth.currentUser?.uid || firebaseUser?.uid || userProfile?.uid;
@@ -4330,11 +4441,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const orderToUpdate = deliveriesRef.current.find(d => d.id === orderId) || deliveries.find(d => d.id === orderId);
     if (activeRole === 'livreur' && !isSupervisory && orderToUpdate) {
-      const assignedCourierId = orderToUpdate.courier?.id;
+      const assignedCourierId = orderToUpdate.courier?.id || orderToUpdate.courierId;
       const currentCourierId = userProfile?.uid || auth.currentUser?.uid || selectedCourier?.id;
       const isAssigned = Boolean(assignedCourierId && currentCourierId && assignedCourierId === currentCourierId);
 
-      if (orderToUpdate.courier && !isAssigned) {
+      if ((orderToUpdate.courier || orderToUpdate.courierId) && !isAssigned) {
         const reason = "Mission non attribuée : Vous ne pouvez valider que les étapes de votre propre mission assignée.";
         showToast(reason, "error");
         return { success: false, reason };
@@ -6867,6 +6978,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         gpsTrackingStatus,
         acceptDelivery,
         refuseDelivery,
+        compatibleParcels,
+        activeTourMeta,
+        fetchCompatibleParcels,
+        acceptBatchTour,
         updateDeliveryStatus,
         assignCourierToDelivery,
         validatePOD,

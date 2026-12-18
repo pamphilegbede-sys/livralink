@@ -67,6 +67,7 @@ export const LivreurSettings: React.FC = () => {
   const [vehiclePlate, setVehiclePlate] = useState(courierSettings.vehiclePlate || '');
   const [activeZones, setActiveZones] = useState<string[]>(courierSettings.activeZones || []);
   const [workingHours, setWorkingHours] = useState(courierSettings.workingHours);
+  const [acceptsBatchTours, setAcceptsBatchTours] = useState<boolean>(Boolean(courierSettings.acceptsBatchTours));
 
   // Notifications
   const [notifyNewMission, setNotifyNewMission] = useState(true);
@@ -90,6 +91,7 @@ export const LivreurSettings: React.FC = () => {
     setVehiclePlate(courierSettings.vehiclePlate || '');
     setActiveZones(courierSettings.activeZones || []);
     setWorkingHours(courierSettings.workingHours);
+    setAcceptsBatchTours(Boolean(courierSettings.acceptsBatchTours));
   }, [courierSettings]);
 
   // Real-time Validation
@@ -130,6 +132,7 @@ export const LivreurSettings: React.FC = () => {
       vehiclePlate,
       activeZones,
       workingHours,
+      acceptsBatchTours,
     };
 
     setCourierSettings(updated);
@@ -149,6 +152,7 @@ export const LivreurSettings: React.FC = () => {
           fullName: fullName.trim(),
           phone: phone.trim(),
           vehicleType,
+          acceptsBatchTours,
           updatedAt: new Date().toISOString(),
         });
       } catch (err: any) {
@@ -584,6 +588,39 @@ export const LivreurSettings: React.FC = () => {
                 helperText="Sélectionnez vos communes habituelles de livraison."
                 role="livreur"
               />
+
+              {/* Multi-Parcel Tour Preference */}
+              <div className="p-4 rounded-2xl border border-blue-200 dark:border-blue-900 bg-blue-50/50 dark:bg-blue-950/30 flex items-center justify-between gap-4">
+                <div className="space-y-0.5 text-xs">
+                  <div className="font-bold text-slate-900 dark:text-white">
+                    Accepter des tournées multi-colis sur un même tronçon
+                  </div>
+                  <p className="text-slate-600 dark:text-slate-400">
+                    Regroupez plusieurs colis compatibles (même issus de vendeurs différents). Capacité par défaut :{' '}
+                    <span className="font-semibold text-slate-900 dark:text-white">
+                      {vehicleType.toLowerCase().includes('moto') || vehicleType.toLowerCase().includes('vélo')
+                        ? '4 colis'
+                        : '6 colis'}
+                    </span>{' '}
+                    ({courierSettings.maxActiveParcels ? `limite personnalisée : ${courierSettings.maxActiveParcels}` : 'selon votre véhicule'}).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={acceptsBatchTours}
+                  onClick={() => setAcceptsBatchTours((v) => !v)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                    acceptsBatchTours ? 'bg-blue-600' : 'bg-slate-300 dark:bg-slate-700'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                      acceptsBatchTours ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
             </div>
           )}
 

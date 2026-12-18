@@ -314,6 +314,7 @@ service cloud.firestore {
                ('kycStatus' in oldData && newData.kycStatus == oldData.kycStatus) ||
                (newData.kycStatus == 'en_attente' && (!('kycStatus' in oldData) || oldData.kycStatus in ['non_soumis', 'refuse', '']))
              ) &&
+             (!('acceptsBatchTours' in newData) || (newData.acceptsBatchTours is bool)) &&
              !('walletBalanceFCFA' in affected) &&
              affected.hasOnly([
                'uid', 'email', 'role', 'fullName', 'phone', 'channel', 'avatarUrl',
@@ -322,6 +323,7 @@ service cloud.firestore {
                'locationLat', 'locationLng', 'locationUpdatedAt',
                'locationSource', 'locationAccuracyMeters', 'status', 'isAvailable',
                'preferredCourierId', 'preferredCourierName', 'dispatchOfferTimeoutSeconds',
+               'acceptsBatchTours',
                'kycStatus', 'kycSubmittedAt',
                'mfaEnabled', 'mfaMethod', 'updatedAt'
              ]);
@@ -917,6 +919,19 @@ service cloud.firestore {
     // Financial audit ledger: written exclusively by Admin SDK transactions
     match /wallet_transactions/{txId} {
       allow get, list: if hasVerifiedEmail() && (resource.data.uid == request.auth.uid || isAdminFast());
+      allow create, update, delete: if false;
+    }
+
+    // Multi-parcel courier tours: written exclusively by Admin SDK transactions
+    match /courier_tours/{tourId} {
+      allow get: if isValidId(tourId) && hasVerifiedEmail() && (
+        isAdminFast() ||
+        resource.data.courierId == request.auth.uid
+      );
+      allow list: if hasVerifiedEmail() && (
+        isAdminFast() ||
+        resource.data.courierId == request.auth.uid
+      );
       allow create, update, delete: if false;
     }
   }

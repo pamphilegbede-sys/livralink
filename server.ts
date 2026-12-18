@@ -38,6 +38,11 @@ import {
   updateCourierAvailabilityAndGps,
 } from './src/server/dispatchService';
 import {
+  acceptBatchTour,
+  BatchTourError,
+  listCompatibleParcelsForCourier,
+} from './src/server/tourBatchService';
+import {
   GeminiAuthVerifierFn,
   GeminiGeneratorFn,
   inspectGeminiKeyFormat,
@@ -6426,6 +6431,94 @@ app.post('/api/deliveries/:orderId/dispatch/advance', requireVerifiedUser as any
     }
     console.error('[DISPATCH ADVANCE ERROR]:', err?.message || err);
     return res.status(500).json({ success: false, error: 'Erreur lors de la progression du dispatching.' });
+  }
+});
+
+app.get('/api/couriers/compatible-parcels', requireVerifiedUser as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = process.env.NODE_ENV === 'test' && testFirestoreOverride ? testFirestoreOverride : firestoreAdmin;
+    if (!activeDb) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_UNAVAILABLE', error: 'Firestore Admin SDK indisponible.' });
+    }
+    const maxDetourRaw = Number(req.query?.maxPickupDetourKm);
+    const maxAngleRaw = Number(req.query?.maxDirectionAngleDeg);
+    const result = await listCompatibleParcelsForCourier(activeDb, {
+      courierUid: req.user!.uid,
+      corridorConfig: {
+        ...(Number.isFinite(maxDetourRaw) && maxDetourRaw > 0 && maxDetourRaw <= 10 ? { maxPickupDetourKm: maxDetourRaw } : {}),
+        ...(Number.isFinite(maxAngleRaw) && maxAngleRaw >= 15 && maxAngleRaw <= 120 ? { maxDirectionAngleDeg: maxAngleRaw } : {}),
+      },
+    });
+    return res.json(result);
+  } catch (err: any) {
+    if (typeof err?.statusCode === 'number') {
+      const batchErr = err as BatchTourError;
+      return res.status(batchErr.statusCode).json({
+        success: false,
+        code: batchErr.code,
+        error: batchErr.message,
+      });
+    }
+    if (isFirestoreQuotaExceededError(err)) {
+      return res.status(503).json({
+        success: false,
+        code: 'FIRESTORE_QUOTA_EXCEEDED',
+        error: FIRESTORE_QUOTA_ERROR_MESSAGE,
+      });
+    }
+    if (isFirestoreIamDeniedError(err)) {
+      return res.status(503).json({
+        success: false,
+        code: 'IAM_PERMISSION_DENIED',
+        error: 'Droits IAM Firestore Admin requis pour lister les colis compatibles.',
+      });
+    }
+    console.error('[COMPATIBLE PARCELS ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Erreur lors de la recherche des colis compatibles.' });
+  }
+});
+
+app.post('/api/couriers/tours/accept-batch', requireVerifiedUser as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = process.env.NODE_ENV === 'test' && testFirestoreOverride ? testFirestoreOverride : firestoreAdmin;
+    if (!activeDb) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_UNAVAILABLE', error: 'Firestore Admin SDK indisponible.' });
+    }
+    const orderDocIds = Array.isArray(req.body?.orderDocIds)
+      ? req.body.orderDocIds.filter((x: unknown): x is string => typeof x === 'string')
+      : [];
+    const result = await acceptBatchTour(activeDb, {
+      courierUid: req.user!.uid,
+      orderDocIds,
+    });
+    serverApiResponseCache.delete('couriers:eligible');
+    return res.json(result);
+  } catch (err: any) {
+    if (typeof err?.statusCode === 'number') {
+      const batchErr = err as BatchTourError;
+      return res.status(batchErr.statusCode).json({
+        success: false,
+        code: batchErr.code,
+        error: batchErr.message,
+        ...(batchErr.offendingOrderDocIds ? { offendingOrderDocIds: batchErr.offendingOrderDocIds } : {}),
+      });
+    }
+    if (isFirestoreQuotaExceededError(err)) {
+      return res.status(503).json({
+        success: false,
+        code: 'FIRESTORE_QUOTA_EXCEEDED',
+        error: FIRESTORE_QUOTA_ERROR_MESSAGE,
+      });
+    }
+    if (isFirestoreIamDeniedError(err)) {
+      return res.status(503).json({
+        success: false,
+        code: 'IAM_PERMISSION_DENIED',
+        error: 'Droits IAM Firestore Admin requis pour accepter une tournée.',
+      });
+    }
+    console.error('[ACCEPT BATCH TOUR ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Erreur lors de l\'acceptation de la tournée.' });
   }
 });
 

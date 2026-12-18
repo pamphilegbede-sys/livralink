@@ -40,6 +40,8 @@ export interface UserProfile {
   preferredCourierId?: string;
   preferredCourierName?: string;
   dispatchOfferTimeoutSeconds?: number;
+  acceptsBatchTours?: boolean;
+  maxActiveParcels?: number;
   isKycVerified?: boolean;
   kycStatus?: 'non_soumis' | 'en_attente' | 'valide' | 'refuse';
   kycRejectionReason?: string;

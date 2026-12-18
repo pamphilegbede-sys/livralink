@@ -8,7 +8,8 @@ import { EmptyState } from '../common/EmptyState';
 import { PaginationControls } from '../common/PaginationControls';
 import { GoogleMapDelivery } from '../maps/GoogleMapDelivery';
 import { GoogleMapsGroundingAssistant } from '../maps/GoogleMapsGroundingAssistant';
-import { getLiveOrderCourierPosition } from '../../utils/dispatchEngine';
+import { getLiveOrderCourierPosition, isValidGpsCoordinate } from '../../utils/dispatchEngine';
+import { buildOrderedTourStops, evaluateParcelCorridorCompatibility, extractOrderCorridorGeometry, type CorridorOrderGeometry } from '../../utils/corridorBatchEngine';
 import { calculatePostDeliveryCommission } from '../../utils/pricingCalculator';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import {
@@ -46,6 +47,11 @@ export const LivreurMissions: React.FC = () => {
     updateDeliveryStatus,
     acceptDelivery,
     refuseDelivery,
+    compatibleParcels,
+    activeTourMeta,
+    fetchCompatibleParcels,
+    acceptBatchTour,
+    setCurrentView,
     showToast,
     selectedCourier,
     userProfile,
@@ -84,12 +90,160 @@ export const LivreurMissions: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const debouncedSearchTerm = useDebouncedValue(searchTerm, 200);
   const [currentPage, setCurrentPage] = useState(1);
-  const [processingId, setProcessingId] = useState<string | null>(null);
+  const [processingIds, setProcessingIds] = useState<Record<string, boolean>>({});
   const [expandedMapOrderId, setExpandedMapOrderId] = useState<string | null>(null);
   const [hasAutoExpanded, setHasAutoExpanded] = useState(false);
   const [routeEstimates, setRouteEstimates] = useState<Record<string, RouteEstimationResult>>({});
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [showBatchPanel, setShowBatchPanel] = useState(false);
+  const [isLoadingBatch, setIsLoadingBatch] = useState(false);
+  const [isSubmittingBatch, setIsSubmittingBatch] = useState(false);
+  const [selectedBatchDocIds, setSelectedBatchDocIds] = useState<string[]>([]);
+  const [showActiveTourMap, setShowActiveTourMap] = useState(false);
   const itemsPerPage = 5;
+
+  const activeCourierOrders = useMemo(
+    () =>
+      isolatedDeliveries.filter(
+        (d) =>
+          (d.status === 'assignee' || d.status === 'acceptee' || d.status === 'colis_recupere' || d.status === 'en_cours') &&
+          Boolean(activeUid && (d.courier?.id === activeUid || d.courierId === activeUid))
+      ),
+    [isolatedDeliveries, activeUid]
+  );
+
+  const activeTourStops = useMemo(() => {
+    if (activeCourierOrders.length <= 1) return null;
+    return buildOrderedTourStops(
+      activeCourierOrders.map((o) => extractOrderCorridorGeometry(o.id.replace(/[^a-zA-Z0-9_-]/g, ''), o)),
+      isValidGpsCoordinate(userProfile?.locationLat, userProfile?.locationLng)
+        ? { lat: Number(userProfile!.locationLat), lng: Number(userProfile!.locationLng) }
+        : undefined
+    );
+  }, [activeCourierOrders, userProfile?.locationLat, userProfile?.locationLng]);
+
+  const handleLoadCompatibleParcels = async () => {
+    setIsLoadingBatch(true);
+    try {
+      await fetchCompatibleParcels();
+    } finally {
+      setIsLoadingBatch(false);
+    }
+  };
+
+  const toggleBatchSelection = (docId: string) => {
+    setSelectedBatchDocIds((prev) =>
+      prev.includes(docId) ? prev.filter((id) => id !== docId) : [...prev, docId]
+    );
+  };
+
+  const selectedBatchObjects = useMemo(
+    () => compatibleParcels.filter((p) => selectedBatchDocIds.includes(p.orderDocId)),
+    [compatibleParcels, selectedBatchDocIds]
+  );
+
+  const selectedBatchVendorCount = useMemo(
+    () => new Set(selectedBatchObjects.map((p) => p.merchantId || p.vendorName)).size,
+    [selectedBatchObjects]
+  );
+
+  const selectedBatchEstimatedNet = useMemo(
+    () => selectedBatchObjects.reduce((sum, p) => sum + p.estimatedNetEarningFCFA, 0),
+    [selectedBatchObjects]
+  );
+
+  const parcelToGeometry = (p: (typeof compatibleParcels)[number]): CorridorOrderGeometry => ({
+    orderDocId: p.orderDocId,
+    orderId: p.orderId,
+    merchantId: p.merchantId || undefined,
+    vendorName: p.vendorName,
+    pickupCommune: p.pickupCommune,
+    pickupLabel: p.pickupLabel,
+    pickup: { lat: p.pickupLat, lng: p.pickupLng },
+    dropoffCommune: p.dropoffCommune,
+    dropoffLabel: p.dropoffCommune,
+    dropoff: { lat: p.dropoffLat, lng: p.dropoffLng },
+    bearingDegrees: p.bearingDegrees,
+    distanceKm: p.distanceKm,
+    itemWeightKg: p.itemWeightKg,
+    vehicleCategory: p.vehicleCategory,
+    estimatedNetEarningFCFA: p.estimatedNetEarningFCFA,
+  });
+
+  const activeAnchorGeometries = useMemo(
+    () => activeCourierOrders.map((o) => extractOrderCorridorGeometry(o.id.replace(/[^a-zA-Z0-9_-]/g, ''), o)),
+    [activeCourierOrders]
+  );
+
+  const selectedBatchCompatibilityById = useMemo(() => {
+    const map: Record<string, { compatible: boolean; reason: string }> = {};
+    const selectedGeoms = selectedBatchObjects.map(parcelToGeometry);
+    const courierCoords = isValidGpsCoordinate(userProfile?.locationLat, userProfile?.locationLng)
+      ? { lat: Number(userProfile!.locationLat), lng: Number(userProfile!.locationLng) }
+      : null;
+    for (const p of compatibleParcels) {
+      if (selectedBatchDocIds.includes(p.orderDocId)) {
+        map[p.orderDocId] = { compatible: true, reason: p.compatibilityReason };
+        continue;
+      }
+      if (!p.compatibleWithActiveTour) {
+        map[p.orderDocId] = { compatible: false, reason: p.compatibilityReason };
+        continue;
+      }
+      const anchors = [...activeAnchorGeometries, ...selectedGeoms];
+      if (anchors.length === 0) {
+        map[p.orderDocId] = { compatible: true, reason: p.compatibilityReason };
+        continue;
+      }
+      const res = evaluateParcelCorridorCompatibility({
+        candidate: parcelToGeometry(p),
+        anchorOrders: anchors,
+        courierCoords,
+        courierVehicle: userProfile?.vehicleType || courierSettings.vehicleType,
+        maxActiveParcels: activeTourMeta?.maxActiveParcels,
+        maxWeightKg: activeTourMeta?.maxWeightKg,
+      });
+      map[p.orderDocId] = { compatible: res.compatible, reason: res.reason };
+    }
+    return map;
+  }, [
+    compatibleParcels,
+    selectedBatchObjects,
+    selectedBatchDocIds,
+    activeAnchorGeometries,
+    userProfile?.locationLat,
+    userProfile?.locationLng,
+    userProfile?.vehicleType,
+    courierSettings.vehicleType,
+    activeTourMeta?.maxActiveParcels,
+    activeTourMeta?.maxWeightKg,
+  ]);
+
+  const handleConfirmBatchAccept = async () => {
+    if (selectedBatchDocIds.length === 0 || isSubmittingBatch) return;
+    setIsSubmittingBatch(true);
+    try {
+      const res = await acceptBatchTour(selectedBatchDocIds);
+      if (res.success) {
+        setSelectedBatchDocIds([]);
+        setShowBatchPanel(false);
+        setActiveTab('en_cours');
+      } else if (
+        res.code === 'ALREADY_ASSIGNED' ||
+        res.code === 'OFFER_RESERVED' ||
+        res.code === 'CORRIDOR_INCOMPATIBLE' ||
+        res.code === 'BATCH_NOT_ALLOWED'
+      ) {
+        if (Array.isArray(res.offendingOrderDocIds) && res.offendingOrderDocIds.length > 0) {
+          const badSet = new Set(res.offendingOrderDocIds);
+          setSelectedBatchDocIds((prev) => prev.filter((id) => !badSet.has(id)));
+        }
+        void fetchCompatibleParcels();
+      }
+    } finally {
+      setIsSubmittingBatch(false);
+    }
+  };
 
   const hasTimedOffer = useMemo(
     () => isolatedDeliveries.some((d) => d.status === 'en_attente' && !d.courier && Boolean(d.offerExpiresAt)),
@@ -110,7 +264,7 @@ export const LivreurMissions: React.FC = () => {
   const filteredOrders = useMemo(() => {
     const q = debouncedSearchTerm.trim().toLowerCase();
     return isolatedDeliveries.filter((d) => {
-      if (activeTab === 'en_cours' && !(d.status === 'en_cours' || d.status === 'acceptee' || d.status === 'colis_recupere')) return false;
+      if (activeTab === 'en_cours' && !(d.status === 'assignee' || d.status === 'en_cours' || d.status === 'acceptee' || d.status === 'colis_recupere')) return false;
       if (activeTab === 'en_attente' && !(d.status === 'en_attente' && !d.courier && !d.courierId)) return false;
       if (activeTab === 'livree' && d.status !== 'livree') return false;
 
@@ -153,26 +307,34 @@ export const LivreurMissions: React.FC = () => {
     setCurrentPage(1);
   };
 
+  const markOrderProcessing = (orderId: string) => {
+    setProcessingIds((prev) => ({ ...prev, [orderId]: true }));
+    setTimeout(() => {
+      setProcessingIds((prev) => {
+        const next = { ...prev };
+        delete next[orderId];
+        return next;
+      });
+    }, 1200);
+  };
+
   const handleAcceptOrder = (orderId: string) => {
-    if (processingId) return; // Point 09: Prevent double click
-    setProcessingId(orderId);
+    if (processingIds[orderId]) return;
+    markOrderProcessing(orderId);
     acceptDelivery(orderId);
-    setTimeout(() => setProcessingId(null), 1200);
   };
 
   const handleRefuseOrder = (orderId: string) => {
-    if (processingId) return; // Point 09: Prevent double click
-    setProcessingId(orderId);
+    if (processingIds[orderId]) return;
+    markOrderProcessing(orderId);
     refuseDelivery(orderId);
-    setTimeout(() => setProcessingId(null), 1200);
   };
 
   const handlePickup = (orderId: string) => {
-    if (processingId) return;
-    setProcessingId(orderId);
+    if (processingIds[orderId]) return;
+    markOrderProcessing(orderId);
     updateDeliveryStatus(orderId, 'colis_recupere', 'Colis récupéré chez le marchand');
     showToast('Colis pris en charge. En route vers le destinataire !', 'success');
-    setTimeout(() => setProcessingId(null), 1200);
   };
 
   const handleOpenPOD = (order: DeliveryOrder) => {
@@ -215,6 +377,22 @@ export const LivreurMissions: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !showBatchPanel;
+                  setShowBatchPanel(next);
+                  if (next) void handleLoadCompatibleParcels();
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                  showBatchPanel
+                    ? 'bg-emerald-600 text-white border-emerald-700'
+                    : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                }`}
+              >
+                <Package className="w-3.5 h-3.5" />
+                <span>Tournée / Regrouper</span>
+              </button>
               <button
                 type="button"
                 onClick={() => void syncCourierGpsPosition()}
@@ -297,6 +475,198 @@ export const LivreurMissions: React.FC = () => {
             );
           })()}
 
+          {/* Active Multi-Parcel Tour Summary Bar */}
+          {activeCourierOrders.length > 1 && activeTourStops && (
+            <div className="p-4 sm:p-5 rounded-3xl bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-blue-600 dark:text-blue-400">
+                    Tournée active ({activeCourierOrders.length} colis)
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {activeTourStops.totalDistanceKm} km estimés • Ordre : collectes puis livraisons
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowActiveTourMap((v) => !v)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-xs font-bold border border-blue-200 dark:border-blue-800 cursor-pointer"
+                >
+                  <MapIcon className="w-3.5 h-3.5" />
+                  <span>{showActiveTourMap ? 'Masquer carte tournée' : 'Carte tournée'}</span>
+                </button>
+              </div>
+              {showActiveTourMap && (
+                <GoogleMapDelivery
+                  waypoints={activeTourStops.stops.map((s) => ({
+                    orderId: s.orderId,
+                    sequence: s.sequence,
+                    kind: s.kind,
+                    label: s.label,
+                    position: { lat: s.lat, lng: s.lng },
+                  }))}
+                  courierPosition={
+                    isValidGpsCoordinate(userProfile?.locationLat, userProfile?.locationLng)
+                      ? { lat: Number(userProfile!.locationLat), lng: Number(userProfile!.locationLng) }
+                      : undefined
+                  }
+                  courierName="Votre position"
+                  heightClass="h-[260px]"
+                />
+              )}
+              <div className="flex flex-wrap gap-1.5 text-[11px]">
+                {activeTourStops.stops.map((stop) => (
+                  <span
+                    key={`${stop.orderDocId}-${stop.kind}-${stop.sequence}`}
+                    className={`px-2.5 py-1 rounded-full font-semibold ${
+                      stop.kind === 'pickup'
+                        ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                        : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                    }`}
+                  >
+                    {stop.sequence}. {stop.kind === 'pickup' ? 'Retrait' : 'Livraison'} {stop.orderId} ({stop.commune})
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Collapsible Corridor Batch Builder Panel */}
+          {showBatchPanel && (
+            <section className="p-4 sm:p-5 rounded-3xl bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                    Colis compatibles sur votre tronçon
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Capacité : {activeTourMeta ? `${activeTourMeta.activeParcelCount}/${activeTourMeta.maxActiveParcels} colis actifs` : 'en attente de chargement'} • Multi-vendeurs autorisé • Gains estimatifs avant POD
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleLoadCompatibleParcels()}
+                  disabled={isLoadingBatch}
+                  className="px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+                >
+                  {isLoadingBatch ? 'Recherche...' : 'Actualiser'}
+                </button>
+              </div>
+
+              {!courierSettings.acceptsBatchTours && activeTourMeta?.acceptsBatchTours === false && (
+                <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-amber-900 dark:text-amber-200">
+                    Activez l’option « Tournées multi-colis » dans vos paramètres pour regrouper plusieurs colis.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentView('livreur_settings')}
+                    className="px-3 py-1 rounded-lg bg-amber-600 text-white font-bold text-xs cursor-pointer"
+                  >
+                    Ouvrir les paramètres
+                  </button>
+                </div>
+              )}
+
+              {compatibleParcels.length === 0 && !isLoadingBatch ? (
+                <div className="py-6 text-center text-xs text-slate-500">
+                  Aucun autre colis ouvert compatible trouvé pour le moment.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {compatibleParcels.map((parcel) => {
+                    const isSelected = selectedBatchDocIds.includes(parcel.orderDocId);
+                    const liveCompat = selectedBatchCompatibilityById[parcel.orderDocId] ?? {
+                      compatible: parcel.compatibleWithActiveTour,
+                      reason: parcel.compatibilityReason,
+                    };
+                    const disabled = !isSelected && !liveCompat.compatible;
+                    return (
+                      <label
+                        key={parcel.orderDocId}
+                        className={`p-3.5 rounded-2xl border text-xs flex items-start gap-3 transition-colors ${
+                          isSelected
+                            ? 'border-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/20'
+                            : disabled
+                            ? 'border-slate-200 dark:border-slate-800 opacity-60 bg-slate-50 dark:bg-slate-900/40'
+                            : 'border-slate-200 dark:border-slate-700 hover:border-blue-400 cursor-pointer'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          disabled={disabled}
+                          onChange={() => toggleBatchSelection(parcel.orderDocId)}
+                          className="mt-1 h-4 w-4 rounded accent-emerald-600"
+                        />
+                        <div className="flex-1 min-w-0 space-y-1">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="font-mono font-bold text-blue-600 dark:text-blue-400">{parcel.orderId}</span>
+                            <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                              ~{parcel.estimatedNetEarningFCFA.toLocaleString('fr-FR')} F est.
+                            </span>
+                          </div>
+                          <div className="font-semibold text-slate-900 dark:text-white truncate">
+                            {parcel.vendorName} • {parcel.pickupCommune} → {parcel.dropoffCommune}
+                          </div>
+                          <div className="flex items-center gap-2 flex-wrap text-[11px] text-slate-500 dark:text-slate-400">
+                            <span>{parcel.distanceKm} km</span>
+                            <span>• {parcel.itemWeightKg} kg ({parcel.itemFormat})</span>
+                            {parcel.hasCOD && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold">COD</span>
+                            )}
+                            {liveCompat.compatible ? (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">
+                                Compatible
+                              </span>
+                            ) : (
+                              <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-semibold">
+                                Non compatible
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {liveCompat.reason}
+                          </div>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+
+              {selectedBatchDocIds.length > 0 && (
+                <div className="sticky bottom-16 md:bottom-2 z-20 p-3.5 rounded-2xl bg-slate-900 text-white shadow-xl flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div>
+                    <div className="font-bold">
+                      {selectedBatchDocIds.length} colis sélectionné{selectedBatchDocIds.length > 1 ? 's' : ''} • {selectedBatchVendorCount} vendeur{selectedBatchVendorCount > 1 ? 's' : ''}
+                    </div>
+                    <div className="text-[11px] text-slate-300">
+                      Cumul estimatif avant POD : {selectedBatchEstimatedNet.toLocaleString('fr-FR')} FCFA
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedBatchDocIds([])}
+                      className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold cursor-pointer"
+                    >
+                      Effacer
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleConfirmBatchAccept()}
+                      disabled={isSubmittingBatch}
+                      className="px-4 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold cursor-pointer disabled:opacity-60"
+                    >
+                      {isSubmittingBatch ? 'Validation...' : `Accepter la tournée (${selectedBatchDocIds.length})`}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+
           {/* Search & Tabs */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             {/* Filter Tabs */}
@@ -317,7 +687,7 @@ export const LivreurMissions: React.FC = () => {
                   activeTab === 'en_cours' ? 'bg-blue-600 text-white font-bold shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
-                En cours ({isolatedDeliveries.filter((d) => d.status === 'en_cours' || d.status === 'acceptee' || d.status === 'colis_recupere').length})
+                En cours ({isolatedDeliveries.filter((d) => d.status === 'assignee' || d.status === 'en_cours' || d.status === 'acceptee' || d.status === 'colis_recupere').length})
               </button>
               <button
                 type="button"
@@ -426,9 +796,16 @@ export const LivreurMissions: React.FC = () => {
                           {order.status === 'livree' ? 'Livrée (Certifiée)' :
                            order.status === 'en_cours' ? 'En transit' :
                            order.status === 'colis_recupere' ? 'Colis récupéré' :
+                           order.status === 'assignee' ? 'Assignée' :
                            order.status === 'acceptee' ? 'Acceptée' :
                            order.status === 'echec' ? 'Échec' : 'Proposition exclusive'}
                         </span>
+                        {order.tourId && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/60 text-[11px] font-bold">
+                            <Route className="w-3 h-3" />
+                            <span>Tournée{typeof order.tourOrderIndex === 'number' ? ` #${order.tourOrderIndex}` : ''}</span>
+                          </span>
+                        )}
                         {order.status === 'en_attente' && !order.courier && order.targetIsPreferred && (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 text-[11px] font-bold">
                             <Star className="w-3 h-3 fill-amber-500 text-amber-600 dark:text-amber-400" />
@@ -589,7 +966,7 @@ export const LivreurMissions: React.FC = () => {
                         <div className="flex items-center gap-2 flex-1 sm:flex-initial">
                           <button
                             type="button"
-                            disabled={processingId === order.id}
+                            disabled={Boolean(processingIds[order.id])}
                             onClick={() => handleRefuseOrder(order.id)}
                             className="min-h-[44px] px-3.5 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold transition-all active:scale-95 disabled:opacity-50 flex-1 sm:flex-initial cursor-pointer"
                           >
@@ -597,11 +974,11 @@ export const LivreurMissions: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            disabled={processingId === order.id}
+                            disabled={Boolean(processingIds[order.id])}
                             onClick={() => handleAcceptOrder(order.id)}
                             className="min-h-[44px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black shadow-xs active:scale-95 transition-all disabled:opacity-50 flex items-center justify-center gap-1.5 flex-1 sm:flex-initial cursor-pointer"
                           >
-                            {processingId === order.id ? (
+                            {Boolean(processingIds[order.id]) ? (
                               <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
                             ) : (
                               <>
@@ -616,11 +993,11 @@ export const LivreurMissions: React.FC = () => {
                       {(order.status === 'acceptee' || order.status === 'assignee') && (
                         <button
                           type="button"
-                          disabled={processingId === order.id}
+                          disabled={Boolean(processingIds[order.id])}
                           onClick={() => handlePickup(order.id)}
                           className="min-h-[44px] flex-1 sm:flex-initial px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-bold shadow-xs active:scale-95 transition-all disabled:opacity-50 flex items-center justify-center gap-1.5 cursor-pointer"
                         >
-                          {processingId === order.id ? (
+                          {Boolean(processingIds[order.id]) ? (
                             <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
                           ) : (
                             <>

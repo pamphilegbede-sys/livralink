@@ -1198,19 +1198,68 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
       }
 
       let hasOtherActiveDelivery = false;
+      let hasOtherActiveInSameTour = false;
+      const orderTourId =
+        typeof deliveryData.tourId === 'string' && deliveryData.tourId.trim()
+          ? deliveryData.tourId.trim()
+          : '';
+      const tourDocRef = orderTourId ? db.collection('courier_tours').doc(orderTourId) : null;
+      let tourDocSnap: any = null;
       if (assignedCourierId && courierSnap?.exists) {
         try {
           const delivCol = db.collection(COLLECTIONS.DELIVERIES);
           if (typeof delivCol.where === 'function') {
-            const activeSnap = await delivCol
-              .where('courierId', '==', assignedCourierId)
-              .limit(20)
-              .get();
-            hasOtherActiveDelivery = activeSnap.docs.some((d) => {
-              if (d.id === cleanDocId) return false;
-              const st = String(d.data()?.status || '');
-              return ['assignee', 'acceptee', 'colis_recupere', 'en_cours'].includes(st);
-            });
+            const activeStatuses = ['assignee', 'acceptee', 'colis_recupere', 'en_cours'];
+            const probe = delivCol.where('courierId', '==', assignedCourierId);
+            let activeDocs: any[] = [];
+            if (typeof probe.where === 'function') {
+              const snaps = await Promise.all(
+                activeStatuses.map(async (st) => {
+                  const q = delivCol.where('courierId', '==', assignedCourierId).where('status', '==', st);
+                  try {
+                    return typeof (tx as any).get === 'function'
+                      ? await (tx as any).get(q)
+                      : await q.get();
+                  } catch {
+                    return q.get();
+                  }
+                })
+              );
+              const seen = new Set<string>();
+              for (const s of snaps) {
+                for (const d of s?.docs || []) {
+                  if (!seen.has(d.id)) {
+                    seen.add(d.id);
+                    activeDocs.push(d);
+                  }
+                }
+              }
+            } else {
+              let activeSnap: any;
+              try {
+                activeSnap =
+                  typeof (tx as any).get === 'function'
+                    ? await (tx as any).get(probe)
+                    : await probe.get();
+              } catch {
+                activeSnap = await probe.get();
+              }
+              activeDocs = activeSnap?.docs || [];
+            }
+            for (const d of activeDocs) {
+              if (d.id === cleanDocId) continue;
+              const dData = typeof d.data === 'function' ? d.data() || {} : {};
+              const st = String(dData.status || '');
+              if (activeStatuses.includes(st)) {
+                hasOtherActiveDelivery = true;
+                if (orderTourId && String(dData.tourId || '').trim() === orderTourId) {
+                  hasOtherActiveInSameTour = true;
+                }
+              }
+            }
+          }
+          if (tourDocRef && !hasOtherActiveInSameTour) {
+            tourDocSnap = await tx.get(tourDocRef);
           }
         } catch {
           // Non-fatal if test mock lacks query support
@@ -1455,6 +1504,17 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
           completedAt: now,
           updatedAt: nowIso,
         });
+      }
+
+      if (tourDocRef && !hasOtherActiveInSameTour && tourDocSnap?.exists) {
+        const tourData = tourDocSnap.data() || {};
+        if (tourData.status === 'active') {
+          tx.update(tourDocRef, {
+            status: 'completed',
+            completedAt: nowIso,
+            updatedAt: nowIso,
+          });
+        }
       }
 
       if (deliveryData.merchantId) {

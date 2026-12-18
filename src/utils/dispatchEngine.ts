@@ -42,6 +42,9 @@ export interface DispatchCourierInput {
   rating?: number;
   totalDeliveries?: number;
   remunerationConfig?: CourierIndividualRemunerationConfig | null;
+  activeParcelCount?: number;
+  maxActiveParcels?: number;
+  acceptsBatchTours?: boolean;
 }
 
 export interface RankedCourierCandidate {
@@ -271,12 +274,23 @@ export function evaluateCourierGpsFreshness(
  * - status is 'en_ligne' (strictly NOT 'hors_ligne', 'en_course', 'suspendu')
  * - isAvailable !== false
  */
-export function isCourierEligibleForDispatch(courier: DispatchCourierInput): boolean {
+export function isCourierEligibleForDispatch(
+  courier: DispatchCourierInput,
+  options?: { allowBatchingWhenEnCourse?: boolean }
+): boolean {
   if (!courier || !courier.id) return false;
   if (courier.role && courier.role !== 'livreur') return false;
   const kycOk = Boolean(courier.isKycVerified || courier.kycStatus === 'valide');
   if (!kycOk) return false;
-  if (courier.status === 'suspendu' || courier.status === 'hors_ligne' || courier.status === 'en_course') {
+  if (courier.status === 'suspendu' || courier.status === 'hors_ligne') {
+    return false;
+  }
+  if (courier.status === 'en_course') {
+    if (!options?.allowBatchingWhenEnCourse) return false;
+    if (courier.acceptsBatchTours === false) return false;
+    if (typeof courier.maxActiveParcels === 'number' && typeof courier.activeParcelCount === 'number') {
+      return courier.activeParcelCount < courier.maxActiveParcels;
+    }
     return false;
   }
   if (courier.status !== 'en_ligne') {

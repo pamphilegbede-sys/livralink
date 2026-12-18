@@ -6,6 +6,7 @@ import { MobileBottomNav } from '../common/MobileBottomNav';
 import { GoogleMapDelivery } from '../maps/GoogleMapDelivery';
 import { getLocationForCommune, calculateDistanceKm } from '../../config/maps';
 import { getLiveOrderCourierPosition, isValidGpsCoordinate } from '../../utils/dispatchEngine';
+import { buildOrderedTourStops, extractOrderCorridorGeometry } from '../../utils/corridorBatchEngine';
 import { calculateCourierRemuneration, calculatePostDeliveryCommission } from '../../utils/pricingCalculator';
 import { DeliveryOrder } from '../../types';
 
@@ -38,6 +39,7 @@ export const LivreurDashboard: React.FC = () => {
     refuseDelivery,
     updateDeliveryStatus,
     setCurrentView,
+    setCourierMissionsFilter,
     featureFlags,
     openKYCModal,
     kycRequests,
@@ -114,9 +116,13 @@ export const LivreurDashboard: React.FC = () => {
     }
   }, [isKycApproved, courierSettings.isAvailable, userProfile?.uid, setCourierSettings]);
 
-  // Mission active en cours attribuée à ce livreur (isolation stricte par UID)
-  const activeOrder = deliveries.find((d) => {
-    const isOngoing = d.status === 'acceptee' || d.status === 'colis_recupere' || d.status === 'en_cours';
+  // Missions actives en cours attribuées à ce livreur (isolation stricte par UID, multi-colis supporté)
+  const activeOrders = deliveries.filter((d) => {
+    const isOngoing =
+      d.status === 'assignee' ||
+      d.status === 'acceptee' ||
+      d.status === 'colis_recupere' ||
+      d.status === 'en_cours';
     if (!isOngoing) return false;
     if (activeUid) {
       return d.courier?.id === activeUid || d.courierId === activeUid;
@@ -126,6 +132,29 @@ export const LivreurDashboard: React.FC = () => {
     }
     return false;
   });
+  const activeOrder = activeOrders[0];
+  const activeTourSummary =
+    activeOrders.length > 1
+      ? buildOrderedTourStops(
+          activeOrders.map((o) => extractOrderCorridorGeometry(o.id.replace(/[^a-zA-Z0-9_-]/g, ''), o)),
+          isValidGpsCoordinate(userProfile?.locationLat, userProfile?.locationLng)
+            ? { lat: Number(userProfile!.locationLat), lng: Number(userProfile!.locationLng) }
+            : undefined
+        )
+      : null;
+  const activeTourVendorCount = new Set(
+    activeOrders.map((o) => o.merchantId || o.merchantStoreName || o.pickupLocation?.name || o.id)
+  ).size;
+  const activeTourEstimatedNet = activeOrders.reduce(
+    (sum, o) =>
+      sum +
+      (o.remunerationSnapshot?.netCourierEarningFCFA ??
+        calculatePostDeliveryCommission({
+          deliveryFeeFCFA: o.deliveryFee || 0,
+          commissionsConfig: platformConfig?.commissions,
+        }).netCourierFCFA),
+    0
+  );
 
   // Décompte en direct pour les propositions exclusives avec offerExpiresAt
   const hasTimedPendingOffer = pendingDeliveries.some((d) => Boolean(d.offerExpiresAt));
@@ -416,12 +445,24 @@ export const LivreurDashboard: React.FC = () => {
                 </p>
               </div>
 
-              <button
-                onClick={() => setCurrentView('livreur_missions')}
-                className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
-              >
-                Toutes les missions →
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCourierMissionsFilter('en_attente');
+                    setCurrentView('livreur_missions');
+                  }}
+                  className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                >
+                  Regrouper des colis
+                </button>
+                <button
+                  onClick={() => setCurrentView('livreur_missions')}
+                  className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                >
+                  Toutes les missions →
+                </button>
+              </div>
             </div>
 
             {pendingDeliveries.length === 0 ? (
@@ -560,8 +601,98 @@ export const LivreurDashboard: React.FC = () => {
             )}
           </section>
 
-          {/* Active Mission View (If assigned) */}
-          {activeOrder && (
+          {/* Active Multi-Parcel Tour Summary (If > 1 active parcel) */}
+          {activeOrders.length > 1 && activeTourSummary && (
+            <section className="bg-white dark:bg-slate-900 rounded-2xl border border-blue-200 dark:border-blue-800 p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+                <div>
+                  <span className="text-xs font-semibold text-blue-600 dark:text-blue-400">
+                    Tournée multi-colis active
+                  </span>
+                  <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                    {activeOrders.length} colis • {activeTourVendorCount} vendeur{activeTourVendorCount > 1 ? 's' : ''} • {activeTourSummary.totalDistanceKm} km est.
+                  </h2>
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm text-right">
+                    {activeTourEstimatedNet.toLocaleString('fr-FR')} FCFA net estimé
+                    <span className="block text-[10px] font-normal text-slate-400">
+                      Cumul estimatif avant POD
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCourierMissionsFilter('en_cours');
+                      setCurrentView('livreur_missions');
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Gérer la tournée
+                  </button>
+                </div>
+              </div>
+
+              <GoogleMapDelivery
+                waypoints={activeTourSummary.stops.map((s) => ({
+                  orderId: s.orderId,
+                  sequence: s.sequence,
+                  kind: s.kind,
+                  label: s.label,
+                  position: { lat: s.lat, lng: s.lng },
+                }))}
+                courierPosition={
+                  (activeOrder && getLiveOrderCourierPosition(activeOrder, nowMs)) ||
+                  (isValidGpsCoordinate(userProfile?.locationLat, userProfile?.locationLng)
+                    ? { lat: Number(userProfile!.locationLat), lng: Number(userProfile!.locationLng) }
+                    : undefined)
+                }
+                courierName="Votre position GPS"
+                heightClass="h-[260px]"
+              />
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                {activeOrders.map((ord) => (
+                  <div
+                    key={ord.id}
+                    className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-mono font-bold text-blue-600 dark:text-blue-400 truncate">
+                        {ord.id} · {ord.pickupLocation.commune} → {ord.dropoffLocation.commune}
+                      </div>
+                      <div className="text-[11px] text-slate-500 truncate">
+                        {ord.pickupLocation.name} · Statut : {ord.status}
+                      </div>
+                    </div>
+                    {(ord.status === 'assignee' || ord.status === 'acceptee') ? (
+                      <button
+                        type="button"
+                        onClick={() => handleValidatePickup(ord.id)}
+                        className="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-[11px] shrink-0 cursor-pointer"
+                      >
+                        Collecté
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedDelivery(ord);
+                          setIsPODModalOpen(true);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] shrink-0 cursor-pointer"
+                      >
+                        POD
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Active Single Mission View (If exactly 1 active parcel) */}
+          {activeOrders.length === 1 && activeOrder && (
             <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
               <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
                 <div>

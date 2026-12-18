@@ -17,20 +17,27 @@ import {
   RankedCourierCandidate,
   resolveOrderPickupCoords,
 } from '../utils/dispatchEngine';
+import {
+  estimateTourBatchSummary,
+  extractOrderCorridorGeometry,
+  getDefaultMaxWeightKgForVehicle,
+  resolveCourierMaxActiveParcels,
+  validateBatchCorridorCompatibility,
+} from '../utils/corridorBatchEngine';
 
 export interface DispatchActionError extends Error {
   statusCode: number;
   code: string;
 }
 
-function makeDispatchError(statusCode: number, code: string, message: string): DispatchActionError {
+export function makeDispatchError(statusCode: number, code: string, message: string): DispatchActionError {
   const err = new Error(message) as DispatchActionError;
   err.statusCode = statusCode;
   err.code = code;
   return err;
 }
 
-function buildCourierSnapshotFromUser(
+export function buildCourierSnapshotFromUser(
   courierUid: string,
   userData: Record<string, any>,
   deliveryFee: number,
@@ -74,7 +81,7 @@ function buildCourierSnapshotFromUser(
   };
 }
 
-function normalizeLocationUpdatedAtForApi(value: any): string | undefined {
+export function normalizeLocationUpdatedAtForApi(value: any): string | undefined {
   if (!value) return undefined;
   if (typeof value === 'string') return value;
   if (typeof value === 'number' && Number.isFinite(value)) return new Date(value).toISOString();
@@ -286,7 +293,7 @@ function buildExhaustedVendorNotification(params: {
   };
 }
 
-function buildAcceptedVendorNotification(params: {
+export function buildAcceptedVendorNotification(params: {
   courierUid: string;
   courierName: string;
   merchantId: string;
@@ -653,10 +660,95 @@ export async function respondToDeliveryOffer(
     const nowIso = new Date(nowMs).toISOString();
 
     if (action === 'accept') {
-      if (courierData.status === 'en_course') {
-        throw makeDispatchError(409, 'COURIER_BUSY', 'Vous avez déjà une livraison active en cours.');
+      if (courierData.status === 'hors_ligne') {
+        throw makeDispatchError(409, 'COURIER_OFFLINE', 'Passez en ligne et disponible pour accepter cette livraison.');
       }
-      if (courierData.status === 'hors_ligne' || courierData.isAvailable === false) {
+      let activeTourIdForOffer: string | null = null;
+      let existingTourDataForOffer: Record<string, any> | null = null;
+      let existingTourRefForOffer: any = null;
+      let existingActiveOfferDocs: any[] = [];
+      let combinedTourGeometries: ReturnType<typeof extractOrderCorridorGeometry>[] = [];
+      let maxParcelsForOffer = resolveCourierMaxActiveParcels(courierData.maxActiveParcels, courierData.vehicleType || courierData.vehicle);
+      let isJoiningActiveTour = false;
+
+      if (courierData.status === 'en_course') {
+        const acceptsBatch = courierData.acceptsBatchTours === true;
+        if (!acceptsBatch) {
+          throw makeDispatchError(409, 'COURIER_BUSY', 'Vous avez déjà une livraison active en cours.');
+        }
+        if (delivery.allowBatching === false) {
+          throw makeDispatchError(
+            409,
+            'BATCH_NOT_ALLOWED',
+            'Ce colis ne peut pas être regroupé avec votre tournée en cours.'
+          );
+        }
+        const delivCol = activeDb.collection('deliveries');
+        const activeStatuses = ['assignee', 'acceptee', 'colis_recupere', 'en_cours'];
+        let rawActiveDocs: any[] = [];
+        if (typeof delivCol.where === 'function') {
+          const probe = delivCol.where('courierId', '==', courierUid);
+          if (typeof probe.where === 'function') {
+            const batches = await Promise.all(
+              activeStatuses.map(async (st) => {
+                const q = delivCol.where('courierId', '==', courierUid).where('status', '==', st);
+                const snap =
+                  typeof tx.get === 'function'
+                    ? await tx.get(q).catch(() => q.get())
+                    : await q.get();
+                return Array.isArray(snap?.docs) ? snap.docs : [];
+              })
+            );
+            const seen = new Set<string>();
+            for (const b of batches) {
+              for (const docSnap of b) {
+                if (!seen.has(docSnap.id)) {
+                  seen.add(docSnap.id);
+                  rawActiveDocs.push(docSnap);
+                }
+              }
+            }
+          } else {
+            const snap =
+              typeof tx.get === 'function'
+                ? await tx.get(probe).catch(() => probe.get())
+                : await probe.get();
+            rawActiveDocs = Array.isArray(snap?.docs) ? snap.docs : [];
+          }
+        } else {
+          const snap = await delivCol.get();
+          rawActiveDocs = Array.isArray(snap?.docs) ? snap.docs : [];
+        }
+
+        existingActiveOfferDocs = rawActiveDocs.filter((docSnap: any) => {
+          if (docSnap.id === orderDocId) return false;
+          const d = (typeof docSnap.data === 'function' ? docSnap.data() : docSnap.data) || {};
+          return getAssignedCourierIdFromOrder(d) === courierUid && isNonTerminalOrderStatus(d.status);
+        });
+
+        if (existingActiveOfferDocs.length >= maxParcelsForOffer) {
+          throw makeDispatchError(
+            409,
+            'CAPACITY_EXCEEDED',
+            `Capacité maximale atteinte (${existingActiveOfferDocs.length}/${maxParcelsForOffer} colis actifs).`
+          );
+        }
+
+        if (existingActiveOfferDocs.length > 0) {
+          isJoiningActiveTour = true;
+          for (const docSnap of existingActiveOfferDocs) {
+            const d = (typeof docSnap.data === 'function' ? docSnap.data() : docSnap.data) || {};
+            if (!activeTourIdForOffer && typeof d.tourId === 'string' && d.tourId.trim()) {
+              activeTourIdForOffer = d.tourId.trim();
+            }
+          }
+          if (activeTourIdForOffer) {
+            existingTourRefForOffer = activeDb.collection('courier_tours').doc(activeTourIdForOffer);
+            const existingTourSnap = await tx.get(existingTourRefForOffer);
+            existingTourDataForOffer = existingTourSnap?.exists ? existingTourSnap.data() || null : null;
+          }
+        }
+      } else if (courierData.isAvailable === false) {
         throw makeDispatchError(409, 'COURIER_OFFLINE', 'Passez en ligne et disponible pour accepter cette livraison.');
       }
       if (typeof delivery.offerExpiresAt === 'number' && nowMs > delivery.offerExpiresAt) {
@@ -673,10 +765,12 @@ export async function respondToDeliveryOffer(
       const pickupCoords = resolveOrderPickupCoords(delivery);
       const courierLat = typeof courierData.locationLat === 'number' ? courierData.locationLat : undefined;
       const courierLng = typeof courierData.locationLng === 'number' ? courierData.locationLng : undefined;
-      const distKm =
-        isValidGpsCoordinate(courierLat, courierLng)
-          ? computeHaversineDistanceKm(pickupCoords, { lat: courierLat!, lng: courierLng! })
-          : delivery.targetCourierDistanceKm ?? 1.0;
+      const courierCoords = isValidGpsCoordinate(courierLat, courierLng)
+        ? { lat: courierLat!, lng: courierLng! }
+        : null;
+      const distKm = courierCoords
+        ? computeHaversineDistanceKm(pickupCoords, courierCoords)
+        : delivery.targetCourierDistanceKm ?? 1.0;
 
       const snapshots = computeAssignedCourierSnapshotsFromBundle({
         bundle,
@@ -685,6 +779,48 @@ export async function respondToDeliveryOffer(
         courierData,
         vendorData: merchantData,
       });
+
+      if (isJoiningActiveTour) {
+        const vehicleType = String(courierData.vehicleType || courierData.vehicle || 'Moto 125cc');
+        const maxWeightKg = getDefaultMaxWeightKgForVehicle(vehicleType);
+        const existingGeoms = existingActiveOfferDocs.map((docSnap: any) =>
+          extractOrderCorridorGeometry(docSnap.id, (typeof docSnap.data === 'function' ? docSnap.data() : docSnap.data) || {})
+        );
+        const candidateGeom = extractOrderCorridorGeometry(orderDocId, delivery, snapshots.netCourierEarningFCFA);
+        combinedTourGeometries = [...existingGeoms, candidateGeom];
+
+        const compatCheck = validateBatchCorridorCompatibility({
+          orders: combinedTourGeometries,
+          courierCoords,
+          courierVehicle: vehicleType,
+          maxActiveParcels: maxParcelsForOffer,
+          maxWeightKg,
+        });
+        if (!compatCheck.ok) {
+          const statusCode =
+            compatCheck.code === 'CAPACITY_EXCEEDED' || compatCheck.code === 'WEIGHT_EXCEEDED' ? 409 : 400;
+          throw makeDispatchError(
+            statusCode,
+            compatCheck.code || 'CORRIDOR_INCOMPATIBLE',
+            compatCheck.reason || 'Cette course n\'est pas compatible avec votre tournée en cours.'
+          );
+        }
+      }
+
+      const tourSummary = isJoiningActiveTour
+        ? estimateTourBatchSummary(combinedTourGeometries, courierCoords)
+        : null;
+      const resolvedTourId = isJoiningActiveTour
+        ? activeTourIdForOffer || `tour_${courierUid.slice(0, 8)}_${nowMs}_${crypto.randomBytes(3).toString('hex')}`
+        : null;
+      const pickupIndexByDocId = new Map<string, number>();
+      if (tourSummary) {
+        tourSummary.stops.forEach((s) => {
+          if (s.kind === 'pickup' && !pickupIndexByDocId.has(s.orderDocId)) {
+            pickupIndexByDocId.set(s.orderDocId, s.sequence);
+          }
+        });
+      }
 
       const courierSnapshot = buildCourierSnapshotFromUser(courierUid, courierData, fee, distKm, {
         commissionFCFA: snapshots.courierCommissionFCFA,
@@ -712,6 +848,12 @@ export async function respondToDeliveryOffer(
         dispatchState: 'assigned',
         targetCourierId: null,
         targetCourierName: null,
+        ...(resolvedTourId
+          ? {
+              tourId: resolvedTourId,
+              tourOrderIndex: pickupIndexByDocId.get(orderDocId) ?? null,
+            }
+          : {}),
         assignedAt: nowIso,
         updatedAt: nowIso,
         ...(courierGpsEval.valid && courierGpsEval.coords
@@ -723,8 +865,60 @@ export async function respondToDeliveryOffer(
                 : nowIso,
             }
           : {}),
-        statusNote: `Acceptée par ${courierSnapshot.name}${delivery.targetIsPreferred ? ' (Livreur préféré)' : ''}`,
+        statusNote: resolvedTourId
+          ? `Acceptée en tournée (${combinedTourGeometries.length} colis) par ${courierSnapshot.name}`
+          : `Acceptée par ${courierSnapshot.name}${delivery.targetIsPreferred ? ' (Livreur préféré)' : ''}`,
       });
+
+      if (resolvedTourId && tourSummary) {
+        // Attach any previously solo active deliveries into the newly formed tour
+        for (const docSnap of existingActiveOfferDocs) {
+          tx.update(activeDb.collection('deliveries').doc(docSnap.id), {
+            tourId: resolvedTourId,
+            tourOrderIndex: pickupIndexByDocId.get(docSnap.id) ?? null,
+            updatedAt: nowIso,
+          });
+        }
+        const mergedDocIds = Array.from(
+          new Set([
+            ...(Array.isArray(existingTourDataForOffer?.orderDocIds)
+              ? existingTourDataForOffer.orderDocIds
+              : existingActiveOfferDocs.map((d: any) => d.id)),
+            orderDocId,
+          ])
+        );
+        const mergedOrderIds = Array.from(
+          new Set([
+            ...(Array.isArray(existingTourDataForOffer?.orderIds)
+              ? existingTourDataForOffer.orderIds
+              : combinedTourGeometries.map((g) => g.orderId)),
+            orderDisplayId,
+          ])
+        );
+        tx.set(
+          existingTourRefForOffer || activeDb.collection('courier_tours').doc(resolvedTourId),
+          {
+            id: resolvedTourId,
+            courierId: courierUid,
+            courierName: String(courierData.fullName || courierData.name || 'Livreur LivraLink').trim(),
+            status: 'active',
+            orderDocIds: mergedDocIds,
+            orderIds: mergedOrderIds,
+            stopSequence: tourSummary.stops,
+            totalEstimatedDistanceKm: tourSummary.totalDistanceKm,
+            totalEstimatedEarningFCFA: tourSummary.totalEstimatedEarningFCFA,
+            totalWeightKg: tourSummary.totalWeightKg,
+            maxCapacityParcels: maxParcelsForOffer,
+            vendorCount: tourSummary.vendorCount,
+            createdAt:
+              typeof existingTourDataForOffer?.createdAt === 'string'
+                ? existingTourDataForOffer.createdAt
+                : nowIso,
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
+      }
 
       if (missionSnap?.exists) {
         tx.update(missionRef, {
@@ -734,6 +928,12 @@ export async function respondToDeliveryOffer(
           dispatchState: 'assigned',
           targetCourierId: null,
           targetCourierName: null,
+          ...(resolvedTourId
+            ? {
+                tourId: resolvedTourId,
+                tourOrderIndex: pickupIndexByDocId.get(orderDocId) ?? null,
+              }
+            : {}),
           assignedAt: nowIso,
           updatedAt: nowIso,
         });
@@ -763,6 +963,7 @@ export async function respondToDeliveryOffer(
         orderDocId,
         orderId: orderDisplayId,
         dispatchState: 'assigned' as const,
+        ...(resolvedTourId ? { tourId: resolvedTourId } : {}),
         courier: courierSnapshot,
         remunerationSnapshot: snapshots.remunerationSnapshot,
         commissionSnapshot: snapshots.commissionSnapshot,
