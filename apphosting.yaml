@@ -8,8 +8,12 @@ runConfig:
 env:
   - variable: NODE_ENV
     value: production
+    availability:
+      - RUNTIME
   - variable: FIREBASE_DATABASE_ID
     value: ai-studio-livralink-f9d2844b-bf6d-492f-9504-2721bd1820b6
+    availability:
+      - RUNTIME
   - variable: GMAIL_SMTP_HOST
     value: smtp.gmail.com
     availability:
