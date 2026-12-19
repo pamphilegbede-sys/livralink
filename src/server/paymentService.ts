@@ -3,6 +3,7 @@ import {
   evaluatePayoutProviderConfig,
   isSimulatedProviderReference,
   MobileMoneyHttpGetter,
+  MobileMoneyHttpPoster,
   verifyOfficialMobileMoneyWebhook,
   verifyTransactionWithMobileMoneyApi,
 } from './mobileMoneyProvider';
@@ -73,6 +74,7 @@ export async function handleMobileMoneyWebhook(
     env?: NodeJS.ProcessEnv;
     nowMs?: number;
     httpGet?: MobileMoneyHttpGetter;
+    httpPost?: MobileMoneyHttpPoster;
     onAnomaly?: (type: string, details: string) => void;
   }
 ): Promise<MobileMoneyWebhookHandleResult> {
@@ -82,6 +84,7 @@ export async function handleMobileMoneyWebhook(
     env = process.env,
     nowMs = Date.now(),
     httpGet,
+    httpPost,
     onAnomaly,
   } = params;
 
@@ -269,7 +272,10 @@ export async function handleMobileMoneyWebhook(
           baseUrl: payoutBaseUrl,
           apiKey: payoutApiKey,
           providerReference,
+          resourceType: 'payout',
+          env,
           httpGet,
+          httpPost,
         });
         if (!s2s.verified) {
           return {
@@ -604,7 +610,10 @@ export async function handleMobileMoneyWebhook(
       baseUrl,
       apiKey,
       providerReference,
+      resourceType: 'transaction',
+      env,
       httpGet,
+      httpPost,
     });
 
     if (!s2s.verified) {
@@ -877,6 +886,7 @@ export async function confirmOrderPaymentFromServerCheck(
     env?: NodeJS.ProcessEnv;
     nowMs?: number;
     httpGet?: MobileMoneyHttpGetter;
+    httpPost?: MobileMoneyHttpPoster;
     onAnomaly?: (type: string, details: string) => void;
   }
 ): Promise<ServerPaymentConfirmResult> {
@@ -889,6 +899,7 @@ export async function confirmOrderPaymentFromServerCheck(
     env = process.env,
     nowMs = Date.now(),
     httpGet,
+    httpPost,
     onAnomaly,
   } = params;
 
@@ -959,7 +970,10 @@ export async function confirmOrderPaymentFromServerCheck(
     baseUrl: (env.MOBILE_MONEY_API_BASE_URL || '').trim(),
     apiKey: (env.MOBILE_MONEY_API_KEY || '').trim(),
     providerReference: cleanRef,
+    resourceType: 'transaction',
+    env,
     httpGet,
+    httpPost,
   });
 
   if (!s2s.verified) {

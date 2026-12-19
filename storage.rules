@@ -35,11 +35,6 @@ service firebase.storage {
       );
     }
 
-    function isKycLocked() {
-      return 'kycLocked' in request.auth.token &&
-             request.auth.token.kycLocked == true;
-    }
-
     function hasValidUploaderMetadata() {
       return request.resource != null &&
              request.resource.metadata != null &&

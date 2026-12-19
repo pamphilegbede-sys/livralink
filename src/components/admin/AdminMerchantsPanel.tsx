@@ -5,6 +5,7 @@ import {
   VendorCommercialConfig,
 } from '../../types';
 import { useApp } from '../../context/AppContext';
+import { ConfirmActionModal } from '../modals/ConfirmActionModal';
 import {
   Check,
   Crown,
@@ -49,6 +50,7 @@ export const AdminMerchantsPanel: React.FC<{
   const [isLoadingDetails, setIsLoadingDetails] = useState(false);
 
   const [editingMerchant, setEditingMerchant] = useState<Merchant | null>(null);
+  const [deleteTargetMerchant, setDeleteTargetMerchant] = useState<Merchant | null>(null);
   const [editForm, setEditForm] = useState<{
     storeName: string;
     managerName: string;
@@ -435,11 +437,7 @@ export const AdminMerchantsPanel: React.FC<{
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        if (window.confirm(`Supprimer définitivement la boutique ${merchant.storeName} ?`)) {
-                          deleteMerchant(merchant.id);
-                        }
-                      }}
+                      onClick={() => setDeleteTargetMerchant(merchant)}
                       className="px-2 py-1.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded-xl text-[11px] cursor-pointer ml-auto"
                       title="Supprimer la boutique"
                     >
@@ -740,6 +738,20 @@ export const AdminMerchantsPanel: React.FC<{
           </form>
         </div>
       )}
+      <ConfirmActionModal
+        isOpen={Boolean(deleteTargetMerchant)}
+        title="Supprimer la boutique"
+        message={`Supprimer définitivement la boutique ${deleteTargetMerchant?.storeName || ''} ? Cette action est irréversible.`}
+        confirmLabel="Supprimer définitivement"
+        variant="danger"
+        onConfirm={() => {
+          if (deleteTargetMerchant) {
+            deleteMerchant(deleteTargetMerchant.id);
+          }
+          setDeleteTargetMerchant(null);
+        }}
+        onCancel={() => setDeleteTargetMerchant(null)}
+      />
     </div>
   );
 };

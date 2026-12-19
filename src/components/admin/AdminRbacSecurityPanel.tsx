@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AdminAccountRecord, AdminRoleId } from '../../types';
 import { useApp } from '../../context/AppContext';
+import { ConfirmActionModal } from '../modals/ConfirmActionModal';
 
 export const AdminRbacSecurityPanel: React.FC = () => {
   const {
@@ -21,6 +22,8 @@ export const AdminRbacSecurityPanel: React.FC = () => {
     roleId: 'responsable_support' as AdminRoleId,
   });
   const [creating, setCreating] = useState(false);
+  const [revokeTarget, setRevokeTarget] = useState<AdminAccountRecord | null>(null);
+  const [isRevoking, setIsRevoking] = useState(false);
 
   const loadAdmins = async () => {
     setLoading(true);
@@ -94,8 +97,14 @@ export const AdminRbacSecurityPanel: React.FC = () => {
     } catch {}
   };
 
-  const handleDeleteAdmin = async (adm: AdminAccountRecord) => {
-    if (!window.confirm(`Révoquer définitivement l’accès administrateur de ${adm.email} ?`)) return;
+  const handleDeleteAdmin = (adm: AdminAccountRecord) => {
+    setRevokeTarget(adm);
+  };
+
+  const confirmDeleteAdmin = async () => {
+    if (!revokeTarget) return;
+    const adm = revokeTarget;
+    setIsRevoking(true);
     try {
       const token = await authorizedGetIdToken();
       if (!token) return;
@@ -110,7 +119,12 @@ export const AdminRbacSecurityPanel: React.FC = () => {
         showToast(`Accès révoqué pour ${adm.email}.`, 'success');
         await loadAdmins();
       }
-    } catch {}
+    } catch {
+      // ignore network error already handled silently
+    } finally {
+      setIsRevoking(false);
+      setRevokeTarget(null);
+    }
   };
 
   return (
@@ -290,6 +304,18 @@ export const AdminRbacSecurityPanel: React.FC = () => {
           </div>
         </div>
       </div>
+      <ConfirmActionModal
+        isOpen={Boolean(revokeTarget)}
+        title="Révoquer l’accès administrateur"
+        message={`Révoquer définitivement l’accès administrateur de ${revokeTarget?.email || ''} ?`}
+        confirmLabel="Révoquer définitivement"
+        variant="danger"
+        isLoading={isRevoking}
+        onConfirm={confirmDeleteAdmin}
+        onCancel={() => {
+          if (!isRevoking) setRevokeTarget(null);
+        }}
+      />
     </div>
   );
 };

@@ -464,11 +464,16 @@ test('P0-6: payout webhook enforces currency XOF, mandatory amount, valid state 
       MOBILE_MONEY_API_BASE_URL: 'https://api.kkiapay.test',
       MOBILE_MONEY_API_KEY: 'kk-key',
     },
-    httpGet: async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({ status: 'SUCCESS', amount: 9999, currency: 'XOF' }),
-    }),
+    httpPost: async (url, init) => {
+      assert.equal(url, 'https://api.kkiapay.test/api/v1/transactions/status');
+      assert.equal(init.method, 'POST');
+      assert.deepEqual(JSON.parse(init.body), { transactionId: 'KK_REF_1' });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ status: 'SUCCESS', amount: 9999, currency: 'XOF' }),
+      };
+    },
     nowMs: nowSec * 1000,
   });
   assert.equal(kkRes.ok, false);

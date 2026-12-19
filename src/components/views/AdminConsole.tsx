@@ -14,6 +14,7 @@ import { buildSandboxedEmailPreviewDocument } from '../../utils/htmlSanitizer';
 import { getLocationForCommune } from '../../config/maps';
 import { TableSkeleton } from '../common/LoadingSkeleton';
 import { ResetUserAccessModal, TargetResetUser } from '../modals/ResetUserAccessModal';
+import { ConfirmActionModal } from '../modals/ConfirmActionModal';
 import { useSidebarCollapsed } from '../../hooks/useSidebarCollapsed';
 import {
   AlertCircle,
@@ -446,6 +447,7 @@ export const AdminConsole: React.FC = () => {
 
   // Whitelist management state
   const [newAdminEmailInput, setNewAdminEmailInput] = useState('');
+  const [revokeAdminEmailTarget, setRevokeAdminEmailTarget] = useState<string | null>(null);
   const [testUnauthorizedEmail, setTestUnauthorizedEmail] = useState('pirate.inconnu@gmail.com');
   const [securityTestResult, setSecurityTestResult] = useState<string | null>(null);
   const [adminLoginEmailInput, setAdminLoginEmailInput] = useState('');
@@ -3361,11 +3363,7 @@ export const AdminConsole: React.FC = () => {
                           {/* Delete button (cannot delete master) */}
                           {!isMaster ? (
                             <button
-                              onClick={() => {
-                                if (window.confirm(`Confirmer la révocation des droits administrateur pour ${email} ?`)) {
-                                  removeAuthorizedAdminEmail(email);
-                                }
-                              }}
+                              onClick={() => setRevokeAdminEmailTarget(email)}
                               className="px-2.5 py-1 text-[11px] font-bold text-red-600 dark:text-red-300 bg-red-50 dark:bg-red-950/60 hover:bg-red-100 dark:hover:bg-red-900/60 rounded-lg border border-red-200 dark:border-red-800 transition-colors shrink-0"
                             >
                               Révoquer
@@ -6387,6 +6385,21 @@ export const AdminConsole: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ConfirmActionModal
+        isOpen={Boolean(revokeAdminEmailTarget)}
+        title="Révoquer les droits administrateur"
+        message={`Confirmer la révocation des droits administrateur pour ${revokeAdminEmailTarget || ''} ?`}
+        confirmLabel="Révoquer"
+        variant="danger"
+        onConfirm={() => {
+          if (revokeAdminEmailTarget) {
+            removeAuthorizedAdminEmail(revokeAdminEmailTarget);
+          }
+          setRevokeAdminEmailTarget(null);
+        }}
+        onCancel={() => setRevokeAdminEmailTarget(null)}
+      />
 
       {/* Mobile Bottom Navigation */}
       <MobileBottomNav />

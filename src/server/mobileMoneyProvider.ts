@@ -4,8 +4,18 @@ import type {
   PayoutProviderRequest,
   PayoutProviderResult,
 } from './p0Security';
+import {
+  buildFedaPayPayoutPlan,
+  buildMtnMomoDisbursementPlan,
+  buildProviderVerifyRequestPlan,
+  buildWavePayoutPlan,
+  extractProviderTransactionPayload,
+  isBeninPhoneNumber,
+  MOBILE_MONEY_PROVIDER_CAPABILITIES,
+} from './mobileMoneyAdapters';
 
 export type PayoutProviderMode = 'simulator' | 'fedapay' | 'kkiapay' | 'mtn_momo' | 'wave';
+export { MOBILE_MONEY_PROVIDER_CAPABILITIES } from './mobileMoneyAdapters';
 
 export const LIVE_MOBILE_MONEY_MODES: readonly PayoutProviderMode[] = [
   'fedapay',
@@ -195,42 +205,100 @@ export function resolvePayoutProviderAdapter(
     ((url, init) => fetch(url, init));
 
   return async (req: PayoutProviderRequest): Promise<PayoutProviderResult> => {
-    const endpoint = `${baseUrl}/payouts`;
+    const mode = readiness.mode;
+
+    // Kkiapay : retrait direct non exposé dans le contrat REST public vérifié -> fail-closed
+    if (mode === 'kkiapay') {
+      return {
+        outcome: 'failed',
+        isSimulatedProvider: false,
+        error:
+          'PAYOUT_UNSUPPORTED_KKIAPAY: Les retraits directs automatisés Kkiapay ne sont pas activés (contrat public non confirmé). Utilisez FedaPay ou MTN MoMo Bénin.',
+      };
+    }
+
+    // Wave : pas de wallets locaux grand public au Bénin (+229) sauf corridor transfrontalier explicite
+    if (
+      mode === 'wave' &&
+      isBeninPhoneNumber(req.payoutPhone) &&
+      String(env.WAVE_ALLOW_BENIN_CORRIDOR || '').trim().toLowerCase() !== 'true'
+    ) {
+      return {
+        outcome: 'failed',
+        isSimulatedProvider: false,
+        error:
+          'WAVE_BENIN_UNSUPPORTED: Wave n’opère pas de portefeuilles locaux grand public au Bénin (+229).',
+      };
+    }
+
+    let plan;
+    if (mode === 'fedapay') {
+      plan = buildFedaPayPayoutPlan({
+        baseUrl,
+        apiKey,
+        uid: req.uid,
+        amount: req.amount,
+        idempotencyKey: req.idempotencyKey,
+        operator: req.operator,
+        payoutPhone: req.payoutPhone,
+      });
+    } else if (mode === 'mtn_momo') {
+      const subKey = (env.MTN_MOMO_SUBSCRIPTION_KEY || '').trim();
+      const targetEnv = (env.MTN_MOMO_TARGET_ENVIRONMENT || (String(env.NODE_ENV || '').toLowerCase() === 'production' ? 'mtnbenin' : 'sandbox')).trim();
+      if (!subKey) {
+        return {
+          outcome: 'failed',
+          isSimulatedProvider: false,
+          error: 'MTN_MOMO_SUBSCRIPTION_KEY manquant pour initier le transfert Disbursement.',
+        };
+      }
+      plan = buildMtnMomoDisbursementPlan({
+        baseUrl,
+        accessToken: apiKey,
+        subscriptionKey: subKey,
+        targetEnvironment: targetEnv,
+        callbackUrl: (env.MTN_MOMO_CALLBACK_URL || '').trim() || undefined,
+        uid: req.uid,
+        amount: req.amount,
+        idempotencyKey: req.idempotencyKey,
+        payoutPhone: req.payoutPhone,
+      });
+    } else {
+      plan = buildWavePayoutPlan({
+        baseUrl,
+        apiKey,
+        amount: req.amount,
+        idempotencyKey: req.idempotencyKey,
+        payoutPhone: req.payoutPhone,
+      });
+    }
+
     try {
-      const response = await poster(endpoint, {
+      const response = await poster(plan.url, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-          'X-Idempotency-Key': req.idempotencyKey,
-          'X-LivraLink-Provider': readiness.mode,
-        },
-        body: JSON.stringify({
-          uid: req.uid,
-          amountFCFA: req.amount,
-          currency: 'XOF',
-          operator: req.operator || 'MTN_MOMO',
-          phone: req.payoutPhone || '',
-          idempotencyKey: req.idempotencyKey,
-        }),
+        headers: plan.headers,
+        body: plan.body || '{}',
         signal: AbortSignal.timeout(15_000),
       });
 
       const body = await response.json().catch(() => ({}));
       if (response.ok) {
-        const providerRef =
-          typeof body?.providerReference === 'string' && body.providerReference.trim()
-            ? body.providerReference.trim().slice(0, 128)
-            : typeof body?.reference === 'string' && body.reference.trim()
-              ? body.reference.trim().slice(0, 128)
-              : typeof body?.id === 'string' && body.id.trim()
-                ? body.id.trim().slice(0, 128)
-                : '';
+        // MTN MoMo répond HTTP 202 Accepted : le transfert est en file asynchrone, JAMAIS encore confirmé payé.
+        if (plan.asyncAcceptedIsUncertain && response.status === 202) {
+          return {
+            outcome: 'uncertain',
+            isSimulatedProvider: false,
+            error: `Transfert ${mode} accepté en file asynchrone (HTTP 202, ref=${plan.referenceId}). Confirmation attendue via callback ou polling S2S.`,
+          };
+        }
+
+        const parsed = extractProviderTransactionPayload(mode, body);
+        const providerRef = parsed.providerReference || plan.referenceId || '';
         if (!providerRef || isSimulatedProviderReference(providerRef)) {
           return {
             outcome: 'uncertain',
             isSimulatedProvider: false,
-            error: `Réponse HTTP ${response.status} du PSP ${readiness.mode} sans référence transactionnelle réelle valide.`,
+            error: `Réponse HTTP ${response.status} du PSP ${mode} sans référence transactionnelle réelle valide.`,
           };
         }
         return {
@@ -247,20 +315,22 @@ export function resolvePayoutProviderAdapter(
           error:
             typeof body?.error === 'string' && body.error.trim()
               ? body.error.trim().slice(0, 200)
-              : `Refus PSP ${readiness.mode} (HTTP ${response.status}).`,
+              : typeof body?.message === 'string' && body.message.trim()
+                ? body.message.trim().slice(0, 200)
+                : `Refus PSP ${mode} (HTTP ${response.status}).`,
         };
       }
 
       return {
         outcome: 'uncertain',
         isSimulatedProvider: false,
-        error: `Réponse transitoire PSP ${readiness.mode} (HTTP ${response.status}).`,
+        error: `Réponse transitoire PSP ${mode} (HTTP ${response.status}).`,
       };
     } catch (err: any) {
       return {
         outcome: 'uncertain',
         isSimulatedProvider: false,
-        error: err?.message || `Délai dépassé ou erreur réseau vers le PSP ${readiness.mode}.`,
+        error: err?.message || `Délai dépassé ou erreur réseau vers le PSP ${mode}.`,
       };
     }
   };
@@ -525,9 +595,21 @@ export async function verifyTransactionWithMobileMoneyApi(params: {
   baseUrl: string;
   apiKey: string;
   providerReference: string;
+  resourceType?: 'transaction' | 'payout';
+  env?: NodeJS.ProcessEnv;
   httpGet?: MobileMoneyHttpGetter;
+  httpPost?: MobileMoneyHttpPoster;
 }): Promise<ServerTransactionVerificationResult> {
-  const { mode, baseUrl, apiKey, providerReference, httpGet } = params;
+  const {
+    mode,
+    baseUrl,
+    apiKey,
+    providerReference,
+    resourceType = 'transaction',
+    env,
+    httpGet,
+    httpPost,
+  } = params;
   const cleanRef = providerReference.trim();
   if (!cleanRef || isSimulatedProviderReference(cleanRef)) {
     return {
@@ -552,19 +634,33 @@ export async function verifyTransactionWithMobileMoneyApi(params: {
     return { verified: false, error: 'URL PSP invalide.' };
   }
 
-  const getter: MobileMoneyHttpGetter =
-    httpGet || ((url, init) => fetch(url, init));
+  const plan = buildProviderVerifyRequestPlan({
+    mode,
+    baseUrl: cleanBase,
+    apiKey,
+    providerReference: cleanRef,
+    resourceType,
+    env,
+  });
 
   try {
-    const response = await getter(`${cleanBase}/transactions/${encodeURIComponent(cleanRef)}`, {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${apiKey.trim()}`,
-        Accept: 'application/json',
-        'X-LivraLink-Provider': String(mode || ''),
-      },
-      signal: AbortSignal.timeout(12_000),
-    });
+    let response: { ok: boolean; status: number; json: () => Promise<any> };
+    if (plan.method === 'POST') {
+      const poster: MobileMoneyHttpPoster = httpPost || ((url, init) => fetch(url, init));
+      response = await poster(plan.url, {
+        method: 'POST',
+        headers: plan.headers,
+        body: plan.body || '{}',
+        signal: AbortSignal.timeout(12_000),
+      });
+    } else {
+      const getter: MobileMoneyHttpGetter = httpGet || ((url, init) => fetch(url, init));
+      response = await getter(plan.url, {
+        method: 'GET',
+        headers: plan.headers,
+        signal: AbortSignal.timeout(12_000),
+      });
+    }
 
     if (!response.ok) {
       return {
@@ -574,30 +670,15 @@ export async function verifyTransactionWithMobileMoneyApi(params: {
     }
 
     const body = await response.json().catch(() => ({}));
-    const rawStatus = String(body?.status || body?.state || '').trim().toLowerCase();
-    const mappedStatus: 'paid' | 'pending' | 'failed' =
-      ['paid', 'succeeded', 'success', 'approved', 'complete', 'completed'].includes(rawStatus)
-        ? 'paid'
-        : ['failed', 'declined', 'canceled', 'cancelled', 'expired', 'error'].includes(rawStatus)
-          ? 'failed'
-          : 'pending';
-
-    const amountRaw = Number(body?.amountFCFA ?? body?.amount ?? 0);
-    const currency = String(body?.currency || '').trim().toUpperCase();
-    const orderDocId =
-      typeof body?.orderDocId === 'string'
-        ? body.orderDocId.replace(/[^a-zA-Z0-9_-]/g, '')
-        : typeof body?.orderId === 'string'
-          ? body.orderId.replace(/[^a-zA-Z0-9_-]/g, '')
-          : undefined;
+    const parsed = extractProviderTransactionPayload(mode, body);
 
     return {
       verified: true,
-      status: mappedStatus,
-      amountFCFA: Number.isFinite(amountRaw) ? Math.round(amountRaw) : undefined,
-      currency: currency || undefined,
-      orderDocId: orderDocId || undefined,
-      providerReference: cleanRef,
+      status: parsed.status,
+      amountFCFA: parsed.amountFCFA,
+      currency: parsed.currency,
+      orderDocId: parsed.orderDocId,
+      providerReference: parsed.providerReference || cleanRef,
     };
   } catch (err: any) {
     return {

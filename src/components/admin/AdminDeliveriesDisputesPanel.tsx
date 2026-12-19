@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { DeliveryDisputeRecord, DeliveryOrder } from '../../types';
 import { useApp } from '../../context/AppContext';
+import { ConfirmActionModal } from '../modals/ConfirmActionModal';
 import { GoogleMapDelivery } from '../maps/GoogleMapDelivery';
 import { getLocationForCommune } from '../../config/maps';
 import {
@@ -30,6 +31,7 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
 
   // Cancel modal
   const [cancelTarget, setCancelTarget] = useState<DeliveryOrder | null>(null);
+  const [deleteTargetOrder, setDeleteTargetOrder] = useState<DeliveryOrder | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
 
@@ -629,11 +631,7 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
                     {canCancel && (
                       <button
                         type="button"
-                        onClick={() => {
-                          if (window.confirm(`Supprimer définitivement la course ${order.id} ?`)) {
-                            deleteDelivery(order.id);
-                          }
-                        }}
+                        onClick={() => setDeleteTargetOrder(order)}
                         className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
                         title="Supprimer"
                       >
@@ -821,6 +819,20 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
           </form>
         </div>
       )}
+      <ConfirmActionModal
+        isOpen={Boolean(deleteTargetOrder)}
+        title="Supprimer la course"
+        message={`Supprimer définitivement la course ${deleteTargetOrder?.id || ''} ? Cette action est irréversible.`}
+        confirmLabel="Supprimer définitivement"
+        variant="danger"
+        onConfirm={() => {
+          if (deleteTargetOrder) {
+            deleteDelivery(deleteTargetOrder.id);
+          }
+          setDeleteTargetOrder(null);
+        }}
+        onCancel={() => setDeleteTargetOrder(null)}
+      />
     </div>
   );
 };

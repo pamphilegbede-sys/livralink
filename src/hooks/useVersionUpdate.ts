@@ -49,7 +49,9 @@ export function useVersionUpdate() {
       if (data && data.version) {
         // If server version is different from the bundle version running in this tab
         if (data.version !== LOCAL_CLIENT_VERSION) {
-          console.log(`[Version Manager] Nouvelle version détectée sur le serveur: ${data.version} (actuelle: ${LOCAL_CLIENT_VERSION})`);
+          if (import.meta.env.DEV) {
+            console.log(`[Version Manager] Nouvelle version détectée sur le serveur: ${data.version} (actuelle: ${LOCAL_CLIENT_VERSION})`);
+          }
           setLatestVersionInfo(data);
           setIsUpdateAvailable(true);
           setIsChecking(false);
@@ -68,7 +70,9 @@ export function useVersionUpdate() {
   useEffect(() => {
     const unsubscribe = onSWUpdateAvailable((hasWaitingWorker) => {
       if (hasWaitingWorker) {
-        console.log('[Version Manager] Service Worker en attente d\'activation détecté.');
+        if (import.meta.env.DEV) {
+          console.log('[Version Manager] Service Worker en attente d\'activation détecté.');
+        }
         setIsUpdateAvailable(true);
       }
     });
@@ -122,7 +126,9 @@ export function useVersionUpdate() {
     setIsUpdating(true);
     const lastAutoUpdate = sessionStorage.getItem('livralink_auto_update_ts');
     if (lastAutoUpdate && Date.now() - parseInt(lastAutoUpdate, 10) < 30000) {
-      console.log('[Version Manager] Auto-update debounce active to prevent reload loop.');
+      if (import.meta.env.DEV) {
+        console.log('[Version Manager] Auto-update debounce active to prevent reload loop.');
+      }
       setIsUpdating(false);
       return;
     }
@@ -138,7 +144,9 @@ export function useVersionUpdate() {
   // Automatically apply update when detected without prompting user
   useEffect(() => {
     if (isUpdateAvailable && !isDismissed) {
-      console.log('[Version Manager] Application automatique de la nouvelle version en arrière-plan...');
+      if (import.meta.env.DEV) {
+        console.log('[Version Manager] Application automatique de la nouvelle version en arrière-plan...');
+      }
       applyUpdate();
     }
   }, [isUpdateAvailable, isDismissed, applyUpdate]);

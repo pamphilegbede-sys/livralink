@@ -5,6 +5,7 @@ import {
   CourierIndividualRemunerationConfig,
 } from '../../types';
 import { useApp } from '../../context/AppContext';
+import { ConfirmActionModal } from '../modals/ConfirmActionModal';
 import { calculateCourierRemuneration } from '../../utils/pricingCalculator';
 import { GoogleMapDelivery, OnlineCourierPin } from '../maps/GoogleMapDelivery';
 import {
@@ -59,6 +60,7 @@ export const AdminCouriersPanel: React.FC<{
   const [showFleetMap, setShowFleetMap] = useState(true);
 
   const [detailCourier, setDetailCourier] = useState<Courier | null>(null);
+  const [deleteTargetCourier, setDeleteTargetCourier] = useState<Courier | null>(null);
   const [detailTab, setDetailTab] = useState<'overview' | 'remuneration' | 'edit'>('overview');
   const [detailData, setDetailData] = useState<any | null>(null);
   const [isLoadingDetails, setIsLoadingDetails] = useState(false);
@@ -574,11 +576,7 @@ export const AdminCouriersPanel: React.FC<{
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        if (window.confirm(`Supprimer le livreur ${courier.name} ?`)) {
-                          deleteCourier(courier.id);
-                        }
-                      }}
+                      onClick={() => setDeleteTargetCourier(courier)}
                       className="px-2 py-1.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded-xl text-[11px] cursor-pointer ml-auto inline-flex items-center justify-center"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -1024,6 +1022,20 @@ export const AdminCouriersPanel: React.FC<{
           </div>
         </div>
       )}
+      <ConfirmActionModal
+        isOpen={Boolean(deleteTargetCourier)}
+        title="Supprimer le livreur"
+        message={`Supprimer le livreur ${deleteTargetCourier?.name || ''} ? Cette action est irréversible.`}
+        confirmLabel="Supprimer"
+        variant="danger"
+        onConfirm={() => {
+          if (deleteTargetCourier) {
+            deleteCourier(deleteTargetCourier.id);
+          }
+          setDeleteTargetCourier(null);
+        }}
+        onCancel={() => setDeleteTargetCourier(null)}
+      />
     </div>
   );
 };
