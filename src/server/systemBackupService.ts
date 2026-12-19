@@ -29,6 +29,53 @@ export const SAFE_RESTORE_COLLECTIONS = [
   'announcements',
 ] as const;
 
+export const SENSITIVE_USER_RESTORE_FIELDS = new Set<string>([
+  'walletBalanceFCFA',
+  'totalEarningsFCFA',
+  'pendingBalanceFCFA',
+  'totalPaidOutFCFA',
+  'role',
+  'isKycVerified',
+  'kycStatus',
+  'accountStatus',
+  'isSuperAdmin',
+  'permissions',
+  'roleId',
+  'isActive',
+]);
+
+export const SENSITIVE_DELIVERY_RESTORE_FIELDS = new Set<string>([
+  'paymentStatus',
+  'paidAmountFCFA',
+  'paidAt',
+  'paidAtIso',
+  'paymentId',
+  'paymentProvider',
+  'paymentProviderRef',
+  'refundedAmountFCFA',
+  'refundStatus',
+  'walletCreditApplied',
+  'commissionApplied',
+  'walletCreditTxId',
+  'commissionTxId',
+]);
+
+function stripFields(
+  data: Record<string, any>,
+  forbiddenKeys: Set<string>
+): { sanitized: Record<string, any>; strippedCount: number } {
+  const sanitized: Record<string, any> = {};
+  let strippedCount = 0;
+  for (const [k, v] of Object.entries(data)) {
+    if (forbiddenKeys.has(k)) {
+      strippedCount += 1;
+      continue;
+    }
+    sanitized[k] = v;
+  }
+  return { sanitized, strippedCount };
+}
+
 export type BackupMode = 'payload_snapshot' | 'operational_collections';
 
 export class SystemBackupError extends Error {
@@ -87,6 +134,8 @@ export interface SystemBackupMetadata {
   createdByEmail?: string;
   note?: string;
   collectionsSummary?: Record<string, number>;
+  truncatedCollections?: string[];
+  warning?: string;
 }
 
 export interface CreateSystemBackupResult extends SystemBackupMetadata {
@@ -102,6 +151,9 @@ export interface RestoreSystemBackupResult {
   storage: 'firestore_persistent';
   appliedToFirestore: boolean;
   restoredDocCount: number;
+  strippedSensitiveFieldsCount: number;
+  truncatedCollections?: string[];
+  warning?: string;
   restoredData: unknown;
 }
 
@@ -209,6 +261,7 @@ export async function createSystemBackup(
   let mode: BackupMode = 'payload_snapshot';
   let payloadToStore: unknown = options.data;
   const collectionsSummary: Record<string, number> = {};
+  const truncatedCollections: string[] = [];
 
   try {
     if (options.data === undefined) {
@@ -228,9 +281,12 @@ export async function createSystemBackup(
 
       const collectionsPayload: Record<string, Record<string, unknown>> = {};
       for (const colName of requestedCols) {
-        const docs = await readCollectionDocs(db.collection(colName), MAX_DOCS_PER_EXPORTED_COLLECTION);
+        const docs = await readCollectionDocs(db.collection(colName), MAX_DOCS_PER_EXPORTED_COLLECTION + 1);
+        if (docs.length > MAX_DOCS_PER_EXPORTED_COLLECTION) {
+          truncatedCollections.push(colName);
+        }
         const docsMap: Record<string, unknown> = {};
-        for (const d of docs) {
+        for (const d of docs.slice(0, MAX_DOCS_PER_EXPORTED_COLLECTION)) {
           const docData = d.data();
           if (docData) {
             docsMap[d.id] = normalizeJsonValue(docData);
@@ -265,6 +321,11 @@ export async function createSystemBackup(
         ? options.note.trim().slice(0, 240)
         : undefined;
 
+    const truncationWarning =
+      truncatedCollections.length > 0
+        ? `Sauvegarde partielle : plafond de ${MAX_DOCS_PER_EXPORTED_COLLECTION} documents atteint pour [${truncatedCollections.join(', ')}].`
+        : undefined;
+
     const record: Record<string, any> = {
       backupId,
       timestamp,
@@ -279,6 +340,7 @@ export async function createSystemBackup(
       createdAtMs: nowMs,
       ...(cleanNote ? { note: cleanNote } : {}),
       ...(Object.keys(collectionsSummary).length > 0 ? { collectionsSummary } : {}),
+      ...(truncatedCollections.length > 0 ? { truncatedCollections, warning: truncationWarning } : {}),
     };
 
     const backupsCol = db.collection(SYSTEM_BACKUPS_COLLECTION);
@@ -316,6 +378,7 @@ export async function createSystemBackup(
       createdByEmail: record.createdByEmail,
       ...(cleanNote ? { note: cleanNote } : {}),
       ...(Object.keys(collectionsSummary).length > 0 ? { collectionsSummary } : {}),
+      ...(truncatedCollections.length > 0 ? { truncatedCollections, warning: truncationWarning } : {}),
     };
   } catch (err: any) {
     if (err instanceof SystemBackupError) {
@@ -400,7 +463,15 @@ export async function restoreSystemBackup(
       stored.mode === 'operational_collections' ? 'operational_collections' : 'payload_snapshot';
     const resolvedBackupId = String(stored.pointerToBackupId || stored.backupId || requestedId);
     let restoredDocCount = 0;
+    let strippedSensitiveFieldsCount = 0;
     let appliedToFirestore = false;
+    const storedTruncated: string[] = Array.isArray(stored.truncatedCollections)
+      ? stored.truncatedCollections.filter((c: any) => typeof c === 'string')
+      : [];
+    const restoreWarning =
+      storedTruncated.length > 0
+        ? `Attention : sauvegarde source tronquée sur [${storedTruncated.join(', ')}] (plafond ${MAX_DOCS_PER_EXPORTED_COLLECTION} docs/collection).`
+        : undefined;
 
     if (options.applyToFirestore === true) {
       if (mode !== 'operational_collections' || !restoredData || typeof (restoredData as any).collections !== 'object') {
@@ -421,7 +492,22 @@ export async function restoreSystemBackup(
           if (!/^[a-zA-Z0-9_#-]{1,128}$/.test(docId) || !docData || typeof docData !== 'object') {
             continue;
           }
-          operations.push({ colName, docId, data: docData });
+          let sanitizedData: Record<string, any> = docData;
+          if (colName === 'users') {
+            // P0-10: Never overwrite live balances, roles, KYC, or privilege flags from a snapshot
+            const res = stripFields(docData, SENSITIVE_USER_RESTORE_FIELDS);
+            sanitizedData = res.sanitized;
+            strippedSensitiveFieldsCount += res.strippedCount;
+          } else if (colName === 'deliveries') {
+            // P0-10: Preserve ledger-backed financial/payment fields when merging onto an existing delivery
+            const existingSnap = await db.collection(colName).doc(docId).get().catch(() => null);
+            if (existingSnap?.exists) {
+              const res = stripFields(docData, SENSITIVE_DELIVERY_RESTORE_FIELDS);
+              sanitizedData = res.sanitized;
+              strippedSensitiveFieldsCount += res.strippedCount;
+            }
+          }
+          operations.push({ colName, docId, data: sanitizedData });
         }
       }
 
@@ -453,6 +539,9 @@ export async function restoreSystemBackup(
       storage: 'firestore_persistent',
       appliedToFirestore,
       restoredDocCount,
+      strippedSensitiveFieldsCount,
+      ...(storedTruncated.length > 0 ? { truncatedCollections: storedTruncated } : {}),
+      ...(restoreWarning ? { warning: restoreWarning } : {}),
       restoredData,
     };
   } catch (err: any) {

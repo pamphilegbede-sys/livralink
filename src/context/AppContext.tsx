@@ -3547,74 +3547,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const runClientFallbackDispatch = async (
-    order: DeliveryOrder,
-    cleanDocId: string,
-    opts?: { preferredCourierId?: string | null; offerTimeoutSeconds?: number; rejectedCourierIds?: string[]; expiredCourierIds?: string[] }
-  ) => {
-    const pickup = resolveOrderPickupCoords(order);
-    const timeoutSec = clampOfferTimeoutSeconds(
-      opts?.offerTimeoutSeconds ?? order.offerTimeoutSeconds ?? merchantSettings.dispatchOfferTimeoutSeconds ?? DEFAULT_OFFER_TIMEOUT_SECONDS
-    );
-    const excluded = new Set<string>([
-      ...(opts?.rejectedCourierIds || order.rejectedCourierIds || []),
-      ...(opts?.expiredCourierIds || order.expiredCourierIds || []),
-    ]);
-    const preferredId = opts?.preferredCourierId !== undefined ? opts.preferredCourierId : (order.preferredCourierId || merchantSettings.preferredCourierId || null);
-    const inputs = couriers.map((c) => courierRecordToDispatchInput(c));
-    const ranked = rankDispatchCandidates({
-      pickupCoords: pickup,
-      couriers: inputs,
-      preferredCourierId: preferredId,
-      excludedCourierIds: Array.from(excluded),
-      gpsMaxAgeMs: DEFAULT_GPS_MAX_AGE_MS,
-    });
-    const first = ranked.candidates[0] || null;
-    const nowEpoch = Date.now();
-    const patch = first
-      ? {
-          dispatchMode: 'auto' as const,
-          dispatchState: 'offered' as const,
-          targetCourierId: first.courierId,
-          targetCourierName: first.name,
-          targetCourierDistanceKm: first.distanceKm,
-          targetIsPreferred: first.isPreferred,
-          candidateQueue: ranked.queue,
-          offerAttempt: (order.offerAttempt || 0) + 1,
-          offerTimeoutSeconds: timeoutSec,
-          offerStartedAt: nowEpoch,
-          offerExpiresAt: nowEpoch + timeoutSec * 1000,
-          statusNote: first.isPreferred
-            ? `Proposition prioritaire envoyée à votre livreur préféré (${first.name})`
-            : `Proposition envoyée à ${first.name} (${first.distanceKm?.toFixed(1) ?? '?'} km)`,
-        }
-      : {
-          dispatchMode: 'auto' as const,
-          dispatchState: 'exhausted' as const,
-          targetCourierId: null,
-          targetCourierName: null,
-          targetCourierDistanceKm: null,
-          targetIsPreferred: false,
-          candidateQueue: [],
-          offerTimeoutSeconds: timeoutSec,
-          dispatchFailureReason: 'NO_ELIGIBLE_COURIER',
-          statusNote: 'Aucun livreur actif et disponible à proximité. Relancez la recherche dès que possible.',
-        };
-
-    applyServerDispatchPatchToOrder(order.id, patch);
-    if (auth.currentUser) {
-      await setDoc(doc(db, 'deliveries', cleanDocId), patch, { merge: true }).catch(() => {});
-      await setDoc(doc(db, 'priority_missions', cleanDocId), patch, { merge: true }).catch(() => {});
-    }
-    if (first) {
-      showToast(
-        first.isPreferred
-          ? `Proposition envoyée en priorité à votre livreur préféré : ${first.name}.`
-          : `Proposition envoyée au livreur le plus proche : ${first.name}${first.distanceKm !== null ? ` (${first.distanceKm.toFixed(1)} km)` : ''}.`,
-        'success'
-      );
-    } else {
-      showToast('Course enregistrée, mais aucun livreur actif n’est disponible pour l’instant. Vous pourrez relancer la recherche.', 'info');
-    }
+    _order: DeliveryOrder,
+    _cleanDocId: string,
+    _opts?: { preferredCourierId?: string | null; offerTimeoutSeconds?: number; rejectedCourierIds?: string[]; expiredCourierIds?: string[] }
+  ): Promise<boolean> => {
+    // P0-4: Dispatch queue and courier assignment writes are strictly server-only.
+    // Never write dispatch state or targetCourierId directly from the client.
+    showToast("Service d'attribution temporairement indisponible. Veuillez réessayer.", 'error');
+    return false;
   };
 
   const triggerStartDispatch = async (
@@ -4403,12 +4343,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     if (!handledViaBackend && auth.currentUser && activeUid) {
-      const targetOrder = deliveriesRef.current.find((d) => d.id === orderId || d.id.replace(/^#/, '') === cleanDocId);
-      if (targetOrder) {
-        await runClientFallbackDispatch(targetOrder, cleanDocId, {
-          rejectedCourierIds: [...(targetOrder.rejectedCourierIds || []), activeUid],
-        });
-      }
+      showToast("Service d'attribution temporairement indisponible. Le refus n'a pas pu être enregistré.", 'error');
+      return;
     }
 
     // Remove targeted pending mission from this courier's list (it moved to next candidate)

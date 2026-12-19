@@ -282,19 +282,16 @@ app.use((req, res, next) => {
   if (req.method === 'POST' && req.path === '/api/webhooks/mobile-money') {
     return webhookRawBodyParser(req, res, next);
   }
+  // P0-8: Defer large JSON body parsing until after rate limiting, auth, and RBAC checks on these routes.
   if (
     req.method === 'POST' &&
     (req.path === '/api/pod/upload' ||
       req.path === '/api/chat/upload' ||
-      req.path === '/api/courier/kyc/upload')
+      req.path === '/api/courier/kyc/upload' ||
+      req.path === '/api/system/backup' ||
+      req.path === '/api/system/restore')
   ) {
-    return mediaUploadJsonParser(req, res, next);
-  }
-  if (
-    req.method === 'POST' &&
-    (req.path === '/api/system/backup' || req.path === '/api/system/restore')
-  ) {
-    return backupJsonParser(req, res, next);
+    return next();
   }
   return standardJsonParser(req, res, next);
 });
@@ -1078,22 +1075,31 @@ app.post('/api/auth/send-reset-code', async (req: Request, res: Response): Promi
     const smtpConfig = await p1.getEffectiveSmtpConfig();
     const transporter = createNodemailerTransportFromConfig(smtpConfig);
     if (!transporter) {
-      console.warn('[GMAIL SMTP] Identifiants SMTP (GMAIL_SMTP_USER / GMAIL_SMTP_PASS ou config Firestore) non configurés.');
+      console.warn('[GMAIL SMTP] Service SMTP non configuré.');
       res.status(503).json({
         success: false,
         emailDelivered: false,
-        error: 'Serveur SMTP Gmail non configuré. Veuillez vérifier les paramètres SMTP du serveur (GMAIL_SMTP_USER / GMAIL_SMTP_PASS).',
+        error: "Service d'envoi d'e-mails temporairement indisponible.",
       });
       return;
     }
 
-    // Optional check: verify if user exists in Firebase Authentication
+    const GENERIC_RESET_RESPONSE_MSG =
+      'Si un compte est associé à cette adresse e-mail, un code de sécurité à 6 chiffres a été envoyé.';
+
+    // P0-7: Prevent account enumeration — abort silently before generating OTP or sending SMTP
     if (getApps().length > 0) {
       try {
         await getAuth().getUserByEmail(cleanEmail);
       } catch (authErr: any) {
         if (authErr?.code === 'auth/user-not-found') {
-          // Keep silent for account enumeration protection
+          res.status(200).json({
+            success: true,
+            email: cleanEmail,
+            message: GENERIC_RESET_RESPONSE_MSG,
+            emailDelivered: false,
+          });
+          return;
         }
       }
     }
@@ -1110,7 +1116,7 @@ app.post('/api/auth/send-reset-code', async (req: Request, res: Response): Promi
     }
 
     const { rawCode, expiresAt } = otpIssue;
-    console.log(`[AUTH-OTP] Code de sécurité généré et persisté (HMAC-SHA256) pour ${cleanEmail}. Expire à: ${new Date(expiresAt).toISOString()}`);
+    console.log(`[AUTH-OTP] Code de sécurité généré et persisté (HMAC-SHA256). Expire à: ${new Date(expiresAt).toISOString()}`);
 
     let emailDelivered = false;
     let smtpErrorMessage = '';
@@ -1122,7 +1128,7 @@ app.post('/api/auth/send-reset-code', async (req: Request, res: Response): Promi
         from: fromAddress,
         to: cleanEmail,
         replyTo: (smtpConfig.replyTo || OFFICIAL_EMAIL_ADDRESS).trim(),
-        subject: `Votre code de réinitialisation LivraLink : ${rawCode}`,
+        subject: 'Votre code de réinitialisation LivraLink',
         text: `Bienvenue sur LivraLink\n\nVotre code de réinitialisation de mot de passe est :\n\n${rawCode}\n\nCe code est temporaire (valide 10 minutes). Si vous n'êtes pas à l'origine de cette demande, vous pouvez ignorer cet e-mail.`,
         html: `
           <div style="font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 560px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 20px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); color: #0f172a;">
@@ -1173,7 +1179,7 @@ app.post('/api/auth/send-reset-code', async (req: Request, res: Response): Promi
         `,
       });
       emailDelivered = true;
-      console.log(`[GMAIL SMTP] E-mail de réinitialisation accepté avec succès par Gmail SMTP pour ${cleanEmail}`);
+      console.log('[GMAIL SMTP] E-mail de réinitialisation accepté par le relais SMTP.');
     } catch (mailErr: any) {
       smtpErrorMessage = sanitizeSmtpErrorMessage(mailErr, [smtpConfig.pass]) || 'Échec de connexion au serveur Gmail SMTP.';
       console.error('[GMAIL SMTP ERROR] Échec de l\'envoi:', smtpErrorMessage);
@@ -1190,7 +1196,7 @@ app.post('/api/auth/send-reset-code', async (req: Request, res: Response): Promi
       res.status(503).json({
         success: false,
         emailDelivered: false,
-        error: `Le serveur Gmail SMTP n'a pas confirmé l'envoi : ${smtpErrorMessage || 'Relais Gmail SMTP indisponible.'}`,
+        error: "Service d'envoi d'e-mails temporairement indisponible. Veuillez réessayer dans un instant.",
       });
       return;
     }
@@ -1199,7 +1205,7 @@ app.post('/api/auth/send-reset-code', async (req: Request, res: Response): Promi
       type: 'password_reset_request',
       to: cleanEmail,
       recipientName: cleanEmail.split('@')[0],
-      subject: `Votre code de réinitialisation LivraLink : ••••••`,
+      subject: 'Votre code de réinitialisation LivraLink',
       previewText: `Code de sécurité à 6 chiffres transmis avec succès au relais Gmail SMTP.`,
       htmlContent: `<div style="font-family: 'Plus Jakarta Sans', sans-serif; padding: 20px; color: #0f172a;"><h2>Code de réinitialisation</h2><p>Le code temporaire a été expédié à l'utilisateur via Gmail SMTP.</p></div>`,
       deliveredViaSmtp: true,
@@ -1208,7 +1214,7 @@ app.post('/api/auth/send-reset-code', async (req: Request, res: Response): Promi
     res.json({
       success: true,
       email: cleanEmail,
-      message: `Un code de sécurité à 6 chiffres a été transmis avec succès au serveur SMTP Gmail pour ${cleanEmail}.`,
+      message: GENERIC_RESET_RESPONSE_MSG,
       emailDelivered: true,
     });
   } catch (error: any) {
@@ -2534,19 +2540,45 @@ app.post('/api/admin/broadcast', requireAdminPermission('notifications.manage') 
 
     if (firestoreAdmin) {
       try {
-        const usersSnap = await firestoreAdmin.collection('users').get();
-        usersSnap.forEach((docSnap) => {
-          const u = docSnap.data();
-          const uidVal = String(u?.uid || docSnap.id || '').trim();
-          if (uidVal) {
+        const usersCol: any = firestoreAdmin.collection('users');
+        if (validAudience === 'individuel' && resolvedFallbackUid) {
+          const singleSnap = await usersCol.doc(resolvedFallbackUid).get();
+          if (singleSnap.exists) {
+            const u = singleSnap.data() || {};
             targetUsers.push({
-              uid: uidVal,
+              uid: String(u.uid || singleSnap.id).trim(),
               email: u.email,
               fullName: u.fullName || u.storeName,
               role: u.role,
             });
           }
-        });
+        } else {
+          let query: any = usersCol;
+          if (validAudience === 'individuel' && resolvedTargetEmail && typeof usersCol.where === 'function') {
+            query = usersCol.where('email', '==', resolvedTargetEmail);
+          } else if (validAudience === 'vendeurs' && typeof usersCol.where === 'function') {
+            query = usersCol.where('role', '==', 'vendeur');
+          } else if (validAudience === 'livreurs' && typeof usersCol.where === 'function') {
+            query = usersCol.where('role', '==', 'livreur');
+          }
+          if (typeof query.limit === 'function') {
+            query = query.limit(500);
+          }
+          const usersSnap = await query.get();
+          const docs = Array.isArray(usersSnap?.docs) ? usersSnap.docs.slice(0, 500) : [];
+          docs.forEach((docSnap: any) => {
+            const u = docSnap.data() || {};
+            const uidVal = String(u?.uid || docSnap.id || '').trim();
+            if (uidVal) {
+              targetUsers.push({
+                uid: uidVal,
+                email: u.email,
+                fullName: u.fullName || u.storeName,
+                role: u.role,
+              });
+            }
+          });
+        }
       } catch (fsErr: any) {
         console.warn('[ADMIN BROADCAST] Warning reading Firestore users:', fsErr?.message);
       }
@@ -3543,8 +3575,14 @@ app.post('/api/wallet/commit-payout', requireVerifiedUser as any, async (req: Au
           error: 'Les paiements et retraits sont temporairement désactivés par l’administrateur.',
         });
       }
-    } catch {
-      // ignore non-critical config error
+    } catch (cfgErr: any) {
+      // P0-6: Fail closed when platform financial flags cannot be verified
+      console.error('[COMMIT PAYOUT CONFIG ERROR]:', cfgErr?.message || cfgErr);
+      return res.status(503).json({
+        success: false,
+        code: 'CONFIG_UNAVAILABLE',
+        error: 'Configuration financière temporairement indisponible. Retrait interrompu par sécurité.',
+      });
     }
 
     const result = await p0.commitWalletPayout({
@@ -3899,7 +3937,7 @@ app.get('/api/system/backups', requireAdminPermission('backups.manage') as any, 
   }
 });
 
-app.post('/api/system/backup', requireAdminPermission('backups.manage') as any, async (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/system/backup', requireAdminPermission('backups.manage') as any, backupJsonParser, async (req: AuthenticatedRequest, res: Response) => {
   const activeDb = (process.env.NODE_ENV === 'test' && testFirestoreOverride ? testFirestoreOverride : firestoreAdmin) as BackupFirestoreLike | null;
   const { data, includeCollections, note } = req.body || {};
 
@@ -3933,7 +3971,7 @@ app.post('/api/system/backup', requireAdminPermission('backups.manage') as any, 
   }
 });
 
-app.post('/api/system/restore', requireAdminPermission('backups.manage') as any, async (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/system/restore', requireAdminPermission('backups.manage') as any, backupJsonParser, async (req: AuthenticatedRequest, res: Response) => {
   const activeDb = (process.env.NODE_ENV === 'test' && testFirestoreOverride ? testFirestoreOverride : firestoreAdmin) as BackupFirestoreLike | null;
   const { backupId, applyToFirestore } = req.body || {};
 
@@ -4852,8 +4890,10 @@ app.post('/api/courier/kyc/notify-submitted', requireVerifiedUser as any, async 
     const adminEmails = new Set<string>(['pamphile.gbede@gmail.com']);
 
     try {
-      const adminsSnap = await activeDb.collection('admins').get();
-      adminsSnap?.docs?.forEach((docSnap: any) => {
+      const adminsCol: any = activeDb.collection('admins');
+      const adminsQuery = typeof adminsCol.limit === 'function' ? adminsCol.limit(50) : adminsCol;
+      const adminsSnap = await adminsQuery.get();
+      (adminsSnap?.docs || []).slice(0, 50).forEach((docSnap: any) => {
         const d = docSnap.data() || {};
         const uid = String(d.uid || docSnap.id || '').trim();
         const email = typeof d.email === 'string' ? d.email.trim().toLowerCase() : '';
@@ -4865,8 +4905,11 @@ app.post('/api/courier/kyc/notify-submitted', requireVerifiedUser as any, async 
     }
 
     try {
-      const usersSnap = await activeDb.collection('users').get();
-      usersSnap?.docs?.forEach((docSnap: any) => {
+      const usersCol: any = activeDb.collection('users');
+      let adminUsersQuery: any = typeof usersCol.where === 'function' ? usersCol.where('role', '==', 'admin') : usersCol;
+      if (typeof adminUsersQuery.limit === 'function') adminUsersQuery = adminUsersQuery.limit(50);
+      const usersSnap = await adminUsersQuery.get();
+      (usersSnap?.docs || []).slice(0, 50).forEach((docSnap: any) => {
         const d = docSnap.data() || {};
         const role = String(d.role || '').toLowerCase();
         const email = typeof d.email === 'string' ? d.email.trim().toLowerCase() : '';
@@ -5290,7 +5333,7 @@ const ALLOWED_KYC_MIME_TYPES = new Set([
   'application/pdf',
 ]);
 
-app.post('/api/courier/kyc/upload', requireVerifiedUser as any, async (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/courier/kyc/upload', requireVerifiedUser as any, mediaUploadJsonParser, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const activeDb = process.env.NODE_ENV === 'test' && testFirestoreOverride ? testFirestoreOverride : firestoreAdmin;
     const activeBucket =
@@ -5489,7 +5532,7 @@ app.post('/api/courier/kyc/upload', requireVerifiedUser as any, async (req: Auth
   }
 });
 
-app.post('/api/pod/upload', requireVerifiedUser as any, async (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/pod/upload', requireVerifiedUser as any, mediaUploadJsonParser, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const activeDb = process.env.NODE_ENV === 'test' && testFirestoreOverride ? testFirestoreOverride : firestoreAdmin;
     const activeBucket =
@@ -5683,7 +5726,7 @@ app.get('/api/pod/media', requireVerifiedUser as any, async (req: AuthenticatedR
   }
 });
 
-app.post('/api/chat/upload', requireVerifiedUser as any, async (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/chat/upload', requireVerifiedUser as any, mediaUploadJsonParser, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const activeDb = process.env.NODE_ENV === 'test' && testFirestoreOverride ? testFirestoreOverride : firestoreAdmin;
     const activeBucket =
@@ -6037,6 +6080,96 @@ app.post('/api/admin/wallet/adjust', requireAdminPermission('finance.manage') as
   }
 });
 
+// P0-5 helpers: safe active-delivery check & tour cleanup inside Firestore transactions
+const ADMIN_ACTIVE_DELIVERY_STATUSES = ['assignee', 'acceptee', 'colis_recupere', 'en_cours'] as const;
+
+async function txQueryDocsSafe(queryOrCol: any, tx?: any): Promise<any[]> {
+  try {
+    if (tx && typeof tx.get === 'function') {
+      const snap = await tx.get(queryOrCol);
+      return Array.isArray(snap?.docs) ? snap.docs : [];
+    }
+  } catch {
+    // Fallback for lightweight unit-test mocks whose tx.get accepts DocumentReferences only
+  }
+  const snap = await queryOrCol.get();
+  return Array.isArray(snap?.docs) ? snap.docs : [];
+}
+
+async function countOtherActiveDeliveriesForCourier(
+  activeDb: any,
+  courierId: string,
+  excludeOrderDocId: string,
+  tx?: any
+): Promise<number> {
+  if (!courierId) return 0;
+  const delivCol = activeDb.collection('deliveries');
+  let docs: any[] = [];
+  if (typeof delivCol.where === 'function') {
+    const probe = delivCol.where('courierId', '==', courierId);
+    if (typeof probe.where === 'function') {
+      const batches = await Promise.all(
+        ADMIN_ACTIVE_DELIVERY_STATUSES.map((st) =>
+          txQueryDocsSafe(delivCol.where('courierId', '==', courierId).where('status', '==', st), tx)
+        )
+      );
+      const seen = new Set<string>();
+      for (const b of batches) {
+        for (const d of b) {
+          if (!seen.has(d.id)) {
+            seen.add(d.id);
+            docs.push(d);
+          }
+        }
+      }
+    } else {
+      docs = await txQueryDocsSafe(probe, tx);
+    }
+  } else {
+    docs = await txQueryDocsSafe(delivCol, tx);
+  }
+  return docs.filter((d: any) => {
+    if (d.id === excludeOrderDocId) return false;
+    const data = d.data() || {};
+    return (
+      data.courierId === courierId &&
+      (ADMIN_ACTIVE_DELIVERY_STATUSES as readonly string[]).includes(String(data.status || ''))
+    );
+  }).length;
+}
+
+function buildTourCleanupPatch(
+  tourData: Record<string, any>,
+  excludeOrderDocId: string,
+  excludeDisplayId: string | undefined,
+  nowIso: string
+): Record<string, any> {
+  const remainingDocIds = (Array.isArray(tourData.orderDocIds) ? tourData.orderDocIds : []).filter(
+    (id: any) => String(id) !== excludeOrderDocId
+  );
+  const remainingOrderIds = (Array.isArray(tourData.orderIds) ? tourData.orderIds : []).filter(
+    (id: any) => String(id) !== excludeOrderDocId && (!excludeDisplayId || String(id) !== excludeDisplayId)
+  );
+  const remainingStops = (Array.isArray(tourData.stopSequence) ? tourData.stopSequence : []).filter(
+    (s: any) => String(s?.orderDocId || '') !== excludeOrderDocId
+  );
+  if (remainingDocIds.length === 0) {
+    return {
+      status: 'cancelled',
+      orderDocIds: [],
+      orderIds: [],
+      stopSequence: [],
+      updatedAt: nowIso,
+    };
+  }
+  return {
+    orderDocIds: remainingDocIds,
+    orderIds: remainingOrderIds,
+    stopSequence: remainingStops,
+    updatedAt: nowIso,
+  };
+}
+
 app.post('/api/admin/deliveries/:orderId/assign', requireVerifiedUser as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const activeDb = getActiveDb();
@@ -6050,134 +6183,173 @@ app.post('/api/admin/deliveries/:orderId/assign', requireVerifiedUser as any, as
     }
 
     const callerUid = req.user!.uid;
-    const isAdmin = await checkCallerIsAdmin(req.user);
+    const adminCtx = await resolveAdminContext(activeDb, req.user);
+    const isAdmin = adminCtx.isAdmin;
+    if (isAdmin && !hasAdminPermission(adminCtx, 'deliveries.reassign')) {
+      return res.status(403).json({
+        success: false,
+        code: 'ADMIN_PERMISSION_DENIED',
+        error: 'Permission administrative insuffisante pour assigner une livraison.',
+      });
+    }
 
     const deliveryRef = activeDb.collection('deliveries').doc(cleanDocId);
     const courierRef = activeDb.collection('users').doc(cleanCourierId);
     const missionRef = activeDb.collection('priority_missions').doc(cleanDocId);
 
-    const [deliverySnap, courierSnap, missionSnap] = await Promise.all([
-      deliveryRef.get(),
-      courierRef.get(),
-      missionRef.get(),
-    ]);
+    const txResult = await activeDb.runTransaction(async (tx: any) => {
+      const [deliverySnap, courierSnap, missionSnap] = await Promise.all([
+        tx.get(deliveryRef),
+        tx.get(courierRef),
+        tx.get(missionRef),
+      ]);
 
-    if (!deliverySnap.exists) {
-      return res.status(404).json({ success: false, error: 'Livraison introuvable.' });
-    }
-    const deliveryData = deliverySnap.data() || {};
-    if (!isAdmin && deliveryData.merchantId !== callerUid) {
-      return res.status(403).json({ success: false, error: 'Autorisation refusée pour assigner cette livraison.' });
-    }
-    if (deliveryData.status === 'livree' || deliveryData.status === 'echec') {
-      return res.status(409).json({ success: false, error: 'Impossible d\'assigner une course déjà clôturée.' });
-    }
-    if (!courierSnap.exists) {
-      return res.status(404).json({ success: false, error: 'Livreur sélectionné introuvable.' });
-    }
-    const courierData = courierSnap.data() || {};
-    if (courierData.role !== 'livreur') {
-      return res.status(400).json({ success: false, error: 'Le compte sélectionné n\'est pas un livreur.' });
-    }
-    if (!courierData.isKycVerified && courierData.kycStatus !== 'valide') {
-      return res.status(403).json({ success: false, error: 'Ce livreur n\'est pas encore vérifié KYC.' });
-    }
-    if (courierData.status === 'suspendu' || courierData.accountStatus === 'suspendu' || courierData.accountStatus === 'bloque') {
-      return res.status(403).json({ success: false, error: 'Ce livreur est actuellement suspendu.' });
-    }
-    if (!isAdmin && (courierData.status === 'hors_ligne' || courierData.isAvailable === false || courierData.status === 'en_course')) {
-      return res.status(409).json({
-        success: false,
-        code: 'COURIER_UNAVAILABLE',
-        error:
-          courierData.status === 'en_course'
-            ? 'Ce livreur effectue déjà une autre course en ce moment.'
-            : 'Ce livreur est actuellement hors-ligne.',
+      if (!deliverySnap.exists) {
+        return { ok: false as const, status: 404, error: 'Livraison introuvable.' };
+      }
+      const deliveryData = deliverySnap.data() || {};
+      if (!isAdmin && deliveryData.merchantId !== callerUid) {
+        return { ok: false as const, status: 403, error: 'Autorisation refusée pour assigner cette livraison.' };
+      }
+      if (['livree', 'echec', 'annulee'].includes(String(deliveryData.status || ''))) {
+        return { ok: false as const, status: 409, error: 'Impossible d\'assigner une course déjà clôturée.' };
+      }
+      const existingCourierId = getAssignedCourierIdFromOrder(deliveryData);
+      if (deliveryData.status !== 'en_attente' || existingCourierId) {
+        return {
+          ok: false as const,
+          status: 409,
+          code: 'DELIVERY_ALREADY_ASSIGNED',
+          error: 'Cette course est déjà assignée. Utilisez la réattribution administrative.',
+        };
+      }
+      if (!courierSnap.exists) {
+        return { ok: false as const, status: 404, error: 'Livreur sélectionné introuvable.' };
+      }
+      const courierData = courierSnap.data() || {};
+      if (courierData.role !== 'livreur') {
+        return { ok: false as const, status: 400, error: 'Le compte sélectionné n\'est pas un livreur.' };
+      }
+      if (!courierData.isKycVerified && courierData.kycStatus !== 'valide') {
+        return { ok: false as const, status: 403, error: 'Ce livreur n\'est pas encore vérifié KYC.' };
+      }
+      if (courierData.status === 'suspendu' || courierData.accountStatus === 'suspendu' || courierData.accountStatus === 'bloque') {
+        return { ok: false as const, status: 403, error: 'Ce livreur est actuellement suspendu.' };
+      }
+      if (!isAdmin && (courierData.status === 'hors_ligne' || courierData.isAvailable === false || courierData.status === 'en_course')) {
+        return {
+          ok: false as const,
+          status: 409,
+          code: 'COURIER_UNAVAILABLE',
+          error:
+            courierData.status === 'en_course'
+              ? 'Ce livreur effectue déjà une autre course en ce moment.'
+              : 'Ce livreur est actuellement hors-ligne.',
+        };
+      }
+
+      const courierName = String(courierData.fullName || courierData.name || 'Coursier LivraLink').trim();
+      const courierPhone = String(courierData.phone || '').trim();
+      const nowIso = new Date().toISOString();
+      const fee = Number(deliveryData.deliveryFee || 0);
+      const snapshots = await recomputeAssignedCourierSnapshots(activeDb, {
+        deliveryData,
+        courierUid: cleanCourierId,
+        courierData,
       });
-    }
+      const courierObj = {
+        id: cleanCourierId,
+        name: courierName,
+        phone: courierPhone,
+        email: courierData.email || '',
+        avatarInitials: courierName.split(' ').map((n: string) => n[0]).filter(Boolean).join('').toUpperCase().slice(0, 2) || 'CR',
+        rating: 5.0,
+        totalDeliveries: Number(courierData.totalDeliveries || 0),
+        vehicle: courierData.vehicleType || 'Moto 125cc',
+        zone: courierData.locationCommune || 'Cotonou',
+        distanceKm: 1.0,
+        etaMinutes: 10,
+        status: 'en_course',
+        priceFCFA: fee,
+        commissionFCFA: snapshots.courierCommissionFCFA,
+        netEarningFCFA: snapshots.netCourierEarningFCFA,
+        isKycVerified: true,
+      };
 
-    const courierName = String(courierData.fullName || courierData.name || 'Coursier LivraLink').trim();
-    const courierPhone = String(courierData.phone || '').trim();
-    const nowIso = new Date().toISOString();
-    const fee = Number(deliveryData.deliveryFee || 0);
-    const snapshots = await recomputeAssignedCourierSnapshots(activeDb, {
-      deliveryData,
-      courierUid: cleanCourierId,
-      courierData,
-    });
-    const courierObj = {
-      id: cleanCourierId,
-      name: courierName,
-      phone: courierPhone,
-      email: courierData.email || '',
-      avatarInitials: courierName.split(' ').map((n: string) => n[0]).filter(Boolean).join('').toUpperCase().slice(0, 2) || 'CR',
-      rating: 5.0,
-      totalDeliveries: Number(courierData.totalDeliveries || 0),
-      vehicle: courierData.vehicleType || 'Moto 125cc',
-      zone: courierData.locationCommune || 'Cotonou',
-      distanceKm: 1.0,
-      etaMinutes: 10,
-      status: 'en_course',
-      priceFCFA: fee,
-      commissionFCFA: snapshots.courierCommissionFCFA,
-      netEarningFCFA: snapshots.netCourierEarningFCFA,
-      isKycVerified: true,
-    };
-
-    const batch = activeDb.batch();
-    batch.update(deliveryRef, {
-      courierId: cleanCourierId,
-      courierName,
-      courier: courierObj,
-      remunerationSnapshot: snapshots.remunerationSnapshot,
-      commissionSnapshot: snapshots.commissionSnapshot,
-      status: 'assignee',
-      dispatchState: 'assigned',
-      targetCourierId: null,
-      targetCourierName: null,
-      assignedAt: nowIso,
-      updatedAt: nowIso,
-      statusNote: `Assignée à ${courierName}`,
-    });
-
-    if (missionSnap.exists) {
-      batch.update(missionRef, {
+      tx.update(deliveryRef, {
         courierId: cleanCourierId,
         courierName,
+        courier: courierObj,
+        remunerationSnapshot: snapshots.remunerationSnapshot,
+        commissionSnapshot: snapshots.commissionSnapshot,
         status: 'assignee',
         dispatchState: 'assigned',
         targetCourierId: null,
         targetCourierName: null,
         assignedAt: nowIso,
         updatedAt: nowIso,
+        statusNote: `Assignée à ${courierName}`,
+      });
+
+      tx.update(courierRef, {
+        status: 'en_course',
+        isAvailable: false,
+        updatedAt: nowIso,
+      });
+
+      if (missionSnap.exists) {
+        tx.update(missionRef, {
+          courierId: cleanCourierId,
+          courierName,
+          status: 'assignee',
+          dispatchState: 'assigned',
+          targetCourierId: null,
+          targetCourierName: null,
+          assignedAt: nowIso,
+          updatedAt: nowIso,
+        });
+      }
+
+      const notifId = `notif_assign_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+      tx.set(activeDb.collection('notifications').doc(notifId), {
+        id: notifId,
+        senderId: callerUid,
+        recipientId: cleanCourierId,
+        type: 'order_assigned',
+        title: `Nouvelle mission assignée (${deliveryData.id || cleanDocId})`,
+        message: `Course ${deliveryData.id || cleanDocId} : ${deliveryData.pickupLocation?.commune || 'Retrait'} → ${deliveryData.dropoffLocation?.commune || 'Destination'} — Gain estimé : ${snapshots.netCourierEarningFCFA.toLocaleString('fr-FR')} FCFA (montant définitif confirmé au POD).`,
+        orderId: String(deliveryData.id || cleanDocId),
+        orderDocId: cleanDocId,
+        actionView: 'livreur_missions',
+        isRead: false,
+        read: false,
+        createdAt: Date.now(),
+        timestamp: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
+      });
+
+      return {
+        ok: true as const,
+        orderId: deliveryData.id || cleanDocId,
+        courier: courierObj,
+        remunerationSnapshot: snapshots.remunerationSnapshot,
+        commissionSnapshot: snapshots.commissionSnapshot,
+      };
+    });
+
+    if (!txResult.ok) {
+      return res.status(txResult.status).json({
+        success: false,
+        ...(txResult.code ? { code: txResult.code } : {}),
+        error: txResult.error,
       });
     }
 
-    const notifId = `notif_assign_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
-    batch.set(activeDb.collection('notifications').doc(notifId), {
-      id: notifId,
-      senderId: callerUid,
-      recipientId: cleanCourierId,
-      type: 'order_assigned',
-      title: `Nouvelle mission assignée (${deliveryData.id || cleanDocId})`,
-      message: `Course ${deliveryData.id || cleanDocId} : ${deliveryData.pickupLocation?.commune || 'Retrait'} → ${deliveryData.dropoffLocation?.commune || 'Destination'} — Gain estimé : ${snapshots.netCourierEarningFCFA.toLocaleString('fr-FR')} FCFA (montant définitif confirmé au POD).`,
-      orderId: String(deliveryData.id || cleanDocId),
-      orderDocId: cleanDocId,
-      actionView: 'livreur-missions',
-      isRead: false,
-      read: false,
-      createdAt: Date.now(),
-      timestamp: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
-    });
-
-    await batch.commit();
-
     return res.json({
       success: true,
-      orderId: deliveryData.id || cleanDocId,
-      courier: courierObj,
-      remunerationSnapshot: snapshots.remunerationSnapshot,
-      commissionSnapshot: snapshots.commissionSnapshot,
+      orderId: txResult.orderId,
+      courier: txResult.courier,
+      remunerationSnapshot: txResult.remunerationSnapshot,
+      commissionSnapshot: txResult.commissionSnapshot,
     });
   } catch (err: any) {
     console.error('[ASSIGN DELIVERY ERROR]:', err?.message || err);
@@ -8626,7 +8798,8 @@ app.get('/api/admin/rbac/admins', requireAdminPermission('admins.manage') as any
     const activeDb = getActiveDb();
     const list: any[] = [];
     if (activeDb) {
-      const snap = await activeDb.collection('admins').get();
+      const adminsCol: any = activeDb.collection('admins');
+      const snap = await (typeof adminsCol.limit === 'function' ? adminsCol.limit(100) : adminsCol).get();
       snap.forEach((d: any) => {
         const data = d.data() || {};
         list.push({
@@ -8693,7 +8866,10 @@ app.post('/api/admin/rbac/admins', requireSuperAdminAuthorization as any, async 
       }
     }
     if (!uid) {
-      const usersSnap = await activeDb.collection('users').get();
+      const usersCol: any = activeDb.collection('users');
+      let uQuery: any = typeof usersCol.where === 'function' ? usersCol.where('email', '==', email) : usersCol;
+      if (typeof uQuery.limit === 'function') uQuery = uQuery.limit(1);
+      const usersSnap = await uQuery.get();
       usersSnap.forEach((docSnap: any) => {
         const d = docSnap.data() || {};
         if (String(d.email || '').toLowerCase() === email && !uid) {
@@ -8858,10 +9034,17 @@ app.get('/api/admin/merchants/:uid/details', requireAdminPermission('vendors.rea
     const uid = String(req.params.uid || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
     if (!uid) return res.status(400).json({ success: false, error: 'Identifiant vendeur requis.' });
 
+    const delivCol: any = activeDb.collection('deliveries');
+    const dispCol: any = activeDb.collection('disputes');
+    let mDelivQuery: any = typeof delivCol.where === 'function' ? delivCol.where('merchantId', '==', uid) : delivCol;
+    if (typeof mDelivQuery.limit === 'function') mDelivQuery = mDelivQuery.limit(200);
+    let mDispQuery: any = typeof dispCol.where === 'function' ? dispCol.where('merchantId', '==', uid) : dispCol;
+    if (typeof mDispQuery.limit === 'function') mDispQuery = mDispQuery.limit(100);
+
     const [userSnap, deliveriesSnap, disputesSnap] = await Promise.all([
       activeDb.collection('users').doc(uid).get(),
-      activeDb.collection('deliveries').get(),
-      activeDb.collection('disputes').get().catch(() => ({ docs: [] })),
+      mDelivQuery.get(),
+      mDispQuery.get().catch(() => ({ docs: [] })),
     ]);
 
     if (!userSnap.exists) {
@@ -9149,10 +9332,17 @@ app.get('/api/admin/couriers/:uid/details', requireAdminPermission('couriers.rea
     const uid = String(req.params.uid || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
     if (!uid) return res.status(400).json({ success: false, error: 'UID livreur requis.' });
 
+    const cDelivCol: any = activeDb.collection('deliveries');
+    const cTxCol: any = activeDb.collection('wallet_transactions');
+    let cDelivQuery: any = typeof cDelivCol.where === 'function' ? cDelivCol.where('courierId', '==', uid) : cDelivCol;
+    if (typeof cDelivQuery.limit === 'function') cDelivQuery = cDelivQuery.limit(200);
+    let cTxQuery: any = typeof cTxCol.where === 'function' ? cTxCol.where('uid', '==', uid) : cTxCol;
+    if (typeof cTxQuery.limit === 'function') cTxQuery = cTxQuery.limit(200);
+
     const [userSnap, deliveriesSnap, txSnap] = await Promise.all([
       activeDb.collection('users').doc(uid).get(),
-      activeDb.collection('deliveries').get(),
-      activeDb.collection('wallet_transactions').get().catch(() => ({ docs: [] })),
+      cDelivQuery.get(),
+      cTxQuery.get().catch(() => ({ docs: [] })),
     ]);
 
     if (!userSnap.exists) return res.status(404).json({ success: false, error: 'Livreur introuvable.' });
@@ -9476,9 +9666,15 @@ app.get('/api/admin/clients', requireAdminPermission('clients.read') as any, asy
     const activeDb = getActiveDb();
     if (!activeDb) return res.status(503).json({ success: false, error: 'Firestore Admin SDK indisponible.' });
 
+    const clUsersCol: any = activeDb.collection('users');
+    const clDelivCol: any = activeDb.collection('deliveries');
+    let clUsersQuery: any = typeof clUsersCol.where === 'function' ? clUsersCol.where('role', '==', 'client') : clUsersCol;
+    if (typeof clUsersQuery.limit === 'function') clUsersQuery = clUsersQuery.limit(300);
+    let clDelivQuery: any = typeof clDelivCol.limit === 'function' ? clDelivCol.limit(500) : clDelivCol;
+
     const [usersSnap, deliveriesSnap] = await Promise.all([
-      activeDb.collection('users').get(),
-      activeDb.collection('deliveries').get(),
+      clUsersQuery.get(),
+      clDelivQuery.get(),
     ]);
 
     const map = new Map<string, any>();
@@ -9557,32 +9753,85 @@ app.post('/api/admin/deliveries/:orderId/cancel', requireAdminPermission('delive
     }
 
     const deliveryRef = activeDb.collection('deliveries').doc(cleanDocId);
-    const snap = await deliveryRef.get();
-    if (!snap.exists) return res.status(404).json({ success: false, error: 'Livraison introuvable.' });
-    const orderData = snap.data() || {};
-    if (orderData.status === 'livree') {
-      return res.status(409).json({
-        success: false,
-        error: 'Impossible d’annuler une livraison déjà livrée et certifiée POD. Utilisez un remboursement financier.',
-      });
-    }
-
-    const nowIso = new Date().toISOString();
-    await deliveryRef.set(
-      {
-        status: 'echec',
-        dispatchState: 'exhausted',
-        cancelledAt: nowIso,
-        cancelledBy: req.adminContext!.email,
-        cancellationReason: reason,
-        statusNote: `Annulée par admin : ${reason}`,
-        updatedAt: nowIso,
-      },
-      { merge: true }
-    );
-
     const missionRef = activeDb.collection('priority_missions').doc(cleanDocId);
-    await missionRef.set({ status: 'echec', dispatchState: 'exhausted', updatedAt: nowIso }, { merge: true }).catch(() => {});
+    const nowIso = new Date().toISOString();
+
+    const txResult = await activeDb.runTransaction(async (tx: any) => {
+      const [snap, missionSnap] = await Promise.all([tx.get(deliveryRef), tx.get(missionRef)]);
+      if (!snap.exists) {
+        return { ok: false as const, status: 404, error: 'Livraison introuvable.' };
+      }
+      const orderData = snap.data() || {};
+      if (orderData.status === 'livree') {
+        return {
+          ok: false as const,
+          status: 409,
+          error: 'Impossible d’annuler une livraison déjà livrée et certifiée POD. Utilisez un remboursement financier.',
+        };
+      }
+
+      const prevCourierId = getAssignedCourierIdFromOrder(orderData);
+      const prevTourId = typeof orderData.tourId === 'string' && orderData.tourId.trim() ? orderData.tourId.trim() : '';
+
+      let prevCourierRef: any = null;
+      let prevCourierSnap: any = null;
+      let prevCourierOtherActive = 0;
+      if (prevCourierId) {
+        prevCourierRef = activeDb.collection('users').doc(prevCourierId);
+        [prevCourierSnap, prevCourierOtherActive] = await Promise.all([
+          tx.get(prevCourierRef),
+          countOtherActiveDeliveriesForCourier(activeDb, prevCourierId, cleanDocId, tx),
+        ]);
+      }
+
+      let tourRef: any = null;
+      let tourSnap: any = null;
+      if (prevTourId) {
+        tourRef = activeDb.collection('courier_tours').doc(prevTourId);
+        tourSnap = await tx.get(tourRef);
+      }
+
+      tx.set(
+        deliveryRef,
+        {
+          status: 'echec',
+          dispatchState: 'exhausted',
+          tourId: null,
+          batchGroupId: null,
+          cancelledAt: nowIso,
+          cancelledBy: req.adminContext!.email,
+          cancellationReason: reason,
+          statusNote: `Annulée par admin : ${reason}`,
+          updatedAt: nowIso,
+        },
+        { merge: true }
+      );
+
+      if (missionSnap.exists) {
+        tx.set(missionRef, { status: 'echec', dispatchState: 'exhausted', updatedAt: nowIso }, { merge: true });
+      }
+
+      if (prevCourierSnap?.exists && prevCourierOtherActive === 0) {
+        const pcData = prevCourierSnap.data() || {};
+        if (pcData.status !== 'suspendu' && pcData.accountStatus !== 'suspendu' && pcData.accountStatus !== 'bloque') {
+          tx.update(prevCourierRef, { status: 'en_ligne', isAvailable: true, updatedAt: nowIso });
+        }
+      }
+
+      if (tourSnap?.exists) {
+        tx.update(tourRef, buildTourCleanupPatch(tourSnap.data() || {}, cleanDocId, orderData.id, nowIso));
+      }
+
+      return {
+        ok: true as const,
+        orderId: orderData.id || cleanDocId,
+        previousStatus: orderData.status,
+      };
+    });
+
+    if (!txResult.ok) {
+      return res.status(txResult.status).json({ success: false, error: txResult.error });
+    }
 
     await recordAdminAuditLog(activeDb, {
       adminUid: req.adminContext!.uid,
@@ -9592,12 +9841,12 @@ app.post('/api/admin/deliveries/:orderId/cancel', requireAdminPermission('delive
       action: 'DELIVERY_CANCELLED',
       targetType: 'delivery',
       targetId: cleanDocId,
-      oldValue: { status: orderData.status },
+      oldValue: { status: txResult.previousStatus },
       newValue: { status: 'echec', cancelledAt: nowIso },
       reason,
     });
 
-    return res.json({ success: true, orderId: orderData.id || cleanDocId, status: 'echec', cancellationReason: reason });
+    return res.json({ success: true, orderId: txResult.orderId, status: 'echec', cancellationReason: reason });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: 'Erreur lors de l’annulation administrative.' });
   }
@@ -9616,74 +9865,161 @@ app.post('/api/admin/deliveries/:orderId/reassign', requireAdminPermission('deli
 
     const deliveryRef = activeDb.collection('deliveries').doc(cleanDocId);
     const courierRef = activeDb.collection('users').doc(cleanCourierId);
-    const [deliverySnap, courierSnap] = await Promise.all([deliveryRef.get(), courierRef.get()]);
-    if (!deliverySnap.exists) return res.status(404).json({ success: false, error: 'Livraison introuvable.' });
-    if (!courierSnap.exists) return res.status(404).json({ success: false, error: 'Livreur cible introuvable.' });
-
-    const deliveryData = deliverySnap.data() || {};
-    const courierData = courierSnap.data() || {};
-    if (deliveryData.status === 'livree') {
-      return res.status(409).json({ success: false, error: 'Impossible de réattribuer une course déjà livrée.' });
-    }
-    if (courierData.role !== 'livreur' || (!courierData.isKycVerified && courierData.kycStatus !== 'valide')) {
-      return res.status(403).json({ success: false, error: 'Le livreur sélectionné doit être vérifié KYC.' });
-    }
-    if (courierData.accountStatus === 'suspendu' || courierData.accountStatus === 'bloque' || courierData.status === 'suspendu') {
-      return res.status(403).json({ success: false, error: 'Le livreur sélectionné est actuellement suspendu ou bloqué.' });
-    }
-
-    const courierName = String(courierData.fullName || courierData.name || 'Coursier LivraLink').trim();
+    const missionRef = activeDb.collection('priority_missions').doc(cleanDocId);
     const nowIso = new Date().toISOString();
-    const fee = Number(deliveryData.deliveryFee || 0);
-    const snapshots = await recomputeAssignedCourierSnapshots(activeDb, {
-      deliveryData,
-      courierUid: cleanCourierId,
-      courierData,
-    });
-    const courierObj = {
-      id: cleanCourierId,
-      name: courierName,
-      phone: String(courierData.phone || ''),
-      email: courierData.email || '',
-      avatarInitials: courierName.slice(0, 2).toUpperCase(),
-      rating: 5,
-      totalDeliveries: Number(courierData.totalDeliveries || 0),
-      vehicle: courierData.vehicleType || 'Moto',
-      zone: courierData.locationCommune || 'Cotonou',
-      distanceKm: 1,
-      etaMinutes: 10,
-      status: 'en_course',
-      priceFCFA: fee,
-      commissionFCFA: snapshots.courierCommissionFCFA,
-      netEarningFCFA: snapshots.netCourierEarningFCFA,
-      isKycVerified: true,
-    };
 
-    await deliveryRef.update({
-      courierId: cleanCourierId,
-      courierName,
-      courier: courierObj,
-      remunerationSnapshot: snapshots.remunerationSnapshot,
-      commissionSnapshot: snapshots.commissionSnapshot,
-      status: 'assignee',
-      dispatchState: 'assigned',
-      targetCourierId: null,
-      reassignedAt: nowIso,
-      reassignedReason: reason,
-      statusNote: `Réattribuée à ${courierName} : ${reason}`,
-      updatedAt: nowIso,
-    });
+    const txResult = await activeDb.runTransaction(async (tx: any) => {
+      const [deliverySnap, courierSnap, missionSnap] = await Promise.all([
+        tx.get(deliveryRef),
+        tx.get(courierRef),
+        tx.get(missionRef),
+      ]);
+      if (!deliverySnap.exists) return { ok: false as const, status: 404, error: 'Livraison introuvable.' };
+      if (!courierSnap.exists) return { ok: false as const, status: 404, error: 'Livreur cible introuvable.' };
 
-    await activeDb.collection('priority_missions').doc(cleanDocId).set(
-      {
+      const deliveryData = deliverySnap.data() || {};
+      const courierData = courierSnap.data() || {};
+      if (['livree', 'echec', 'annulee'].includes(String(deliveryData.status || ''))) {
+        return {
+          ok: false as const,
+          status: 409,
+          error: 'Impossible de réattribuer une course déjà clôturée (livrée, échec ou annulée).',
+        };
+      }
+      if (courierData.role !== 'livreur' || (!courierData.isKycVerified && courierData.kycStatus !== 'valide')) {
+        return { ok: false as const, status: 403, error: 'Le livreur sélectionné doit être vérifié KYC.' };
+      }
+      if (courierData.accountStatus === 'suspendu' || courierData.accountStatus === 'bloque' || courierData.status === 'suspendu') {
+        return { ok: false as const, status: 403, error: 'Le livreur sélectionné est actuellement suspendu ou bloqué.' };
+      }
+
+      const prevCourierId = getAssignedCourierIdFromOrder(deliveryData);
+      const prevTourId = typeof deliveryData.tourId === 'string' && deliveryData.tourId.trim() ? deliveryData.tourId.trim() : '';
+
+      let prevCourierRef: any = null;
+      let prevCourierSnap: any = null;
+      let prevCourierOtherActive = 0;
+      if (prevCourierId && prevCourierId !== cleanCourierId) {
+        prevCourierRef = activeDb.collection('users').doc(prevCourierId);
+        [prevCourierSnap, prevCourierOtherActive] = await Promise.all([
+          tx.get(prevCourierRef),
+          countOtherActiveDeliveriesForCourier(activeDb, prevCourierId, cleanDocId, tx),
+        ]);
+      }
+
+      let tourRef: any = null;
+      let tourSnap: any = null;
+      if (prevTourId && prevCourierId !== cleanCourierId) {
+        tourRef = activeDb.collection('courier_tours').doc(prevTourId);
+        tourSnap = await tx.get(tourRef);
+      }
+
+      const courierName = String(courierData.fullName || courierData.name || 'Coursier LivraLink').trim();
+      const fee = Number(deliveryData.deliveryFee || 0);
+      const snapshots = await recomputeAssignedCourierSnapshots(activeDb, {
+        deliveryData,
+        courierUid: cleanCourierId,
+        courierData,
+      });
+      const courierObj = {
+        id: cleanCourierId,
+        name: courierName,
+        phone: String(courierData.phone || ''),
+        email: courierData.email || '',
+        avatarInitials: courierName.slice(0, 2).toUpperCase(),
+        rating: 5,
+        totalDeliveries: Number(courierData.totalDeliveries || 0),
+        vehicle: courierData.vehicleType || 'Moto',
+        zone: courierData.locationCommune || 'Cotonou',
+        distanceKm: 1,
+        etaMinutes: 10,
+        status: 'en_course',
+        priceFCFA: fee,
+        commissionFCFA: snapshots.courierCommissionFCFA,
+        netEarningFCFA: snapshots.netCourierEarningFCFA,
+        isKycVerified: true,
+      };
+
+      tx.update(deliveryRef, {
         courierId: cleanCourierId,
         courierName,
+        courier: courierObj,
+        remunerationSnapshot: snapshots.remunerationSnapshot,
+        commissionSnapshot: snapshots.commissionSnapshot,
         status: 'assignee',
         dispatchState: 'assigned',
+        targetCourierId: null,
+        ...(prevCourierId !== cleanCourierId ? { tourId: null, batchGroupId: null } : {}),
+        reassignedAt: nowIso,
+        reassignedReason: reason,
+        statusNote: `Réattribuée à ${courierName} : ${reason}`,
         updatedAt: nowIso,
-      },
-      { merge: true }
-    ).catch(() => {});
+      });
+
+      tx.update(courierRef, {
+        status: 'en_course',
+        isAvailable: false,
+        updatedAt: nowIso,
+      });
+
+      if (prevCourierSnap?.exists && prevCourierOtherActive === 0) {
+        const pcData = prevCourierSnap.data() || {};
+        if (pcData.status !== 'suspendu' && pcData.accountStatus !== 'suspendu' && pcData.accountStatus !== 'bloque') {
+          tx.update(prevCourierRef, { status: 'en_ligne', isAvailable: true, updatedAt: nowIso });
+        }
+      }
+
+      if (tourSnap?.exists) {
+        tx.update(tourRef, buildTourCleanupPatch(tourSnap.data() || {}, cleanDocId, deliveryData.id, nowIso));
+      }
+
+      if (missionSnap.exists) {
+        tx.set(
+          missionRef,
+          {
+            courierId: cleanCourierId,
+            courierName,
+            status: 'assignee',
+            dispatchState: 'assigned',
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
+      }
+
+      const notifId = `notif_reassign_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+      tx.set(activeDb.collection('notifications').doc(notifId), {
+        id: notifId,
+        senderId: req.adminContext!.uid,
+        recipientId: cleanCourierId,
+        type: 'order_assigned',
+        title: `Mission réattribuée (${deliveryData.id || cleanDocId})`,
+        message: `Course ${deliveryData.id || cleanDocId} : ${deliveryData.pickupLocation?.commune || 'Retrait'} → ${deliveryData.dropoffLocation?.commune || 'Destination'} — Gain estimé : ${snapshots.netCourierEarningFCFA.toLocaleString('fr-FR')} FCFA (montant définitif confirmé au POD).`,
+        orderId: String(deliveryData.id || cleanDocId),
+        orderDocId: cleanDocId,
+        actionView: 'livreur_missions',
+        isRead: false,
+        read: false,
+        createdAt: Date.now(),
+        timestamp: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
+      });
+
+      return {
+        ok: true as const,
+        orderId: deliveryData.id || cleanDocId,
+        previousCourierId: deliveryData.courierId || null,
+        previousCourierName: deliveryData.courierName || null,
+        courierName,
+        courier: courierObj,
+        remunerationSnapshot: snapshots.remunerationSnapshot,
+        commissionSnapshot: snapshots.commissionSnapshot,
+        netCourierEarningFCFA: snapshots.netCourierEarningFCFA,
+      };
+    });
+
+    if (!txResult.ok) {
+      return res.status(txResult.status).json({ success: false, error: txResult.error });
+    }
 
     await recordAdminAuditLog(activeDb, {
       adminUid: req.adminContext!.uid,
@@ -9693,22 +10029,22 @@ app.post('/api/admin/deliveries/:orderId/reassign', requireAdminPermission('deli
       action: 'DELIVERY_REASSIGNED',
       targetType: 'delivery',
       targetId: cleanDocId,
-      oldValue: { courierId: deliveryData.courierId || null, courierName: deliveryData.courierName || null },
+      oldValue: { courierId: txResult.previousCourierId, courierName: txResult.previousCourierName },
       newValue: {
         courierId: cleanCourierId,
-        courierName,
-        netCourierEarningFCFA: snapshots.netCourierEarningFCFA,
-        usedGeneralTariff: snapshots.remunerationSnapshot.usedGeneralTariff,
+        courierName: txResult.courierName,
+        netCourierEarningFCFA: txResult.netCourierEarningFCFA,
+        usedGeneralTariff: txResult.remunerationSnapshot.usedGeneralTariff,
       },
       reason,
     });
 
     return res.json({
       success: true,
-      orderId: deliveryData.id || cleanDocId,
-      courier: courierObj,
-      remunerationSnapshot: snapshots.remunerationSnapshot,
-      commissionSnapshot: snapshots.commissionSnapshot,
+      orderId: txResult.orderId,
+      courier: txResult.courier,
+      remunerationSnapshot: txResult.remunerationSnapshot,
+      commissionSnapshot: txResult.commissionSnapshot,
     });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: 'Erreur lors de la réattribution de la course.' });
@@ -9719,7 +10055,8 @@ app.get('/api/admin/disputes', requireAdminPermission('disputes.read') as any, a
   try {
     const activeDb = getActiveDb();
     if (!activeDb) return res.json({ success: true, disputes: [] });
-    const snap = await activeDb.collection('disputes').get();
+    const dispCol: any = activeDb.collection('disputes');
+    const snap = await (typeof dispCol.limit === 'function' ? dispCol.limit(200) : dispCol).get();
     const disputes: any[] = [];
     snap.forEach((d: any) => disputes.push({ id: d.id, ...(d.data() || {}) }));
     disputes.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
@@ -9823,13 +10160,22 @@ app.get('/api/admin/finance/summary', requireAdminPermission('finance.read') as 
     const activeDb = getActiveDb();
     if (!activeDb) return res.status(503).json({ success: false, error: 'Firestore Admin SDK indisponible.' });
 
+    const fDelivCol: any = activeDb.collection('deliveries');
+    const fTxCol: any = activeDb.collection('wallet_transactions');
+    const fRefCol: any = activeDb.collection('refunds');
+    const fUsersCol: any = activeDb.collection('users');
     const [deliveriesSnap, txSnap, refundsSnap, usersSnap, cfgRes] = await Promise.all([
-      activeDb.collection('deliveries').get(),
-      activeDb.collection('wallet_transactions').get().catch(() => ({ forEach: () => {} })),
-      activeDb.collection('refunds').get().catch(() => ({ forEach: () => {} })),
-      activeDb.collection('users').get().catch(() => ({ forEach: () => {} })),
+      (typeof fDelivCol.limit === 'function' ? fDelivCol.limit(1000) : fDelivCol).get(),
+      (typeof fTxCol.limit === 'function' ? fTxCol.limit(500) : fTxCol).get().catch(() => ({ forEach: () => {} })),
+      (typeof fRefCol.limit === 'function' ? fRefCol.limit(300) : fRefCol).get().catch(() => ({ forEach: () => {} })),
+      (typeof fUsersCol.limit === 'function' ? fUsersCol.limit(500) : fUsersCol).get().catch(() => ({ forEach: () => {} })),
       loadPlatformConfigBundle(activeDb),
     ]);
+    const truncatedCollections: string[] = [];
+    if (Array.isArray((deliveriesSnap as any)?.docs) && (deliveriesSnap as any).docs.length >= 1000) truncatedCollections.push('deliveries');
+    if (Array.isArray((txSnap as any)?.docs) && (txSnap as any).docs.length >= 500) truncatedCollections.push('wallet_transactions');
+    if (Array.isArray((refundsSnap as any)?.docs) && (refundsSnap as any).docs.length >= 300) truncatedCollections.push('refunds');
+    if (Array.isArray((usersSnap as any)?.docs) && (usersSnap as any).docs.length >= 500) truncatedCollections.push('users');
 
     const usersById = new Map<string, Record<string, any>>();
     if (typeof (usersSnap as any)?.forEach === 'function') {
@@ -9908,6 +10254,8 @@ app.get('/api/admin/finance/summary', requireAdminPermission('finance.read') as 
       courierRemuneration: cfgRes.bundle.courierRemuneration,
       transactions: transactions.slice(0, 60),
       refunds: refunds.slice(0, 40),
+      truncated: truncatedCollections.length > 0,
+      ...(truncatedCollections.length > 0 ? { truncatedCollections } : {}),
     });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: 'Erreur lors du calcul du bilan financier.' });

@@ -87,8 +87,23 @@ export async function listAdminAuditLogs(
 ): Promise<PlatformAuditLog[]> {
   if (!db) return [];
   const limit = Math.min(200, Math.max(10, Number(filters?.limit) || 100));
-  const snap = await db.collection(ADMIN_AUDIT_LOGS_COLLECTION).get();
-  const docs = Array.isArray(snap?.docs) ? snap.docs : [];
+  const hasClientFilters = Boolean(
+    (filters?.category && filters.category !== 'all') ||
+    filters?.adminEmail ||
+    filters?.search
+  );
+  const queryCap = hasClientFilters ? 500 : limit;
+  const colRef = db.collection(ADMIN_AUDIT_LOGS_COLLECTION);
+  let snap: any;
+  if (typeof colRef.orderBy === 'function') {
+    const ordered = colRef.orderBy('createdAtMs', 'desc');
+    snap = typeof ordered.limit === 'function' ? await ordered.limit(queryCap).get() : await ordered.get();
+  } else if (typeof colRef.limit === 'function') {
+    snap = await colRef.limit(queryCap).get();
+  } else {
+    snap = await colRef.get();
+  }
+  const docs = Array.isArray(snap?.docs) ? snap.docs.slice(0, queryCap) : [];
   let items: PlatformAuditLog[] = docs
     .map((d: any) => (typeof d.data === 'function' ? d.data() : d) as PlatformAuditLog)
     .filter((item: PlatformAuditLog) => Boolean(item && item.id));

@@ -54,10 +54,26 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
 
+    function isAdminRecordActive() {
+      let adminPath = /databases/$(database)/documents/admins/$(request.auth.uid);
+      return !exists(adminPath) || (
+        get(adminPath).data.get('isActive', true) != false &&
+        !(get(adminPath).data.get('accountStatus', 'actif') in ['suspendu', 'bloque'])
+      );
+    }
+
     function isAdminFast() {
-      return isSuperAdminFast() ||
-             exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
-             (callerUserExists() && callerUserData().role == 'admin');
+      return isSuperAdminFast() || (
+        isAdminRecordActive() && (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+          (
+            callerUserExists() &&
+            callerUserData().role == 'admin' &&
+            callerUserData().get('isActive', true) != false &&
+            !(callerUserData().get('accountStatus', 'actif') in ['suspendu', 'bloque'])
+          )
+        )
+      );
     }
 
     function isAdmin() {
@@ -425,40 +441,8 @@ service cloud.firestore {
                 'dispatchFailureReason'
               ])
             ) ||
-            // KYC-verified courier claiming an open or targeted unassigned mission
-            (
-              isVerifiedCourierCaller &&
-              oldData.status == 'en_attente' &&
-              oldUnassigned &&
-              (!('targetCourierId' in oldData) || oldData.targetCourierId == null || oldData.targetCourierId == request.auth.uid) &&
-              'courierId' in newData &&
-              newData.courierId is string &&
-              newData.courierId == request.auth.uid &&
-              (!('courier' in newData) || (newData.courier is map && newData.courier.id == request.auth.uid)) &&
-              (!('dispatchState' in newData) || newData.dispatchState == 'assigned') &&
-              (!('targetCourierId' in newData) || newData.targetCourierId == null) &&
-              newData.status in ['assignee', 'acceptee'] &&
-              diffKeys.hasOnly([
-                'courierId', 'courierName', 'courier', 'assignedAt', 'status', 'statusNote',
-                'dispatchState', 'targetCourierId', 'targetCourierName', 'targetCourierDistanceKm', 'targetIsPreferred',
-                'updatedAt'
-              ])
-            ) ||
-            // Targeted KYC-verified courier refusing or advancing own offer sequentially
-            (
-              isVerifiedCourierCaller &&
-              oldData.status == 'en_attente' &&
-              oldUnassigned &&
-              'targetCourierId' in oldData &&
-              oldData.targetCourierId == request.auth.uid &&
-              noCourierAssigned(newData) &&
-              newData.status == 'en_attente' &&
-              diffKeys.hasOnly([
-                'dispatchState', 'targetCourierId', 'targetCourierName', 'targetCourierDistanceKm', 'targetIsPreferred',
-                'candidateQueue', 'rejectedCourierIds', 'expiredCourierIds',
-                'offerAttempt', 'offerStartedAt', 'offerExpiresAt', 'dispatchFailureReason', 'statusNote', 'updatedAt'
-              ])
-            ) ||
+            // Note: Courier claiming and dispatch offer-queue transitions are strictly server-only
+            // via transactional backend endpoints (/api/deliveries/:id/accept, /dispatch/respond).
             // Assigned KYC-verified courier advancing pickup/transit/failure (NOT 'livree'!)
             (
               isVerifiedCourierCaller &&
@@ -754,36 +738,7 @@ service cloud.firestore {
             'updatedAt'
           ])
         ) ||
-        (
-          isVerifiedCourierCaller &&
-          oldData.status == 'en_attente' &&
-          oldUnassigned &&
-          (!('targetCourierId' in oldData) || oldData.targetCourierId == null || oldData.targetCourierId == request.auth.uid) &&
-          newData.status in ['assignee', 'acceptee'] &&
-          'courierId' in newData &&
-          newData.courierId is string &&
-          newData.courierId == request.auth.uid &&
-          (!('dispatchState' in newData) || newData.dispatchState == 'assigned') &&
-          (!('targetCourierId' in newData) || newData.targetCourierId == null) &&
-          diffKeys.hasOnly([
-            'status', 'courierId', 'courierName', 'assignedAt',
-            'dispatchState', 'targetCourierId', 'targetCourierName', 'targetCourierDistanceKm', 'targetIsPreferred',
-            'updatedAt'
-          ])
-        ) ||
-        (
-          isVerifiedCourierCaller &&
-          oldData.status == 'en_attente' &&
-          oldUnassigned &&
-          'targetCourierId' in oldData &&
-          oldData.targetCourierId == request.auth.uid &&
-          noCourierAssigned(newData) &&
-          newData.status == 'en_attente' &&
-          diffKeys.hasOnly([
-            'dispatchState', 'targetCourierId', 'targetCourierName', 'targetCourierDistanceKm', 'targetIsPreferred',
-            'offerAttempt', 'offerStartedAt', 'offerExpiresAt', 'updatedAt'
-          ])
-        ) ||
+        // Note: Mission claiming and offer-queue transitions are strictly server-only.
         (
           isVerifiedCourierCaller &&
           hasValidCourierId(oldData) &&

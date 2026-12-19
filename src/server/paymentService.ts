@@ -242,6 +242,79 @@ export async function handleMobileMoneyWebhook(
       };
     }
 
+    // P0-6: Mandatory server-to-server lookup when the webhook signature scheme requires it (e.g. Kkiapay/MTN MoMo)
+    if (sigCheck.requiresServerLookup) {
+      const payoutBaseUrl = (env.MOBILE_MONEY_API_BASE_URL || '').trim();
+      const payoutApiKey = (env.MOBILE_MONEY_API_KEY || '').trim();
+      if (!payoutBaseUrl || !payoutApiKey) {
+        if (isProduction) {
+          return {
+            ok: false,
+            status: 503,
+            code: 'S2S_VERIFICATION_UNAVAILABLE',
+            error: `Vérification serveur-à-serveur PSP obligatoire pour ${provider} non configurée en production.`,
+          };
+        }
+      } else {
+        if (!providerReference) {
+          return {
+            ok: false,
+            status: 400,
+            code: 'MISSING_PROVIDER_REFERENCE',
+            error: 'Référence transactionnelle de retrait manquante pour la vérification S2S.',
+          };
+        }
+        const s2s = await verifyTransactionWithMobileMoneyApi({
+          mode: provider,
+          baseUrl: payoutBaseUrl,
+          apiKey: payoutApiKey,
+          providerReference,
+          httpGet,
+        });
+        if (!s2s.verified) {
+          return {
+            ok: false,
+            status: 422,
+            code: 'S2S_VERIFICATION_FAILED',
+            error: s2s.error || 'Échec de vérification S2S du retrait auprès du PSP.',
+          };
+        }
+        if (s2s.currency !== 'XOF') {
+          return {
+            ok: false,
+            status: 422,
+            code: 'S2S_CURRENCY_MISMATCH',
+            error: `Devise PSP divergente (${s2s.currency || 'absente'}) : XOF requis.`,
+          };
+        }
+        if (typeof s2s.amountFCFA !== 'number' || !Number.isFinite(s2s.amountFCFA)) {
+          return {
+            ok: false,
+            status: 422,
+            code: 'S2S_AMOUNT_MISSING',
+            error: 'Montant S2S manquant ou invalide pour le retrait.',
+          };
+        }
+        const whAmount = Number(dataObj.amountFCFA ?? dataObj.amount);
+        if (Number.isFinite(whAmount) && Math.round(whAmount) !== Math.round(s2s.amountFCFA)) {
+          return {
+            ok: false,
+            status: 422,
+            code: 'S2S_AMOUNT_MISMATCH',
+            error: 'Montant confirmé par le PSP incohérent avec le webhook de retrait.',
+          };
+        }
+        if (outcome === 'succeeded' && s2s.status !== 'paid') {
+          return {
+            ok: false,
+            status: 422,
+            code: 'S2S_STATUS_NOT_PAID',
+            error: `Le PSP indique un statut de retrait non confirmé (${s2s.status || 'inconnu'}).`,
+          };
+        }
+      }
+    }
+
     const dedupSeed = eventId || `${providerReference || targetIdemDocId}:${outcome}`;
     const eventDedupId = getWebhookEventDocId(provider, `payout:${dedupSeed}`);
     const eventRef = db.collection(COLLECTIONS.WEBHOOK_EVENTS).doc(eventDedupId);
@@ -272,22 +345,29 @@ export async function handleMobileMoneyWebhook(
       const targetUid = String(idemData.uid || '');
       const reservedAmount = Number(idemData.reservedAmount ?? idemData.amount ?? 0);
 
-      if (dataObj.currency !== undefined && String(dataObj.currency).trim().toUpperCase() !== 'XOF') {
+      const payoutCurrency = String(dataObj.currency ?? '').trim().toUpperCase();
+      if (payoutCurrency !== 'XOF') {
         return {
           ok: false as const,
           status: 422,
           code: 'INVALID_CURRENCY',
-          error: 'Devise webhook retrait invalide : XOF requis.',
+          error: 'Devise webhook retrait invalide ou absente : XOF requis.',
         };
       }
 
       const rawWhAmount = dataObj.amountFCFA ?? dataObj.amount;
-      if (rawWhAmount !== undefined && Math.round(Number(rawWhAmount)) !== reservedAmount) {
+      const numericWhAmount = Number(rawWhAmount);
+      if (
+        rawWhAmount === undefined ||
+        rawWhAmount === null ||
+        !Number.isFinite(numericWhAmount) ||
+        Math.round(numericWhAmount) !== reservedAmount
+      ) {
         return {
           ok: false as const,
           status: 422,
           code: 'AMOUNT_MISMATCH',
-          error: 'Montant webhook retrait incohérent avec le montant réservé.',
+          error: 'Montant webhook retrait manquant ou incohérent avec le montant réservé.',
         };
       }
 
@@ -322,6 +402,14 @@ export async function handleMobileMoneyWebhook(
       ]);
 
       if (outcome === 'succeeded') {
+        if (idemData.status !== 'processing' && idemData.status !== 'uncertain') {
+          return {
+            ok: false as const,
+            status: 409,
+            code: 'INVALID_PAYOUT_STATE',
+            error: `Impossible de valider un retrait dans l'état "${String(idemData.status || 'inconnu')}".`,
+          };
+        }
         const finalRef = providerReference || idemData.providerReference || `WH_${targetIdemDocId.slice(0, 12)}`;
         tx.update(idemRef, {
           status: 'committed',
@@ -527,15 +615,15 @@ export async function handleMobileMoneyWebhook(
         error: s2s.error || 'Échec de vérification S2S auprès du PSP.',
       };
     }
-    if (s2s.currency && s2s.currency !== 'XOF') {
+    if (s2s.currency !== 'XOF') {
       return {
         ok: false,
         status: 422,
         code: 'S2S_CURRENCY_MISMATCH',
-        error: `Devise PSP divergente (${s2s.currency}) : XOF requis.`,
+        error: `Devise PSP divergente (${s2s.currency || 'absente'}) : XOF requis.`,
       };
     }
-    if (typeof s2s.amountFCFA === 'number' && s2s.amountFCFA !== rawAmount) {
+    if (typeof s2s.amountFCFA !== 'number' || !Number.isFinite(s2s.amountFCFA) || s2s.amountFCFA !== rawAmount) {
       onAnomaly?.(
         'PAYMENT_S2S_AMOUNT_MISMATCH',
         `Montant S2S PSP (${s2s.amountFCFA}) != webhook (${rawAmount}) sur ${cleanOrderDocId}`
@@ -544,7 +632,7 @@ export async function handleMobileMoneyWebhook(
         ok: false,
         status: 422,
         code: 'S2S_AMOUNT_MISMATCH',
-        error: 'Montant confirmé par l’API PSP incohérent avec le webhook.',
+        error: 'Montant confirmé par l’API PSP manquant ou incohérent avec le webhook.',
       };
     }
     if (s2s.orderDocId && s2s.orderDocId !== cleanOrderDocId) {

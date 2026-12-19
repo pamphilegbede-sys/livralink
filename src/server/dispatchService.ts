@@ -254,7 +254,7 @@ function buildTargetedOfferNotification(params: {
       message: `${prefTag}Course ${orderDisplayId} (${distText}) : ${pickupCommune} → ${dropoffCommune} • Gain estimé : ${estimatedNet.toLocaleString('fr-FR')} FCFA. Répondez sous ${offerTimeoutSeconds}s.`,
       orderId: orderDisplayId,
       orderDocId,
-      actionView: 'livreur-missions',
+      actionView: 'livreur_missions',
       isRead: false,
       read: false,
       createdAt: nowMs,
