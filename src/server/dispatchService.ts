@@ -97,55 +97,97 @@ export function normalizeLocationUpdatedAtForApi(value: any): string | undefined
   return undefined;
 }
 
+function mapCourierDocToInput(docSnap: any): DispatchCourierInput | null {
+  const data = (typeof docSnap.data === 'function' ? docSnap.data() : docSnap.data) || {};
+  if (data.role && data.role !== 'livreur') return null;
+  const uid = String(data.uid || docSnap.id || '').trim();
+  if (!uid) return null;
+  return {
+    id: uid,
+    name: data.fullName || data.name || 'Livreur LivraLink',
+    fullName: data.fullName || data.name || 'Livreur LivraLink',
+    phone: data.phone || '',
+    email: data.email || '',
+    vehicle: data.vehicleType || 'Moto 125cc',
+    vehicleType: data.vehicleType || 'Moto 125cc',
+    zone: data.locationCommune || 'Cotonou',
+    locationCommune: data.locationCommune || 'Cotonou',
+    role: 'livreur',
+    status: data.status,
+    isAvailable: data.isAvailable,
+    isKycVerified: Boolean(data.isKycVerified || data.kycStatus === 'valide'),
+    kycStatus: data.kycStatus,
+    locationLat: typeof data.locationLat === 'number' ? data.locationLat : undefined,
+    locationLng: typeof data.locationLng === 'number' ? data.locationLng : undefined,
+    gpsCoordinates: data.gpsCoordinates,
+    locationUpdatedAt: normalizeLocationUpdatedAtForApi(data.locationUpdatedAt),
+    locationSource: data.locationSource,
+    locationAccuracyMeters: typeof data.locationAccuracyMeters === 'number' ? data.locationAccuracyMeters : undefined,
+    rating: typeof data.rating === 'number' ? data.rating : 5.0,
+    totalDeliveries: typeof data.totalDeliveries === 'number' ? data.totalDeliveries : 0,
+    remunerationConfig:
+      data.remunerationConfig && typeof data.remunerationConfig === 'object'
+        ? data.remunerationConfig
+        : undefined,
+  };
+}
+
 export async function fetchAllCouriersFromFirestore(activeDb: any): Promise<DispatchCourierInput[]> {
   const usersCol = activeDb.collection('users');
   const baseQuery = typeof usersCol.where === 'function' ? usersCol.where('role', '==', 'livreur') : usersCol;
   const snap =
     typeof baseQuery.limit === 'function'
-      ? await baseQuery.limit(150).get()
+      ? await baseQuery.limit(500).get()
       : await baseQuery.get();
 
   const docs = Array.isArray(snap?.docs) ? snap.docs : [];
   const results: DispatchCourierInput[] = [];
   for (const docSnap of docs) {
-    const data = (typeof docSnap.data === 'function' ? docSnap.data() : docSnap.data) || {};
-    if (data.role && data.role !== 'livreur') continue;
-    const uid = String(data.uid || docSnap.id || '').trim();
-    if (!uid) continue;
-    results.push({
-      id: uid,
-      name: data.fullName || data.name || 'Livreur LivraLink',
-      fullName: data.fullName || data.name || 'Livreur LivraLink',
-      phone: data.phone || '',
-      email: data.email || '',
-      vehicle: data.vehicleType || 'Moto 125cc',
-      vehicleType: data.vehicleType || 'Moto 125cc',
-      zone: data.locationCommune || 'Cotonou',
-      locationCommune: data.locationCommune || 'Cotonou',
-      role: 'livreur',
-      status: data.status,
-      isAvailable: data.isAvailable,
-      isKycVerified: Boolean(data.isKycVerified || data.kycStatus === 'valide'),
-      kycStatus: data.kycStatus,
-      locationLat: typeof data.locationLat === 'number' ? data.locationLat : undefined,
-      locationLng: typeof data.locationLng === 'number' ? data.locationLng : undefined,
-      gpsCoordinates: data.gpsCoordinates,
-      locationUpdatedAt: normalizeLocationUpdatedAtForApi(data.locationUpdatedAt),
-      locationSource: data.locationSource,
-      locationAccuracyMeters: typeof data.locationAccuracyMeters === 'number' ? data.locationAccuracyMeters : undefined,
-      rating: typeof data.rating === 'number' ? data.rating : 5.0,
-      totalDeliveries: typeof data.totalDeliveries === 'number' ? data.totalDeliveries : 0,
-      remunerationConfig:
-        data.remunerationConfig && typeof data.remunerationConfig === 'object'
-          ? data.remunerationConfig
-          : undefined,
-    });
+    const mapped = mapCourierDocToInput(docSnap);
+    if (mapped) results.push(mapped);
   }
   return results;
 }
 
+export async function fetchActiveCouriersForVendorListing(activeDb: any): Promise<DispatchCourierInput[]> {
+  const usersCol = activeDb.collection('users');
+  // Use targeted indexed queries when chained .where().where() is supported (real Firestore Admin SDK)
+  if (typeof usersCol.where === 'function') {
+    const roleQuery = usersCol.where('role', '==', 'livreur');
+    if (typeof roleQuery?.where === 'function') {
+      try {
+        const verifiedQuery = roleQuery.where('isKycVerified', '==', true);
+        if (typeof verifiedQuery?.where === 'function') {
+          const onlineQ = verifiedQuery.where('status', '==', 'en_ligne');
+          const busyQ = verifiedQuery.where('status', '==', 'en_course');
+          const [onlineSnap, busySnap] = await Promise.all([
+            typeof onlineQ?.limit === 'function' ? onlineQ.limit(500).get() : onlineQ.get(),
+            typeof busyQ?.limit === 'function' ? busyQ.limit(300).get() : busyQ.get(),
+          ]);
+          const byId = new Map<string, DispatchCourierInput>();
+          for (const docSnap of [...(onlineSnap?.docs || []), ...(busySnap?.docs || [])]) {
+            const mapped = mapCourierDocToInput(docSnap);
+            if (mapped) byId.set(mapped.id, mapped);
+          }
+          if (byId.size > 0) {
+            return Array.from(byId.values());
+          }
+          // Safe fallback if legacy verified couriers only carry kycStatus === 'valide' without isKycVerified boolean
+          // or if no online/busy couriers exist at all (return empty fast if fallback not needed)
+          const allSnap = typeof roleQuery.limit === 'function' ? await roleQuery.limit(500).get() : await roleQuery.get();
+          const allDocs = Array.isArray(allSnap?.docs) ? allSnap.docs : [];
+          return allDocs.map(mapCourierDocToInput).filter((c: DispatchCourierInput | null): c is DispatchCourierInput => Boolean(c));
+        }
+      } catch {
+        // Composite index not yet deployed or lightweight mock: gracefully fall back to single-filter query
+      }
+    }
+  }
+  return fetchAllCouriersFromFirestore(activeDb);
+}
+
 export async function listSanitizedCouriersForVendors(activeDb: any, nowMs: number = Date.now()) {
-  const rawCouriers = await fetchAllCouriersFromFirestore(activeDb);
+  const rawCouriers = await fetchActiveCouriersForVendorListing(activeDb);
   return rawCouriers
     .filter((c) => Boolean(c.isKycVerified || c.kycStatus === 'valide') && c.status !== 'suspendu')
     .map((c) => {
@@ -1419,10 +1461,14 @@ export async function updateCourierAvailabilityAndGps(
   if (isValidGpsCoordinate(lat, lng)) {
     try {
       const deliveriesCol = activeDb.collection('deliveries');
-      const assignedSnap =
+      let assignedQuery: any =
         typeof deliveriesCol.where === 'function'
-          ? await deliveriesCol.where('courierId', '==', courierUid).get()
-          : await deliveriesCol.get();
+          ? deliveriesCol.where('courierId', '==', courierUid)
+          : deliveriesCol;
+      if (typeof assignedQuery?.limit === 'function') {
+        assignedQuery = assignedQuery.limit(50);
+      }
+      const assignedSnap = await assignedQuery.get();
       const docs = Array.isArray(assignedSnap?.docs) ? assignedSnap.docs : [];
       for (const docSnap of docs) {
         const d = (typeof docSnap.data === 'function' ? docSnap.data() : docSnap.data) || {};
@@ -1444,6 +1490,15 @@ export async function updateCourierAvailabilityAndGps(
   }
 
   // If courier just went offline/unavailable, advance any pending offer currently waiting on them
+  const nextStatus = updatePayload.status || userData.status;
+  const nextIsAvailable = updatePayload.isAvailable ?? (userData.isAvailable !== false);
+  const nextZone = updatePayload.locationCommune ?? userData.locationCommune;
+  const statusChanged = updatePayload.status !== undefined && updatePayload.status !== userData.status;
+  const availabilityChanged =
+    updatePayload.isAvailable !== undefined && updatePayload.isAvailable !== (userData.isAvailable !== false);
+  const zoneChanged =
+    updatePayload.locationCommune !== undefined && updatePayload.locationCommune !== userData.locationCommune;
+
   const becameUnavailable =
     updatePayload.status === 'hors_ligne' || updatePayload.isAvailable === false;
   const advancedOrders: string[] = [];
@@ -1451,10 +1506,14 @@ export async function updateCourierAvailabilityAndGps(
   if (becameUnavailable) {
     try {
       const deliveriesCol = activeDb.collection('deliveries');
-      const targetedSnap =
+      let targetedQuery: any =
         typeof deliveriesCol.where === 'function'
-          ? await deliveriesCol.where('targetCourierId', '==', courierUid).get()
-          : await deliveriesCol.get();
+          ? deliveriesCol.where('targetCourierId', '==', courierUid)
+          : deliveriesCol;
+      if (typeof targetedQuery?.limit === 'function') {
+        targetedQuery = targetedQuery.limit(50);
+      }
+      const targetedSnap = await targetedQuery.get();
       const docs = Array.isArray(targetedSnap?.docs) ? targetedSnap.docs : [];
       for (const docSnap of docs) {
         const d = (typeof docSnap.data === 'function' ? docSnap.data() : docSnap.data) || {};
@@ -1474,8 +1533,12 @@ export async function updateCourierAvailabilityAndGps(
   return {
     success: true,
     uid: courierUid,
-    status: updatePayload.status || userData.status,
-    isAvailable: updatePayload.isAvailable ?? (userData.isAvailable !== false),
+    status: nextStatus,
+    isAvailable: nextIsAvailable,
+    zone: nextZone,
+    statusChanged,
+    availabilityChanged,
+    zoneChanged,
     locationLat: updatePayload.locationLat ?? userData.locationLat,
     locationLng: updatePayload.locationLng ?? userData.locationLng,
     locationUpdatedAt: updatePayload.locationUpdatedAt ?? userData.locationUpdatedAt,

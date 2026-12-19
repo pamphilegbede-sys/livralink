@@ -160,8 +160,11 @@ export async function listCompatibleParcelsForCourier(
   const delivCol = activeDb.collection('deliveries');
   let pendingQuery: any = delivCol;
   if (typeof delivCol.where === 'function') {
-    const filtered = delivCol.where('status', '==', 'en_attente');
-    pendingQuery = typeof filtered?.limit === 'function' ? filtered.limit(80) : filtered;
+    let filtered = delivCol.where('status', '==', 'en_attente');
+    if (typeof filtered?.orderBy === 'function') {
+      filtered = filtered.orderBy('createdAt', 'desc');
+    }
+    pendingQuery = typeof filtered?.limit === 'function' ? filtered.limit(120) : filtered;
   }
 
   const [assignedDocs, pendingDocs] = await Promise.all([

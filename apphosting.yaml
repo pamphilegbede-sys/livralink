@@ -1,9 +1,9 @@
 runConfig:
-  cpu: 1
-  memoryMiB: 1024
-  minInstances: 0
-  maxInstances: 5
-  concurrency: 20
+  cpu: 2
+  memoryMiB: 2048
+  minInstances: 1
+  maxInstances: 20
+  concurrency: 80
 
 env:
   - variable: NODE_ENV

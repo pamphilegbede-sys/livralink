@@ -151,9 +151,91 @@ export function resolvePermissionsForRole(
   return [...ADMIN_ROLE_PERMISSIONS[roleId]];
 }
 
+const ADMIN_CONTEXT_CACHE_TTL_MS = 10_000;
+const ADMIN_CONTEXT_CACHE_MAX_ENTRIES = 500;
+
+interface CachedAdminContextEntry {
+  value: ResolvedAdminContext;
+  expiresAt: number;
+}
+
+const adminContextCacheByDb = new WeakMap<object, Map<string, CachedAdminContextEntry>>();
+
+function cloneResolvedAdminContext(ctx: ResolvedAdminContext): ResolvedAdminContext {
+  return {
+    ...ctx,
+    permissions: [...ctx.permissions],
+    record: ctx.record
+      ? {
+          ...ctx.record,
+          permissions: [...ctx.record.permissions],
+        }
+      : null,
+  };
+}
+
+export function invalidateAdminContextCache(db?: RbacDbLike | null, uid?: string): void {
+  if (!db || typeof db !== 'object') return;
+  const dbCache = adminContextCacheByDb.get(db);
+  if (!dbCache) return;
+  if (!uid) {
+    dbCache.clear();
+    return;
+  }
+  const cleanUid = String(uid).trim();
+  for (const key of Array.from(dbCache.keys())) {
+    if (key === cleanUid || key.startsWith(`${cleanUid}::`)) {
+      dbCache.delete(key);
+    }
+  }
+}
+
+export interface ResolveAdminContextOptions {
+  bypassCache?: boolean;
+  cacheTtlMs?: number;
+}
+
+function getCachedAdminContext(db: object, cacheKey: string, nowMs: number): ResolvedAdminContext | null {
+  const dbCache = adminContextCacheByDb.get(db);
+  if (!dbCache) return null;
+  const entry = dbCache.get(cacheKey);
+  if (!entry) return null;
+  if (nowMs >= entry.expiresAt) {
+    dbCache.delete(cacheKey);
+    return null;
+  }
+  // Refresh LRU order
+  dbCache.delete(cacheKey);
+  dbCache.set(cacheKey, entry);
+  return cloneResolvedAdminContext(entry.value);
+}
+
+function setCachedAdminContext(
+  db: object,
+  cacheKey: string,
+  value: ResolvedAdminContext,
+  nowMs: number,
+  ttlMs: number
+): void {
+  let dbCache = adminContextCacheByDb.get(db);
+  if (!dbCache) {
+    dbCache = new Map<string, CachedAdminContextEntry>();
+    adminContextCacheByDb.set(db, dbCache);
+  }
+  if (dbCache.size >= ADMIN_CONTEXT_CACHE_MAX_ENTRIES && !dbCache.has(cacheKey)) {
+    const oldestKey = dbCache.keys().next().value;
+    if (oldestKey !== undefined) dbCache.delete(oldestKey);
+  }
+  dbCache.set(cacheKey, {
+    value: cloneResolvedAdminContext(value),
+    expiresAt: nowMs + ttlMs,
+  });
+}
+
 export async function resolveAdminContext(
   db: RbacDbLike | null | undefined,
-  user?: { uid?: string; email?: string; email_verified?: boolean; isAdmin?: boolean } | null
+  user?: { uid?: string; email?: string; email_verified?: boolean; isAdmin?: boolean } | null,
+  options?: ResolveAdminContextOptions
 ): Promise<ResolvedAdminContext> {
   const uid = String(user?.uid || '').trim();
   const email = String(user?.email || '').trim();
@@ -196,13 +278,27 @@ export async function resolveAdminContext(
   }
 
   if (db) {
+    const useCache =
+      typeof db === 'object' &&
+      options?.bypassCache !== true &&
+      (options?.cacheTtlMs !== undefined ? options.cacheTtlMs > 0 : true);
+    const cacheTtlMs =
+      options?.cacheTtlMs !== undefined ? options.cacheTtlMs : ADMIN_CONTEXT_CACHE_TTL_MS;
+    const cacheKey = `${uid}::${emailLower}::${user?.isAdmin ? '1' : '0'}`;
+    const nowMs = Date.now();
+
+    if (useCache) {
+      const cached = getCachedAdminContext(db, cacheKey, nowMs);
+      if (cached) return cached;
+    }
+
     try {
       const adminSnap = await db.collection('admins').doc(uid).get();
       if (adminSnap.exists) {
         const data = adminSnap.data() || {};
         const isActive = data.isActive !== false;
         if (!isActive) {
-          return {
+          const inactiveCtx: ResolvedAdminContext = {
             isAdmin: false,
             isSuperAdmin: false,
             uid,
@@ -212,10 +308,12 @@ export async function resolveAdminContext(
             isActive: false,
             record: null,
           };
+          if (useCache) setCachedAdminContext(db, cacheKey, inactiveCtx, nowMs, cacheTtlMs);
+          return inactiveCtx;
         }
         const roleId: AdminRoleId = isValidAdminRoleId(data.roleId) ? data.roleId : 'admin_general';
         const permissions = resolvePermissionsForRole(roleId, data.permissions);
-        return {
+        const activeCtx: ResolvedAdminContext = {
           isAdmin: true,
           isSuperAdmin: roleId === 'super_admin' || Boolean(data.isSuperAdmin),
           uid,
@@ -237,6 +335,8 @@ export async function resolveAdminContext(
             updatedAt: data.updatedAt ? String(data.updatedAt) : undefined,
           },
         };
+        if (useCache) setCachedAdminContext(db, cacheKey, activeCtx, nowMs, cacheTtlMs);
+        return activeCtx;
       }
 
       const userSnap = await db.collection('users').doc(uid).get();
@@ -245,7 +345,7 @@ export async function resolveAdminContext(
         if (uData.role === 'admin' && uData.isActive !== false && uData.accountStatus !== 'suspendu' && uData.accountStatus !== 'bloque') {
           const roleId: AdminRoleId = isValidAdminRoleId(uData.adminRoleId) ? uData.adminRoleId : 'admin_general';
           const permissions = resolvePermissionsForRole(roleId, uData.adminPermissions);
-          return {
+          const userAdminCtx: ResolvedAdminContext = {
             isAdmin: true,
             isSuperAdmin: roleId === 'super_admin',
             uid,
@@ -255,7 +355,25 @@ export async function resolveAdminContext(
             isActive: true,
             record: null,
           };
+          if (useCache) setCachedAdminContext(db, cacheKey, userAdminCtx, nowMs, cacheTtlMs);
+          return userAdminCtx;
         }
+      }
+
+      // Cache negative lookup briefly (avoid hammering Firestore for non-admin tokens)
+      if (useCache && !user?.isAdmin) {
+        const deniedCtx: ResolvedAdminContext = {
+          isAdmin: false,
+          isSuperAdmin: false,
+          uid,
+          email,
+          roleId: null,
+          permissions: [],
+          isActive: false,
+          record: null,
+        };
+        setCachedAdminContext(db, cacheKey, deniedCtx, nowMs, cacheTtlMs);
+        return deniedCtx;
       }
     } catch {
       return {

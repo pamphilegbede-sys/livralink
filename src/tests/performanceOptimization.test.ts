@@ -471,7 +471,7 @@ test('Firestore quota handling, undefined-free snapshots, and bounded courier re
     assert.equal('malusReason' in remunCustom, false);
   });
 
-  await t.test('fetchAllCouriersFromFirestore applies .limit(150) on courier query', async () => {
+  await t.test('fetchAllCouriersFromFirestore applies .limit(500) on courier query', async () => {
     let capturedLimit: number | null = null;
     const mockDb = {
       collection: () => ({
@@ -484,7 +484,7 @@ test('Firestore quota handling, undefined-free snapshots, and bounded courier re
       }),
     };
     await fetchAllCouriersFromFirestore(mockDb);
-    assert.equal(capturedLimit, 150);
+    assert.equal(capturedLimit, 500);
   });
 
   await t.test('HTTP routes surface HTTP 503 FIRESTORE_QUOTA_EXCEEDED or graceful defaults on code 8', async () => {

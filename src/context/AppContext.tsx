@@ -2556,11 +2556,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const qDeliveries = query(
           collection(db, 'deliveries'),
           where('merchantId', '==', targetVendorUid),
+          orderBy('createdAt', 'desc'),
           limit(150)
         );
         const qMissions = query(
           collection(db, 'priority_missions'),
           where('merchantId', '==', targetVendorUid),
+          orderBy('createdAt', 'desc'),
           limit(150)
         );
 
@@ -2629,8 +2631,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
 
       try {
-        const qTargeted = query(collection(db, 'deliveries'), where('targetCourierId', '==', currentUid), limit(120));
-        const qMine = query(collection(db, 'deliveries'), where('courierId', '==', currentUid), limit(120));
+        const qTargeted = query(
+          collection(db, 'deliveries'),
+          where('targetCourierId', '==', currentUid),
+          orderBy('createdAt', 'desc'),
+          limit(120)
+        );
+        const qMine = query(
+          collection(db, 'deliveries'),
+          where('courierId', '==', currentUid),
+          orderBy('createdAt', 'desc'),
+          limit(120)
+        );
         unsubs.push(
           onSnapshot(
             qTargeted,
@@ -2687,6 +2699,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const qNotifs = query(
       collection(db, 'notifications'),
       where('recipientId', '==', firebaseUser.uid),
+      orderBy('createdAt', 'desc'),
       limit(80)
     );
     const unsub = onSnapshot(
@@ -3294,7 +3307,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!isDirectorModeActive) {
       try {
         const unsubDeliveries = onSnapshot(
-          query(collection(db, 'deliveries'), limit(200)),
+          query(collection(db, 'deliveries'), orderBy('createdAt', 'desc'), limit(200)),
           (snapshot) => {
             if (isDirectorModeActive && currentRoleRef.current === 'vendeur') return;
             const remoteDeliveries = snapshot.docs.map((d) => mapFirestoreDeliveryToOrder(d.data(), d.id));
@@ -3307,7 +3320,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       try {
         const unsubMissions = onSnapshot(
-          query(collection(db, 'priority_missions'), limit(200)),
+          query(collection(db, 'priority_missions'), orderBy('createdAt', 'desc'), limit(200)),
           (snapshot) => {
             if (isDirectorModeActive && currentRoleRef.current === 'vendeur') return;
             const remoteMissions = snapshot.docs.map((d) => mapPriorityMissionToOrder(d.data(), d.id));
@@ -5168,7 +5181,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const now = Date.now();
       const last = lastGpsWatchSyncRef.current;
       const movedKm = last ? computeHaversineDistanceKm({ lat: last.lat, lng: last.lng }, { lat, lng }) : 999;
-      if (force || !last || now - last.at >= 45000 || movedKm >= 0.05) {
+      const minIntervalMs = hasActiveCourierMission ? 30_000 : 90_000;
+      const minDistanceKm = hasActiveCourierMission ? 0.05 : 0.15;
+      if (force || !last || now - last.at >= minIntervalMs || movedKm >= minDistanceKm) {
         lastGpsWatchSyncRef.current = { at: now, lat, lng };
         void syncCourierGpsPosition({ lat, lng, accuracyMeters, source: 'live_watch' });
       }

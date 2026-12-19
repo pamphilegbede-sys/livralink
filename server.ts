@@ -89,6 +89,7 @@ import {
   ADMIN_ROLE_PERMISSIONS,
   ALL_ADMIN_PERMISSIONS,
   hasAdminPermission,
+  invalidateAdminContextCache,
   isValidAdminRoleId,
   resolveAdminContext,
   ResolvedAdminContext,
@@ -183,7 +184,7 @@ app.use((req, res, next) => {
     return gzipCompression(req, res, next);
   }
 
-  // Fast streaming-free Brotli compression for buffered Express responses (JSON/HTML/Text)
+  // Non-blocking async Brotli compression for buffered Express responses (JSON/HTML/Text)
   const originalSend = res.send.bind(res);
   res.send = ((body?: any) => {
     try {
@@ -199,19 +200,32 @@ app.use((req, res, next) => {
         : typeof body === 'string'
         ? Buffer.from(body, 'utf8')
         : null;
-      if (!buf || buf.length < 1024) {
+      if (!buf || buf.length < 1024 || buf.length > 5 * 1024 * 1024) {
         return originalSend(body);
       }
-      const compressed = zlib.brotliCompressSync(buf, {
-        params: {
-          [zlib.constants.BROTLI_PARAM_QUALITY]: 4,
-          [zlib.constants.BROTLI_PARAM_SIZE_HINT]: buf.length,
+      zlib.brotliCompress(
+        buf,
+        {
+          params: {
+            [zlib.constants.BROTLI_PARAM_QUALITY]: 4,
+            [zlib.constants.BROTLI_PARAM_SIZE_HINT]: buf.length,
+          },
         },
-      });
-      res.setHeader('Content-Encoding', 'br');
-      res.setHeader('Vary', 'Accept-Encoding');
-      res.removeHeader('Content-Length');
-      return originalSend(compressed);
+        (err, compressed) => {
+          if (res.headersSent || res.writableEnded || res.destroyed) {
+            return;
+          }
+          if (err || !compressed) {
+            originalSend(body);
+            return;
+          }
+          res.setHeader('Content-Encoding', 'br');
+          res.setHeader('Vary', 'Accept-Encoding');
+          res.removeHeader('Content-Length');
+          originalSend(compressed);
+        }
+      );
+      return res;
     } catch {
       return originalSend(body);
     }
@@ -342,22 +356,31 @@ const checkIpRateLimit = (ip: string, maxRequests: number, windowMs: number): { 
 
 const getClientIp = (req: Request): string => extractClientIp(req);
 
-// Global API rate limiting middleware: max 120 calls per 60s per visitor IP
+// Pre-auth coarse IP flood guard (1200 req/60s per IP) so shared mobile carrier CGNAT IPs
+// (MTN/Moov Bénin) can serve large fleets of couriers/vendors without false 429s.
+// Fine-grained per-UID rate limiting (180 req/60s) runs immediately after authenticateFirebaseToken.
 app.use('/api', (req, res, next) => {
-  // Allow only lightweight health/version probes without global throttling
-  if (req.path === '/healthz' || req.path === '/api/version' || req.path === '/version.json') {
+  const pathCheck = req.originalUrl ? req.originalUrl.split('?')[0] : req.path;
+  if (
+    req.path === '/healthz' ||
+    req.path === '/version' ||
+    pathCheck === '/healthz' ||
+    pathCheck === '/api/version' ||
+    pathCheck === '/version.json'
+  ) {
     return next();
   }
   const ip = getClientIp(req);
-  const { allowed, remaining } = checkIpRateLimit(`api_${ip}`, 120, 60 * 1000);
-  res.setHeader('X-RateLimit-Limit', '120');
-  res.setHeader('X-RateLimit-Remaining', String(remaining));
+  const { allowed, remaining } = checkIpRateLimit(`api_ip_${ip}`, 1200, 60 * 1000);
   if (!allowed) {
+    res.setHeader('X-RateLimit-Limit', '1200');
+    res.setHeader('X-RateLimit-Remaining', '0');
     return res.status(429).json({
-      error: 'Trop de requêtes. Veuillez patienter avant de renouveler l\'opération.',
+      error: 'Trop de requêtes depuis ce réseau. Veuillez patienter avant de renouveler l\'opération.',
       retryAfter: 60,
     });
   }
+  res.setHeader('X-RateLimit-Network-Remaining', String(remaining));
   next();
 });
 
@@ -451,6 +474,7 @@ export function setP0SecurityForTests(service: P0SecurityService | null): void {
 export function setFirestoreAdminForTests(dbOverride: any): void {
   if (process.env.NODE_ENV === 'test') {
     testFirestoreOverride = dbOverride;
+    serverApiResponseCache.delete('couriers:eligible');
   }
 }
 
@@ -838,6 +862,35 @@ const requireSuperAdminAuthorization = async (req: AuthenticatedRequest, res: Re
 };
 
 app.use('/api', authenticateFirebaseToken as any);
+
+// Fine-grained post-auth rate limiting: 180 req/60s per authenticated UID (CGNAT-safe),
+// falling back to 120 req/60s per IP for unauthenticated non-health/non-webhook calls.
+app.use('/api', (req: AuthenticatedRequest, res: Response, next: any) => {
+  const pathCheck = req.originalUrl ? req.originalUrl.split('?')[0] : req.path;
+  if (
+    req.path === '/healthz' ||
+    req.path === '/version' ||
+    pathCheck === '/healthz' ||
+    pathCheck === '/api/version' ||
+    pathCheck === '/version.json' ||
+    pathCheck.includes('/webhook')
+  ) {
+    return next();
+  }
+  const uid = req.user?.uid;
+  const maxReq = uid ? 180 : 120;
+  const key = uid ? `api_uid_${uid}` : `api_unauth_${getClientIp(req)}`;
+  const { allowed, remaining } = checkIpRateLimit(key, maxReq, 60 * 1000);
+  res.setHeader('X-RateLimit-Limit', String(maxReq));
+  res.setHeader('X-RateLimit-Remaining', String(remaining));
+  if (!allowed) {
+    return res.status(429).json({
+      error: 'Trop de requêtes. Veuillez patienter avant de renouveler l\'opération.',
+      retryAfter: 60,
+    });
+  }
+  next();
+});
 
 // Secret salt for HMAC-SHA256 OTP & POD token signing (minimum 32 characters; zero randomBytes fallback)
 export const MIN_OTP_HMAC_SECRET_LENGTH = 32;
@@ -6366,16 +6419,11 @@ app.get('/api/couriers/eligible', requireVerifiedUser as any, async (_req: Authe
     if (!activeDb) {
       return res.status(503).json({ success: false, code: 'FIRESTORE_UNAVAILABLE', error: 'Firestore Admin SDK indisponible.' });
     }
-    const couriers =
-      process.env.NODE_ENV === 'test'
-        ? await listSanitizedCouriersForVendors(activeDb)
-        : (
-            await serverApiResponseCache.getOrLoad(
-              'couriers:eligible',
-              () => listSanitizedCouriersForVendors(activeDb),
-              15_000
-            )
-          ).value;
+    const { value: couriers } = await serverApiResponseCache.getOrLoad(
+      'couriers:eligible',
+      () => listSanitizedCouriersForVendors(activeDb),
+      15_000
+    );
     return res.json({ success: true, couriers });
   } catch (err: any) {
     if (isFirestoreQuotaExceededError(err)) {
@@ -6424,7 +6472,9 @@ app.post('/api/couriers/availability', requireVerifiedUser as any, async (req: A
           : undefined,
       zone: typeof body.zone === 'string' ? body.zone : undefined,
     });
-    serverApiResponseCache.delete('couriers:eligible');
+    if (result.statusChanged || result.availabilityChanged || result.zoneChanged) {
+      serverApiResponseCache.delete('couriers:eligible');
+    }
     return res.json(result);
   } catch (err: any) {
     if (typeof err?.statusCode === 'number') {
@@ -8897,6 +8947,7 @@ app.post('/api/admin/rbac/admins', requireSuperAdminAuthorization as any, async 
     };
 
     await activeDb.collection('admins').doc(uid).set(adminDoc, { merge: true });
+    invalidateAdminContextCache(activeDb, uid);
 
     await recordAdminAuditLog(activeDb, {
       adminUid: req.adminContext!.uid,
@@ -8960,6 +9011,7 @@ app.patch('/api/admin/rbac/admins/:uid', requireSuperAdminAuthorization as any, 
     }
 
     await docRef.set(patch, { merge: true });
+    invalidateAdminContextCache(activeDb, uid);
     await recordAdminAuditLog(activeDb, {
       adminUid: req.adminContext!.uid,
       adminEmail: req.adminContext!.email,
@@ -8995,6 +9047,7 @@ app.delete('/api/admin/rbac/admins/:uid', requireSuperAdminAuthorization as any,
       return res.status(400).json({ success: false, error: 'Le Super-Administrateur principal est protégé.' });
     }
     await docRef.delete();
+    invalidateAdminContextCache(activeDb, uid);
     await recordAdminAuditLog(activeDb, {
       adminUid: req.adminContext!.uid,
       adminEmail: req.adminContext!.email,
@@ -11200,10 +11253,25 @@ async function startServer() {
       }
     });
 
-    // Graceful shutdown on SIGTERM / SIGINT
+    // Align HTTP keep-alive timeouts with Google Cloud Run / Load Balancer idle timeout (60s)
+    // to prevent intermittent 502 Bad Gateway errors under high concurrency.
+    server.keepAliveTimeout = 65_000;
+    server.headersTimeout = 66_000;
+    server.requestTimeout = 120_000;
+
+    // Graceful shutdown on SIGTERM / SIGINT with forced exit safeguard
+    let isShuttingDown = false;
     const handleShutdown = (signal: string) => {
+      if (isShuttingDown) return;
+      isShuttingDown = true;
       console.log(`[SERVER] Reçu ${signal}, arrêt propre du serveur...`);
+      const forceTimer = setTimeout(() => {
+        console.warn('[SERVER] Délai d’arrêt dépassé (10s), fermeture forcée.');
+        process.exit(1);
+      }, 10_000);
+      if (typeof forceTimer.unref === 'function') forceTimer.unref();
       server.close(() => {
+        clearTimeout(forceTimer);
         console.log('[SERVER] Serveur arrêté avec succès.');
         process.exit(0);
       });
