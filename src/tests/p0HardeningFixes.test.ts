@@ -190,7 +190,7 @@ function signFedapayPayload(secret: string, rawBody: string, tsSec: number): str
   return `t=${tsSec},s=${sig}`;
 }
 
-test('P0-3 & P0-4: firestore.rules blocks deactivated admins and removes direct courier claiming/offer writes', () => {
+test('P0-3 & P0-4: firestore.rules blocks deactivated admins and enforces strictly guarded KYC/target courier claiming', () => {
   const rules = readRepoFile('firestore.rules');
 
   // P0-3: deactivated / suspended admin denied in isAdminFast()
@@ -198,18 +198,31 @@ test('P0-3 & P0-4: firestore.rules blocks deactivated admins and removes direct 
   assert.match(rules, /get\(adminPath\)\.data\.get\('isActive', true\) != false/);
   assert.match(rules, /accountStatus', 'actif'\) in \['suspendu', 'bloque'\]/);
 
-  // P0-4: no direct courier claiming or offer-queue mutation on deliveries or priority_missions
-  const deliveryFnStart = rules.indexOf('function canNonAdminUpdateDelivery');
+  // P0-4: deliveries & priority_missions allow claiming ONLY by KYC-verified couriers,
+  // ONLY from en_attente + unassigned + matching targetCourierId (when targeted),
+  // ONLY self-assigning request.auth.uid, and NEVER mutating offer-queue or financial/POD fields.
+  const deliveryFnStart = rules.indexOf('function canCourierUpdateDelivery');
   const deliveryFnEnd = rules.indexOf('function canVendorReadPrivateOtp');
   const deliveryFn = rules.slice(deliveryFnStart, deliveryFnEnd);
-  assert.equal(deliveryFn.includes("newData.status in ['assignee', 'acceptee']"), false);
-  assert.equal(deliveryFn.includes("oldData.targetCourierId == request.auth.uid"), false);
+  assert.equal(deliveryFn.includes("oldStatus == 'en_attente'"), true);
+  assert.equal(deliveryFn.includes('noCourierAssigned(oldData)'), true);
+  assert.equal(deliveryFn.includes('oldData.targetCourierId == request.auth.uid'), true);
+  assert.equal(deliveryFn.includes('getCourierId(newData) == request.auth.uid'), true);
+  assert.equal(deliveryFn.includes("newData.status in ['assignee', 'acceptee']"), true);
+  assert.equal(deliveryFn.includes("'candidateQueue'"), false);
+  assert.equal(deliveryFn.includes("'offerAttempt'"), false);
+  assert.equal(deliveryFn.includes("u.get('isKycVerified', false) == true"), true);
 
-  const missionFnStart = rules.indexOf('function canNonAdminUpdateMission');
+  const missionFnStart = rules.indexOf('function canCourierUpdateMission');
   const missionFnEnd = rules.indexOf('match /priority_missions/{missionId}');
   const missionFn = rules.slice(missionFnStart, missionFnEnd);
-  assert.equal(missionFn.includes("newData.status in ['assignee', 'acceptee']"), false);
-  assert.equal(missionFn.includes("oldData.targetCourierId == request.auth.uid"), false);
+  assert.equal(missionFn.includes("oldStatus == 'en_attente'"), true);
+  assert.equal(missionFn.includes('noCourierAssigned(oldData)'), true);
+  assert.equal(missionFn.includes('oldData.targetCourierId == request.auth.uid'), true);
+  assert.equal(missionFn.includes('getCourierId(newData) == request.auth.uid'), true);
+  assert.equal(missionFn.includes("newData.status in ['assignee', 'acceptee']"), true);
+  assert.equal(missionFn.includes("'offerAttempt'"), false);
+  assert.equal(missionFn.includes("u.get('isKycVerified', false) == true"), true);
 
   // P0-4: AppContext runClientFallbackDispatch performs zero Firestore setDoc writes
   const appCtx = readRepoFile('src/context/AppContext.tsx');

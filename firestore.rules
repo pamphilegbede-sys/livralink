@@ -17,7 +17,9 @@ service cloud.firestore {
     }
 
     function hasVerifiedEmail() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn() &&
+             'email_verified' in request.auth.token &&
+             request.auth.token.email_verified == true;
     }
 
     function incoming() {
@@ -38,7 +40,8 @@ service cloud.firestore {
 
     // Strict Super-Admin & Authorized Admin Check (Fast helpers assume hasVerifiedEmail() already validated)
     function isSuperAdminFast() {
-      return request.auth.token.email != null &&
+      return 'email' in request.auth.token &&
+             request.auth.token.email is string &&
              request.auth.token.email.matches('(?i)^pamphile\\.gbede@gmail\\.com$');
     }
 
@@ -62,16 +65,17 @@ service cloud.firestore {
       );
     }
 
+    function isActiveUserAdmin(uData) {
+      return uData.get('role', '') == 'admin' &&
+             uData.get('isActive', true) != false &&
+             !(uData.get('accountStatus', 'actif') in ['suspendu', 'bloque']);
+    }
+
     function isAdminFast() {
       return isSuperAdminFast() || (
         isAdminRecordActive() && (
           exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
-          (
-            callerUserExists() &&
-            callerUserData().role == 'admin' &&
-            callerUserData().get('isActive', true) != false &&
-            !(callerUserData().get('accountStatus', 'actif') in ['suspendu', 'bloque'])
-          )
+          (callerUserExists() && isActiveUserAdmin(callerUserData()))
         )
       );
     }
@@ -81,7 +85,7 @@ service cloud.firestore {
     }
 
     function isVendeurFast() {
-      return callerUserExists() && callerUserData().role == 'vendeur';
+      return callerUserExists() && callerUserData().get('role', '') == 'vendeur';
     }
 
     function isVendeur() {
@@ -89,17 +93,19 @@ service cloud.firestore {
     }
 
     function isLivreurFast() {
-      return callerUserExists() && callerUserData().role == 'livreur';
+      return callerUserExists() && callerUserData().get('role', '') == 'livreur';
     }
 
     function isLivreur() {
       return hasVerifiedEmail() && isLivreurFast();
     }
 
+    function isVerifiedCourierDoc(uData) {
+      return uData.get('role', '') == 'livreur' && uData.get('isKycVerified', false) == true;
+    }
+
     function isKycVerifiedLivreurFast() {
-      return callerUserExists() &&
-             callerUserData().role == 'livreur' &&
-             callerUserData().isKycVerified == true;
+      return callerUserExists() && isVerifiedCourierDoc(callerUserData());
     }
 
     function isKycVerifiedLivreur() {
@@ -107,7 +113,7 @@ service cloud.firestore {
     }
 
     function isClientFast() {
-      return callerUserExists() && callerUserData().role == 'client';
+      return callerUserExists() && callerUserData().get('role', '') == 'client';
     }
 
     function isClient() {
@@ -131,8 +137,8 @@ service cloud.firestore {
     }
 
     function noCourierAssigned(data) {
-      return !('courierId' in data) &&
-             (!('courier' in data) || !(data.courier is map) || !('id' in data.courier));
+      return (!('courierId' in data) || data.courierId == null || data.courierId == '') &&
+             (!('courier' in data) || !(data.courier is map) || !('id' in data.courier) || data.courier.id == null || data.courier.id == '');
     }
 
     // -------------------------------------------------------------------------
@@ -224,6 +230,24 @@ service cloud.firestore {
              (!('refundedAmountFCFA' in data) || (data.refundedAmountFCFA is number && data.refundedAmountFCFA >= 0));
     }
 
+    function isValidDeliveryUpdate(data) {
+      return data.keys().hasAll(['id', 'clientName', 'clientPhone', 'status', 'deliveryFee', 'merchantId']) &&
+             !('otpCode' in data) &&
+             data.id is string && data.id.size() >= 1 && data.id.size() <= 64 &&
+             data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 128 &&
+             data.clientPhone is string && data.clientPhone.size() <= 32 &&
+             data.merchantId is string && data.merchantId.size() >= 1 && data.merchantId.size() <= 128 &&
+             data.deliveryFee is number && data.deliveryFee >= 0 &&
+             data.status in ['en_attente', 'assignee', 'acceptee', 'colis_recupere', 'en_cours', 'livree', 'echec'] &&
+             (!('courierId' in data) || data.courierId == null || (data.courierId is string && data.courierId.size() >= 1 && data.courierId.size() <= 128)) &&
+             (!('courierName' in data) || data.courierName == null || (data.courierName is string && data.courierName.size() <= 128)) &&
+             (!('dispatchMode' in data) || data.dispatchMode in ['auto', 'direct']) &&
+             (!('dispatchState' in data) || data.dispatchState in ['idle', 'searching', 'offered', 'assigned', 'exhausted']) &&
+             (!('targetCourierId' in data) || data.targetCourierId == null || (data.targetCourierId is string && data.targetCourierId.size() <= 128)) &&
+             (!('offerAttempt' in data) || (data.offerAttempt is number && data.offerAttempt >= 0)) &&
+             (!('offerTimeoutSeconds' in data) || (data.offerTimeoutSeconds is number && data.offerTimeoutSeconds >= 15 && data.offerTimeoutSeconds <= 180));
+    }
+
     function isCourierStatusTransition(oldStatus, newStatus) {
       // Couriers advance through pickup and transit, or report failure.
       // Transition to 'livree' is strictly performed server-side after OTP & Storage verification (or by Admin).
@@ -304,13 +328,27 @@ service cloud.firestore {
     function canOwnerUpdateUserDoc(userId, oldData, newData) {
       let affected = newData.diff(oldData).affectedKeys();
       return isOwner(userId) &&
+             oldData.get('role', '') != 'admin' &&
+             !('walletBalanceFCFA' in affected) &&
+             affected.hasOnly([
+               'uid', 'email', 'role', 'fullName', 'phone', 'channel', 'avatarUrl',
+               'storeName', 'storeCommune', 'storeAddress', 'storeCoordinates',
+               'vehicleType', 'gpsCoordinates', 'locationCommune', 'locationAddress',
+               'locationLat', 'locationLng', 'locationUpdatedAt',
+               'locationSource', 'locationAccuracyMeters', 'status', 'isAvailable',
+               'preferredCourierId', 'preferredCourierName', 'dispatchOfferTimeoutSeconds',
+               'acceptsBatchTours',
+               'kycStatus', 'kycSubmittedAt',
+               'mfaEnabled', 'mfaMethod', 'updatedAt'
+             ]) &&
              isValidUserTypes(newData) &&
              (!('uid' in oldData) || oldData.uid == '' || newData.uid == oldData.uid) &&
              newData.uid == userId &&
              (!('email' in oldData) || oldData.email == '' || newData.email == oldData.email) &&
              (!('email' in affected) || (
                (!('email' in oldData) || oldData.email == '') &&
-               request.auth.token.email != null &&
+               'email' in request.auth.token &&
+               request.auth.token.email is string &&
                newData.email == request.auth.token.email
              )) &&
              (!('role' in oldData) || oldData.role == '' || newData.role == oldData.role) &&
@@ -330,19 +368,7 @@ service cloud.firestore {
                ('kycStatus' in oldData && newData.kycStatus == oldData.kycStatus) ||
                (newData.kycStatus == 'en_attente' && (!('kycStatus' in oldData) || oldData.kycStatus in ['non_soumis', 'refuse', '']))
              ) &&
-             (!('acceptsBatchTours' in newData) || (newData.acceptsBatchTours is bool)) &&
-             !('walletBalanceFCFA' in affected) &&
-             affected.hasOnly([
-               'uid', 'email', 'role', 'fullName', 'phone', 'channel', 'avatarUrl',
-               'storeName', 'storeCommune', 'storeAddress', 'storeCoordinates',
-               'vehicleType', 'gpsCoordinates', 'locationCommune', 'locationAddress',
-               'locationLat', 'locationLng', 'locationUpdatedAt',
-               'locationSource', 'locationAccuracyMeters', 'status', 'isAvailable',
-               'preferredCourierId', 'preferredCourierName', 'dispatchOfferTimeoutSeconds',
-               'acceptsBatchTours',
-               'kycStatus', 'kycSubmittedAt',
-               'mfaEnabled', 'mfaMethod', 'updatedAt'
-             ]);
+             (!('acceptsBatchTours' in newData) || (newData.acceptsBatchTours is bool));
     }
 
     function canAdminUpdateOwnSafeProfile(userId, oldData, newData) {
@@ -353,6 +379,17 @@ service cloud.firestore {
              oldData.role == 'admin' &&
              ('role' in newData) &&
              newData.role == 'admin' &&
+             !('walletBalanceFCFA' in affected) &&
+             !('role' in affected) &&
+             !('isKycVerified' in affected) &&
+             !('kycStatus' in affected) &&
+             affected.hasOnly([
+               'fullName', 'phone', 'avatarUrl',
+               'gpsCoordinates', 'locationCommune', 'locationAddress',
+               'locationLat', 'locationLng', 'locationUpdatedAt',
+               'locationSource', 'locationAccuracyMeters',
+               'mfaEnabled', 'mfaMethod', 'updatedAt'
+             ]) &&
              ('uid' in newData) &&
              newData.uid == userId &&
              (!('uid' in oldData) || oldData.uid == '' || newData.uid == oldData.uid) &&
@@ -368,18 +405,7 @@ service cloud.firestore {
              (!('locationUpdatedAt' in newData) || (newData.locationUpdatedAt is string && newData.locationUpdatedAt.size() <= 64)) &&
              (!('locationSource' in newData) || (newData.locationSource is string && newData.locationSource in ['browser_gps', 'benin_default', 'live_watch', 'manual'])) &&
              (!('locationAccuracyMeters' in newData) || (newData.locationAccuracyMeters is number && newData.locationAccuracyMeters >= 0)) &&
-             (!('mfaEnabled' in newData) || (newData.mfaEnabled is bool)) &&
-             !('walletBalanceFCFA' in affected) &&
-             !('role' in affected) &&
-             !('isKycVerified' in affected) &&
-             !('kycStatus' in affected) &&
-             affected.hasOnly([
-               'fullName', 'phone', 'avatarUrl',
-               'gpsCoordinates', 'locationCommune', 'locationAddress',
-               'locationLat', 'locationLng', 'locationUpdatedAt',
-               'locationSource', 'locationAccuracyMeters',
-               'mfaEnabled', 'mfaMethod', 'updatedAt'
-             ]);
+             (!('mfaEnabled' in newData) || (newData.mfaEnabled is bool));
     }
 
     match /users/{userId} {
@@ -389,7 +415,7 @@ service cloud.firestore {
       allow create: if isValidId(userId) && isOwner(userId) && isValidUserOnCreate(incoming());
       // Toute modification d'un autre compte ou de champs sensibles (rôle, KYC, solde, rémunération, statut)
       // passe exclusivement par les routes backend administrateur sécurisées (Admin SDK) avec RBAC et audit.
-      allow update: if isValidId(userId) && (
+      allow update: if isValidId(userId) && isOwner(userId) && (
         canOwnerUpdateUserDoc(userId, existing(), incoming()) ||
         canAdminUpdateOwnSafeProfile(userId, existing(), incoming())
       );
@@ -400,74 +426,84 @@ service cloud.firestore {
     // -------------------------------------------------------------------------
     // 2. Deliveries Collection (/deliveries)
     // -------------------------------------------------------------------------
-    function canNonAdminUpdateDelivery(oldData, newData) {
-      let u = callerUserExists() ? callerUserData() : null;
-      let isVendorCaller = u != null && u.role == 'vendeur';
-      let isVerifiedCourierCaller = u != null && u.role == 'livreur' && u.isKycVerified == true;
-      let oldUnassigned = noCourierAssigned(oldData);
-      let oldCourier = getCourierId(oldData);
-      let newCourier = getCourierId(newData);
-      let diffKeys = newData.diff(oldData).affectedKeys();
-
-      return (
+    function canVendorUpdateDelivery(oldData, newData) {
+      let oldStatus = oldData.get('status', '');
+      return oldData.get('merchantId', '') == request.auth.uid && (
         // Post-delivery rating by owning vendor (only once, immutable proof & status)
         (
-          isVendorCaller &&
-          oldData.merchantId == request.auth.uid &&
-          oldData.status == 'livree' &&
-          newData.status == oldData.status &&
+          oldStatus == 'livree' &&
+          newData.status == 'livree' &&
           !('courierRating' in oldData) &&
           'courierRating' in newData &&
-          diffKeys.hasOnly(['courierRating', 'updatedAt'])
+          newData.diff(oldData).affectedKeys().hasOnly(['courierRating', 'updatedAt'])
         ) ||
+        // Owning vendor edits or dispatches while still pending and unassigned
         (
-          !(oldData.status in ['livree', 'echec']) &&
+          oldStatus == 'en_attente' &&
+          newData.status == 'en_attente' &&
+          noCourierAssigned(oldData) &&
+          noCourierAssigned(newData) &&
+          newData.diff(oldData).affectedKeys().hasOnly([
+            'clientName', 'clientPhone', 'clientNote', 'itemDescription',
+            'statusNote', 'updatedAt',
+            'dispatchMode', 'dispatchState', 'preferredCourierId', 'preferredCourierName',
+            'targetCourierId', 'targetCourierName', 'targetCourierDistanceKm', 'targetIsPreferred',
+            'candidateQueue', 'rejectedCourierIds', 'expiredCourierIds',
+            'offerAttempt', 'offerTimeoutSeconds', 'offerStartedAt', 'offerExpiresAt',
+            'dispatchFailureReason'
+          ])
+        )
+      );
+    }
+
+    function canCourierUpdateDelivery(oldData, newData) {
+      let oldStatus = oldData.get('status', '');
+      let diffKeys = newData.diff(oldData).affectedKeys();
+      return (
+        // KYC-verified courier claiming an unassigned pending delivery (open or targeted to this courier)
+        (
+          oldStatus == 'en_attente' &&
+          noCourierAssigned(oldData) &&
+          (!('targetCourierId' in oldData) || oldData.targetCourierId == null || oldData.targetCourierId == '' || oldData.targetCourierId == request.auth.uid) &&
+          newData.status in ['assignee', 'acceptee'] &&
+          getCourierId(newData) == request.auth.uid &&
+          (!('courierId' in newData) || newData.courierId == request.auth.uid) &&
+          (!('courier' in newData) || !(newData.courier is map) || !('id' in newData.courier) || newData.courier.id == request.auth.uid) &&
+          (!('dispatchState' in newData) || newData.dispatchState == 'assigned') &&
+          (!('targetCourierId' in newData) || newData.targetCourierId == null) &&
+          (!('targetCourierName' in newData) || newData.targetCourierName == null) &&
+          diffKeys.hasOnly([
+            'status', 'courierId', 'courierName', 'courier', 'dispatchState',
+            'targetCourierId', 'targetCourierName', 'assignedAt', 'updatedAt'
+          ])
+        ) ||
+        // Assigned KYC-verified courier updating live GPS or advancing pickup/transit/failure (NEVER 'livree')
+        (
+          oldStatus in ['assignee', 'acceptee', 'colis_recupere', 'en_cours'] &&
+          getCourierId(oldData) == request.auth.uid &&
           (
-            // Owning vendor edits or dispatches while still pending and unassigned
             (
-              isVendorCaller &&
-              oldData.merchantId == request.auth.uid &&
-              oldData.status == 'en_attente' &&
-              oldUnassigned &&
-              noCourierAssigned(newData) &&
-              newData.status == oldData.status &&
-              diffKeys.hasOnly([
-                'clientName', 'clientPhone', 'clientNote', 'itemDescription',
-                'statusNote', 'updatedAt',
-                'dispatchMode', 'dispatchState', 'preferredCourierId', 'preferredCourierName',
-                'targetCourierId', 'targetCourierName', 'targetCourierDistanceKm', 'targetIsPreferred',
-                'candidateQueue', 'rejectedCourierIds', 'expiredCourierIds',
-                'offerAttempt', 'offerTimeoutSeconds', 'offerStartedAt', 'offerExpiresAt',
-                'dispatchFailureReason'
-              ])
-            ) ||
-            // Note: Courier claiming and dispatch offer-queue transitions are strictly server-only
-            // via transactional backend endpoints (/api/deliveries/:id/accept, /dispatch/respond).
-            // Assigned KYC-verified courier advancing pickup/transit/failure (NOT 'livree'!)
-            (
-              isVerifiedCourierCaller &&
-              hasValidCourierId(oldData) &&
-              oldCourier == request.auth.uid &&
-              newCourier == oldCourier &&
-              isCourierStatusTransition(oldData.status, newData.status) &&
-              diffKeys.hasOnly([
-                'status', 'statusNote', 'courierLat', 'courierLng', 'courierLocationUpdatedAt', 'updatedAt'
-              ])
-            ) ||
-            // Assigned KYC-verified courier updating live GPS coordinates during active delivery
-            (
-              isVerifiedCourierCaller &&
-              hasValidCourierId(oldData) &&
-              oldCourier == request.auth.uid &&
-              newCourier == oldCourier &&
-              oldData.status in ['assignee', 'acceptee', 'colis_recupere', 'en_cours'] &&
-              newData.status == oldData.status &&
+              newData.status == oldStatus &&
               diffKeys.hasOnly([
                 'courierLat', 'courierLng', 'courierLocationUpdatedAt', 'updatedAt'
+              ])
+            ) ||
+            (
+              isCourierStatusTransition(oldStatus, newData.status) &&
+              diffKeys.hasOnly([
+                'status', 'statusNote', 'courierLat', 'courierLng', 'courierLocationUpdatedAt', 'updatedAt'
               ])
             )
           )
         )
+      );
+    }
+
+    function canNonAdminUpdateDelivery(oldData, newData) {
+      let u = callerUserExists() ? callerUserData() : null;
+      return u != null && (
+        (u.get('role', '') == 'vendeur' && canVendorUpdateDelivery(oldData, newData)) ||
+        (u.get('role', '') == 'livreur' && u.get('isKycVerified', false) == true && canCourierUpdateDelivery(oldData, newData))
       );
     }
 
@@ -524,7 +560,8 @@ service cloud.firestore {
       // exclusivement par les routes backend Express (Admin SDK) avec RBAC granulaire et audit.
       allow update: if isValidId(deliveryId) &&
                     hasVerifiedEmail() &&
-                    isValidDelivery(incoming()) &&
+                    'id' in existing() &&
+                    'merchantId' in existing() &&
                     incoming().id == existing().id &&
                     incoming().merchantId == existing().merchantId &&
                     !incoming().diff(existing()).affectedKeys().hasAny([
@@ -538,6 +575,7 @@ service cloud.firestore {
                       'paymentCurrency', 'paymentProvider', 'paymentProviderRef', 'paymentId',
                       'refundedAmountFCFA', 'refundStatus', 'lastRefundId', 'lastRefundedAt'
                     ]) &&
+                    isValidDeliveryUpdate(incoming()) &&
                     canNonAdminUpdateDelivery(existing(), incoming());
 
       // Toute suppression de livraison passe exclusivement par DELETE /api/admin/deliveries/:orderId (Admin SDK).
@@ -560,21 +598,22 @@ service cloud.firestore {
     //    Business notifications MUST be created by trusted backend/Admin SDK.
     // -------------------------------------------------------------------------
     match /notifications/{notificationId} {
-      allow get, list: if hasVerifiedEmail() && (resource.data.recipientId == request.auth.uid || isAdminFast());
+      allow get, list: if hasVerifiedEmail() && (resource.data.get('recipientId', '') == request.auth.uid || isAdminFast());
       allow create: if isAdmin() && isValidId(notificationId) && isValidNotification(incoming());
       allow update: if hasVerifiedEmail() && isValidId(notificationId) && (
-        isAdminFast() ||
         (
-          resource.data.recipientId == request.auth.uid &&
-          incoming().recipientId == existing().recipientId &&
-          existing().isRead == false &&
+          existing().get('recipientId', '') == request.auth.uid &&
+          incoming().get('recipientId', '') == existing().get('recipientId', '') &&
+          existing().get('isRead', false) == false &&
+          'isRead' in incoming() &&
           incoming().isRead == true &&
           (!('read' in incoming()) || incoming().read == true) &&
           (!('readAt' in incoming()) || incoming().readAt is number || incoming().readAt is string) &&
           incoming().diff(existing()).affectedKeys().hasOnly(['isRead', 'read', 'readAt', 'updatedAt'])
-        )
+        ) ||
+        isAdminFast()
       );
-      allow delete: if hasVerifiedEmail() && isValidId(notificationId) && (resource.data.recipientId == request.auth.uid || isAdminFast());
+      allow delete: if hasVerifiedEmail() && isValidId(notificationId) && (resource.data.get('recipientId', '') == request.auth.uid || isAdminFast());
     }
 
     // -------------------------------------------------------------------------
@@ -586,32 +625,22 @@ service cloud.firestore {
       allow create: if isValidId(userId) &&
                     hasVerifiedEmail() &&
                     isOwner(userId) &&
-                    isValidKYCDossier(incoming()) &&
+                    incoming().get('status', '') == 'en_attente' &&
+                    incoming().get('id', '') == userId &&
+                    incoming().get('userId', '') == request.auth.uid &&
                     !('aiAnalysis' in incoming()) &&
                     !('reviewedAt' in incoming()) &&
                     !('reviewedBy' in incoming()) &&
                     (!('isApproved' in incoming()) || incoming().isApproved == false) &&
                     (!('verified' in incoming()) || incoming().verified == false) &&
-                    incoming().id == userId &&
-                    incoming().userId == request.auth.uid &&
                     (!('courierId' in incoming()) || incoming().courierId == request.auth.uid) &&
-                    incoming().status == 'en_attente';
+                    isValidKYCDossier(incoming());
       // Les décisions KYC administratives (validation/refus) passent exclusivement par POST /api/admin/kyc/decision (Admin SDK).
       allow update: if isValidId(userId) &&
                     hasVerifiedEmail() &&
                     isOwner(userId) &&
-                    isValidKYCDossier(incoming()) &&
-                    (!('isApproved' in incoming()) || incoming().isApproved == false) &&
-                    (!('verified' in incoming()) || incoming().verified == false) &&
-                    (!('status' in existing()) || existing().status in ['refuse', 'non_soumis']) &&
-                    (!('id' in existing()) || existing().id == '' || incoming().id == existing().id) &&
-                    incoming().id == userId &&
-                    (!('userId' in existing()) || existing().userId == '' || incoming().userId == existing().userId) &&
-                    incoming().userId == request.auth.uid &&
-                    (!('courierId' in existing()) || existing().courierId == '' || incoming().courierId == existing().courierId) &&
-                    (!('courierId' in incoming()) || incoming().courierId == request.auth.uid) &&
-                    (!('role' in existing()) || existing().role == '' || !('role' in incoming()) || incoming().role == existing().role) &&
-                    incoming().status == 'en_attente' &&
+                    incoming().get('status', '') == 'en_attente' &&
+                    existing().get('status', 'non_soumis') in ['refuse', 'non_soumis'] &&
                     incoming().diff(existing()).affectedKeys().hasOnly([
                       'id', 'userId', 'courierId', 'role',
                       'lastName', 'firstName', 'fullName', 'phone', 'email',
@@ -620,7 +649,17 @@ service cloud.firestore {
                       'documentPhotoUrl', 'documentStoragePath', 'documentMimeType', 'documentFileName',
                       'documents', 'status', 'isApproved',
                       'verified', 'submittedAt', 'updatedAt'
-                    ]);
+                    ]) &&
+                    (!('isApproved' in incoming()) || incoming().isApproved == false) &&
+                    (!('verified' in incoming()) || incoming().verified == false) &&
+                    incoming().get('id', '') == userId &&
+                    incoming().get('userId', '') == request.auth.uid &&
+                    (!('id' in existing()) || existing().id == '' || incoming().id == existing().id) &&
+                    (!('userId' in existing()) || existing().userId == '' || incoming().userId == existing().userId) &&
+                    (!('courierId' in existing()) || existing().courierId == '' || incoming().courierId == existing().courierId) &&
+                    (!('courierId' in incoming()) || incoming().courierId == request.auth.uid) &&
+                    (!('role' in existing()) || existing().role == '' || !('role' in incoming()) || incoming().role == existing().role) &&
+                    isValidKYCDossier(incoming());
       allow delete: if false;
     }
 
@@ -713,38 +752,47 @@ service cloud.firestore {
     // -------------------------------------------------------------------------
     // 8. Priority Missions Collection (/priority_missions)
     // -------------------------------------------------------------------------
-    function canNonAdminUpdateMission(oldData, newData) {
-      let u = callerUserExists() ? callerUserData() : null;
-      let isVendorCaller = u != null && u.role == 'vendeur';
-      let isVerifiedCourierCaller = u != null && u.role == 'livreur' && u.isKycVerified == true;
-      let oldUnassigned = noCourierAssigned(oldData);
-      let oldCourier = getCourierId(oldData);
-      let newCourier = getCourierId(newData);
-      let diffKeys = newData.diff(oldData).affectedKeys();
+    function canVendorUpdateMission(oldData, newData) {
+      return oldData.get('merchantId', '') == request.auth.uid &&
+             oldData.get('status', '') == 'en_attente' &&
+             newData.status == 'en_attente' &&
+             noCourierAssigned(oldData) &&
+             noCourierAssigned(newData) &&
+             newData.diff(oldData).affectedKeys().hasOnly([
+               'itemDescription', 'storeName', 'urgency',
+               'dispatchMode', 'dispatchState', 'preferredCourierId', 'preferredCourierName',
+               'targetCourierId', 'targetCourierName', 'targetCourierDistanceKm', 'targetIsPreferred',
+               'offerAttempt', 'offerTimeoutSeconds', 'offerStartedAt', 'offerExpiresAt',
+               'updatedAt'
+             ]);
+    }
 
-      return !(oldData.status in ['livree', 'echec']) && (
+    function canCourierUpdateMission(oldData, newData) {
+      let oldStatus = oldData.get('status', '');
+      let diffKeys = newData.diff(oldData).affectedKeys();
+      return (
+        // KYC-verified courier claiming an unassigned pending mission (open or targeted to this courier)
         (
-          isVendorCaller &&
-          ('merchantId' in oldData && oldData.merchantId == request.auth.uid) &&
-          oldData.status == 'en_attente' &&
-          oldUnassigned &&
-          noCourierAssigned(newData) &&
-          newData.status == oldData.status &&
+          oldStatus == 'en_attente' &&
+          noCourierAssigned(oldData) &&
+          (!('targetCourierId' in oldData) || oldData.targetCourierId == null || oldData.targetCourierId == '' || oldData.targetCourierId == request.auth.uid) &&
+          newData.status in ['assignee', 'acceptee'] &&
+          getCourierId(newData) == request.auth.uid &&
+          (!('courierId' in newData) || newData.courierId == request.auth.uid) &&
+          (!('courier' in newData) || !(newData.courier is map) || !('id' in newData.courier) || newData.courier.id == request.auth.uid) &&
+          (!('dispatchState' in newData) || newData.dispatchState == 'assigned') &&
+          (!('targetCourierId' in newData) || newData.targetCourierId == null) &&
+          (!('targetCourierName' in newData) || newData.targetCourierName == null) &&
           diffKeys.hasOnly([
-            'itemDescription', 'storeName', 'urgency',
-            'dispatchMode', 'dispatchState', 'preferredCourierId', 'preferredCourierName',
-            'targetCourierId', 'targetCourierName', 'targetCourierDistanceKm', 'targetIsPreferred',
-            'offerAttempt', 'offerTimeoutSeconds', 'offerStartedAt', 'offerExpiresAt',
-            'updatedAt'
+            'status', 'courierId', 'courierName', 'courier', 'dispatchState',
+            'targetCourierId', 'targetCourierName', 'assignedAt', 'updatedAt'
           ])
         ) ||
-        // Note: Mission claiming and offer-queue transitions are strictly server-only.
+        // Assigned KYC-verified courier advancing pickup/transit/failure (NEVER 'livree')
         (
-          isVerifiedCourierCaller &&
-          hasValidCourierId(oldData) &&
-          oldCourier == request.auth.uid &&
-          newCourier == oldCourier &&
-          isCourierStatusTransition(oldData.status, newData.status) &&
+          oldStatus in ['assignee', 'acceptee', 'colis_recupere', 'en_cours'] &&
+          getCourierId(oldData) == request.auth.uid &&
+          isCourierStatusTransition(oldStatus, newData.status) &&
           diffKeys.hasOnly([
             'status', 'updatedAt'
           ])
@@ -752,11 +800,19 @@ service cloud.firestore {
       );
     }
 
+    function canNonAdminUpdateMission(oldData, newData) {
+      let u = callerUserExists() ? callerUserData() : null;
+      return u != null && (
+        (u.get('role', '') == 'vendeur' && canVendorUpdateMission(oldData, newData)) ||
+        (u.get('role', '') == 'livreur' && u.get('isKycVerified', false) == true && canCourierUpdateMission(oldData, newData))
+      );
+    }
+
     match /priority_missions/{missionId} {
       allow get: if isValidId(missionId) && hasVerifiedEmail() && (
         isAdminFast() ||
         (isKycVerifiedLivreurFast() && (
-          (resource.data.status == 'en_attente' && noCourierAssigned(resource.data) && 'targetCourierId' in resource.data && resource.data.targetCourierId == request.auth.uid) ||
+          (resource.data.get('status', '') == 'en_attente' && noCourierAssigned(resource.data) && 'targetCourierId' in resource.data && resource.data.targetCourierId == request.auth.uid) ||
           getCourierId(resource.data) == request.auth.uid
         )) ||
         ('merchantId' in resource.data && resource.data.merchantId == request.auth.uid && isVendeurFast())
@@ -776,10 +832,15 @@ service cloud.firestore {
 
       allow update: if isValidId(missionId) &&
                     hasVerifiedEmail() &&
-                    isValidPriorityMission(incoming()) &&
+                    'id' in existing() &&
+                    'orderId' in existing() &&
                     incoming().id == existing().id &&
                     incoming().orderId == existing().orderId &&
                     (!('merchantId' in existing()) || incoming().merchantId == existing().merchantId) &&
+                    !incoming().diff(existing()).affectedKeys().hasAny([
+                      'fee', 'cod', 'commissionApplied', 'commissionAmountFCFA'
+                    ]) &&
+                    isValidPriorityMission(incoming()) &&
                     canNonAdminUpdateMission(existing(), incoming());
 
       allow delete: if false;

@@ -2153,7 +2153,158 @@ describe('LivraLink Complete Security Rules Test Suite', () => {
       await assertFails(ctxDb.doc('priority_missions/mission_41').delete());
     }
   });
+
+  // 42. Regression: strict courier claiming guards, missing isKycVerified safety, and forbidden transition blocks
+  test('42. Courier claiming enforces target isolation, self-assignment, missing isKycVerified safety, and blocks offer-queue/status jumps', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await db.doc('users/courier_missing_kyc_42').set({
+        uid: 'courier_missing_kyc_42',
+        email: 'cmk42@test.com',
+        fullName: 'Courier Missing KYC Field',
+        phone: '+22997000420',
+        role: 'livreur',
+        // Intentionally omit isKycVerified to verify rules do not crash with evaluation error
+      });
+      await db.doc('users/courier_ok_42').set({
+        uid: 'courier_ok_42',
+        email: 'cok42@test.com',
+        fullName: 'Courier OK 42',
+        phone: '+22997000421',
+        role: 'livreur',
+        isKycVerified: true,
+      });
+      await db.doc('users/courier_other_42').set({
+        uid: 'courier_other_42',
+        email: 'coth42@test.com',
+        fullName: 'Courier Other 42',
+        phone: '+22997000422',
+        role: 'livreur',
+        isKycVerified: true,
+      });
+      await db.doc('deliveries/deliv_42').set({
+        id: 'deliv_42',
+        merchantId: 'vendor_42',
+        clientName: 'Client 42',
+        clientPhone: '+22997000423',
+        deliveryFee: 1800,
+        status: 'en_attente',
+        dispatchState: 'offered',
+        targetCourierId: 'courier_ok_42',
+      });
+      await db.doc('priority_missions/mission_42').set({
+        id: 'mission_42',
+        orderId: 'deliv_42',
+        merchantId: 'vendor_42',
+        fee: 1800,
+        status: 'en_attente',
+        dispatchState: 'offered',
+        targetCourierId: 'courier_ok_42',
+      });
+    });
+
+    const missingKycDb = testEnv.authenticatedContext('courier_missing_kyc_42', {
+      email: 'cmk42@test.com',
+      email_verified: true,
+    }).firestore();
+    const otherCourierDb = testEnv.authenticatedContext('courier_other_42', {
+      email: 'coth42@test.com',
+      email_verified: true,
+    }).firestore();
+    const okCourierDb = testEnv.authenticatedContext('courier_ok_42', {
+      email: 'cok42@test.com',
+      email_verified: true,
+    }).firestore();
+
+    // Missing isKycVerified field fails cleanly (PERMISSION_DENIED, no evaluation error)
+    await assertFails(
+      missingKycDb.doc('deliveries/deliv_42').update({ status: 'assignee', courierId: 'courier_missing_kyc_42' })
+    );
+    await assertFails(
+      missingKycDb.doc('priority_missions/mission_42').update({ status: 'acceptee', courierId: 'courier_missing_kyc_42' })
+    );
+
+    // Non-targeted courier cannot claim targeted mission or delivery
+    await assertFails(
+      otherCourierDb.doc('priority_missions/mission_42').update({ status: 'acceptee', courierId: 'courier_other_42' })
+    );
+
+    // Targeted courier cannot spoof another courierId, tamper candidateQueue, or skip en_attente -> colis_recupere
+    await assertFails(
+      okCourierDb.doc('deliveries/deliv_42').update({ status: 'assignee', courierId: 'courier_other_42' })
+    );
+    await assertFails(
+      okCourierDb.doc('deliveries/deliv_42').update({
+        status: 'assignee',
+        courierId: 'courier_ok_42',
+        candidateQueue: ['courier_ok_42'],
+      })
+    );
+    await assertFails(
+      okCourierDb.doc('deliveries/deliv_42').update({
+        status: 'colis_recupere',
+        courierId: 'courier_ok_42',
+      })
+    );
+
+    // Valid claim + progression up to en_cours succeeds, while livree stays blocked
+    await assertSucceeds(
+      okCourierDb.doc('priority_missions/mission_42').update({
+        status: 'assignee',
+        courierId: 'courier_ok_42',
+        dispatchState: 'assigned',
+        targetCourierId: null,
+        updatedAt: new Date().toISOString(),
+      })
+    );
+    await assertSucceeds(
+      okCourierDb.doc('deliveries/deliv_42').update({
+        status: 'assignee',
+        courierId: 'courier_ok_42',
+        dispatchState: 'assigned',
+        targetCourierId: null,
+        updatedAt: Date.now(),
+      })
+    );
+    await assertSucceeds(okCourierDb.doc('deliveries/deliv_42').update({ status: 'colis_recupere', updatedAt: Date.now() }));
+    await assertSucceeds(okCourierDb.doc('deliveries/deliv_42').update({ status: 'en_cours', updatedAt: Date.now() }));
+    await assertFails(okCourierDb.doc('deliveries/deliv_42').update({ status: 'livree', updatedAt: Date.now() }));
+    await assertSucceeds(okCourierDb.doc('priority_missions/mission_42').update({ status: 'colis_recupere', updatedAt: new Date().toISOString() }));
+    await assertSucceeds(okCourierDb.doc('priority_missions/mission_42').update({ status: 'en_cours', updatedAt: new Date().toISOString() }));
+    await assertFails(okCourierDb.doc('priority_missions/mission_42').update({ status: 'livree', updatedAt: new Date().toISOString() }));
+  });
+
+  // 43. Regression: fast-path /notifications (missing isRead safe) and /kyc cheap precondition rejection
+  test('43. Notifications missing isRead defaults safely and KYC rejects invalid status before slot regex checks', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await db.doc('notifications/notif_43').set({
+        id: 'notif_43',
+        recipientId: 'user_43',
+        senderId: 'system_backend',
+        title: 'Mise à jour',
+        message: 'Test sans isRead explicite',
+      });
+      await db.doc('kyc/user_43').set({
+        id: 'user_43',
+        userId: 'user_43',
+        fullName: 'User 43',
+        phone: '+22997000430',
+        status: 'valide',
+      });
+    });
+
+    const userDb = testEnv.authenticatedContext('user_43', {
+      email: 'u43@test.com',
+      email_verified: true,
+    }).firestore();
+
+    await assertSucceeds(userDb.doc('notifications/notif_43').update({ isRead: true, read: true }));
+    await assertFails(userDb.doc('notifications/notif_43').update({ isRead: false }));
+    await assertFails(userDb.doc('kyc/user_43').update({ status: 'en_attente', phone: '+22997000431' }));
+  });
 });
+
 
 
 

@@ -181,6 +181,30 @@ test('Firestore rules optimization & Mobile Money PSP readiness tests', async (t
     }
     assert.equal(inQuote, null, 'Unterminated string literal in firestore.rules');
     assert.equal(stack.length, 0, `Unclosed delimiters in firestore.rules: ${stack.join('')}`);
+
+    // 7. Expression-budget & evaluation-error safeguards across audited lines (392, 525, 565, 600, 777)
+    const adminFastFn = sliceBetween('function isAdminFast()', 'function isAdmin()');
+    assert.equal((adminFastFn.match(/callerUserData\(\)/g) || []).length, 1, 'isAdminFast() must call callerUserData() at most once');
+    assert.ok(rulesText.includes("'email' in request.auth.token"), 'Super-admin email check must guard missing token.email');
+
+    const notifBlock = sliceBetween('match /notifications/{notificationId}', '// 4. Isolated KYC Dossiers');
+    const notifUpdate = /allow update:[\s\S]*?;/.exec(notifBlock)?.[0] || '';
+    const selfReadPos = notifUpdate.indexOf("existing().get('recipientId', '') == request.auth.uid");
+    const adminPos = notifUpdate.indexOf('isAdminFast()');
+    assert.ok(selfReadPos !== -1 && adminPos !== -1 && selfReadPos < adminPos, '/notifications update must check recipient self-read before isAdminFast()');
+
+    const kycUpdate = /allow update:[\s\S]*?;/.exec(kycBlock)?.[0] || '';
+    assert.ok(
+      kycUpdate.indexOf("incoming().get('status', '') == 'en_attente'") < kycUpdate.indexOf('isValidKYCDossier(incoming())'),
+      '/kyc update must run cheap status/owner checks before isValidKYCDossier()'
+    );
+
+    assert.ok(delivUpdate.includes('isValidDeliveryUpdate(incoming())'), '/deliveries update must use compact isValidDeliveryUpdate');
+    assert.ok(
+      delivUpdate.indexOf('affectedKeys().hasAny') < delivUpdate.indexOf('canNonAdminUpdateDelivery'),
+      '/deliveries update must lock financial/POD fields before canNonAdminUpdateDelivery'
+    );
+    assert.ok(missionUpdate.includes("'fee', 'cod'"), '/priority_missions update must lock fee and cod before canNonAdminUpdateMission');
   });
 
   await t.test('Mobile Money adapter: simulator mode works for MVP while live PSP modes fail closed if keys are missing', async () => {
