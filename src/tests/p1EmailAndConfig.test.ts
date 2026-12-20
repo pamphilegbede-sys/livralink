@@ -5,6 +5,8 @@ import path from 'path';
 import http from 'node:http';
 import express from 'express';
 import type { AddressInfo } from 'node:net';
+
+process.env.NODE_ENV = 'test';
 import {
   createP1EmailAndConfigService,
   decryptSmtpPassword,

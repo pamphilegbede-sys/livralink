@@ -14,6 +14,8 @@
 
 import { describe, test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+
+process.env.NODE_ENV = 'test';
 import {
   isOrderOwnedByVendor,
   filterVendorDeliveries,

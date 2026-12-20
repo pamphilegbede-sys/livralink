@@ -597,3 +597,104 @@ test('P0-10: restoreSystemBackup strips sensitive financial/privilege fields and
   assert.deepEqual(bigBackup.truncatedCollections, ['announcements']);
   assert.ok(bigBackup.warning && bigBackup.warning.includes('announcements'));
 });
+
+test('Stabilization: Firebase Admin/Auth test isolation, getActiveDb email routing, and fail-closed OTP HMAC', async (t) => {
+  const serverMod = await import('../../server');
+  const httpServer = http.createServer(serverMod.app);
+  await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', () => resolve()));
+  const baseUrl = `http://127.0.0.1:${(httpServer.address() as AddressInfo).port}`;
+
+  const prevSalt = process.env.OTP_SECRET_SALT;
+  const prevPodSalt = process.env.POD_OTP_HMAC_SECRET;
+
+  t.after(async () => {
+    serverMod.setFirestoreAdminForTests(null);
+    serverMod.setTokenVerifierForTests(null);
+    serverMod.setP0SecurityForTests(null);
+    serverMod.setP1EmailServiceForTests(null);
+    if (prevSalt === undefined) delete process.env.OTP_SECRET_SALT;
+    else process.env.OTP_SECRET_SALT = prevSalt;
+    if (prevPodSalt === undefined) delete process.env.POD_OTP_HMAC_SECRET;
+    else process.env.POD_OTP_HMAC_SECRET = prevPodSalt;
+    await new Promise<void>((resolve, reject) => httpServer.close((err) => (err ? reject(err) : resolve())));
+  });
+
+  // 1. Without emulator env or mock DB, /api/public/config responds 200 immediately without GCP metadata
+  serverMod.setFirestoreAdminForTests(null);
+  const pubRes = await fetch(`${baseUrl}/api/public/config`);
+  assert.equal(pubRes.status, 200);
+  const pubBody = await pubRes.json();
+  assert.equal(pubBody.success, true);
+  assert.equal(pubBody.source, 'defaults');
+
+  // 2. /api/security/audit reports firestoreAdminInitialized=false cleanly when unmocked
+  serverMod.setTokenVerifierForTests(async (tok) => {
+    if (tok === 'super-admin-tok') {
+      return { uid: 'super_1', email: 'Pamphile.gbede@gmail.com', email_verified: true, admin: true };
+    }
+    throw new Error('Invalid token');
+  });
+
+  const auditNoDbRes = await fetch(`${baseUrl}/api/security/audit`, {
+    headers: { Authorization: 'Bearer super-admin-tok' },
+  });
+  assert.equal(auditNoDbRes.status, 200);
+  const auditNoDbBody = await auditNoDbRes.json();
+  assert.equal(auditNoDbBody.readiness.firestoreAdminInitialized, false);
+
+  // 3. Injecting mock DB immediately propagates to getActiveDb() AND getP1EmailService()
+  const mockDb = createMockDb();
+  mockDb.docs.set('users/vendor_email_1', {
+    uid: 'vendor_email_1',
+    role: 'vendeur',
+    fullName: 'Boutique Test',
+    email: 'boutique@livralink.bj',
+  });
+  serverMod.setFirestoreAdminForTests(mockDb as any);
+
+  const emailCfgRes = await fetch(`${baseUrl}/api/admin/email/config`, {
+    headers: { Authorization: 'Bearer super-admin-tok' },
+  });
+  assert.equal(emailCfgRes.status, 200);
+  const emailCfgBody = await emailCfgRes.json();
+  assert.equal(emailCfgBody.config.persistence, 'firestore');
+
+  const broadcastRes = await fetch(`${baseUrl}/api/admin/broadcast`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer super-admin-tok' },
+    body: JSON.stringify({
+      title: 'Maintenance planifiée',
+      message: 'Service normal à Cotonou.',
+      audience: 'vendeurs',
+      channel: 'notification',
+    }),
+  });
+  assert.equal(broadcastRes.status, 200);
+  const broadcastBody = await broadcastRes.json();
+  assert.equal(broadcastBody.notificationsSent, 1);
+
+  // 4. Sensitive OTP route fails closed with HTTP 503 when HMAC secret is missing or < 32 chars
+  delete process.env.OTP_SECRET_SALT;
+  delete process.env.POD_OTP_HMAC_SECRET;
+  const noSaltRes = await fetch(`${baseUrl}/api/auth/send-reset-code`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'client@livralink.bj' }),
+  });
+  assert.equal(noSaltRes.status, 503);
+
+  process.env.OTP_SECRET_SALT = 'short-secret-under-32-chars';
+  const shortSaltRes = await fetch(`${baseUrl}/api/auth/send-reset-code`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'client@livralink.bj' }),
+  });
+  assert.equal(shortSaltRes.status, 503);
+
+  // 5. Production and Firebase Emulator initialization paths remain enabled
+  const serverSrc = readRepoFile('server.ts');
+  assert.ok(serverSrc.includes('!isTestRuntimeEnv || hasFirebaseEmulatorHost || hasExplicitServiceAccountJson'));
+  const runnerSrc = readRepoFile('scripts/run-tests.mjs');
+  assert.ok(runnerSrc.includes("NODE_ENV: 'test'"));
+});
+

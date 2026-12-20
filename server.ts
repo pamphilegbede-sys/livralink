@@ -565,61 +565,74 @@ const uptimeTracker: UptimeHealthTracker = {
 };
 
 // Initialize Firebase Admin SDK
+// In unit/HTTP tests (NODE_ENV === 'test') without emulator hosts or an explicit
+// service account JSON, skip ADC/metadata initialization to avoid GCP network hangs.
 let firebaseAdminApp: App | null = null;
 let firestoreAdmin: Firestore | null = null;
 let configuredDatabaseId = process.env.FIREBASE_DATABASE_ID || process.env.FIRESTORE_DATABASE_ID || '(default)';
 let configuredStorageBucket =
   process.env.FIREBASE_STORAGE_BUCKET || 'gen-lang-client-0654978401.firebasestorage.app';
 
-try {
-  let projectId = process.env.FIREBASE_PROJECT_ID || process.env.GCLOUD_PROJECT || 'gen-lang-client-0654978401';
-  const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-  if (fs.existsSync(configPath)) {
-    try {
-      const cfg = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-      if (cfg.projectId) projectId = cfg.projectId;
-      if (cfg.firestoreDatabaseId) configuredDatabaseId = cfg.firestoreDatabaseId;
-      if (cfg.storageBucket) configuredStorageBucket = cfg.storageBucket;
-    } catch {}
-  }
+const isTestRuntimeEnv = process.env.NODE_ENV === 'test';
+const hasFirebaseEmulatorHost = Boolean(
+  (process.env.FIRESTORE_EMULATOR_HOST || '').trim() ||
+  (process.env.FIREBASE_AUTH_EMULATOR_HOST || '').trim()
+);
+const rawServiceAccountEnv = (process.env.FIREBASE_SERVICE_ACCOUNT_KEY || '').trim();
+const hasExplicitServiceAccountJson = rawServiceAccountEnv.startsWith('{');
+const shouldInitializeFirebaseAdmin =
+  !isTestRuntimeEnv || hasFirebaseEmulatorHost || hasExplicitServiceAccountJson;
 
-  const existingApps = getApps();
-  if (existingApps.length === 0) {
-    const rawServiceAccount = (process.env.FIREBASE_SERVICE_ACCOUNT_KEY || '').trim();
-    if (rawServiceAccount.startsWith('{')) {
+if (shouldInitializeFirebaseAdmin) {
+  try {
+    let projectId = process.env.FIREBASE_PROJECT_ID || process.env.GCLOUD_PROJECT || 'gen-lang-client-0654978401';
+    const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(configPath)) {
       try {
-        const parsedSa = JSON.parse(rawServiceAccount);
-        firebaseAdminApp = initializeApp({
-          credential: cert(parsedSa),
-          projectId: parsedSa.project_id || projectId,
-          storageBucket: configuredStorageBucket,
-        });
-      } catch (saParseErr: any) {
-        console.warn('[FIREBASE-ADMIN] FIREBASE_SERVICE_ACCOUNT_KEY invalide, bascule ADC:', saParseErr?.message);
+        const cfg = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+        if (cfg.projectId) projectId = cfg.projectId;
+        if (cfg.firestoreDatabaseId) configuredDatabaseId = cfg.firestoreDatabaseId;
+        if (cfg.storageBucket) configuredStorageBucket = cfg.storageBucket;
+      } catch {}
+    }
+
+    const existingApps = getApps();
+    if (existingApps.length === 0) {
+      if (hasExplicitServiceAccountJson) {
+        try {
+          const parsedSa = JSON.parse(rawServiceAccountEnv);
+          firebaseAdminApp = initializeApp({
+            credential: cert(parsedSa),
+            projectId: parsedSa.project_id || projectId,
+            storageBucket: configuredStorageBucket,
+          });
+        } catch (saParseErr: any) {
+          console.warn('[FIREBASE-ADMIN] FIREBASE_SERVICE_ACCOUNT_KEY invalide, bascule ADC:', saParseErr?.message);
+          firebaseAdminApp = initializeApp({ projectId, storageBucket: configuredStorageBucket });
+        }
+      } else {
         firebaseAdminApp = initializeApp({ projectId, storageBucket: configuredStorageBucket });
       }
+      console.log(`[FIREBASE-ADMIN] SDK initialisé avec succès pour le projet: ${projectId}`);
     } else {
-      firebaseAdminApp = initializeApp({ projectId, storageBucket: configuredStorageBucket });
+      firebaseAdminApp = existingApps[0];
     }
-    console.log(`[FIREBASE-ADMIN] SDK initialisé avec succès pour le projet: ${projectId}`);
-  } else {
-    firebaseAdminApp = existingApps[0];
-  }
 
-  if (firebaseAdminApp) {
-    firestoreAdmin =
-      configuredDatabaseId && configuredDatabaseId !== '(default)'
-        ? getFirestore(firebaseAdminApp, configuredDatabaseId)
-        : getFirestore(firebaseAdminApp);
-    try {
-      firestoreAdmin.settings({ ignoreUndefinedProperties: true });
-    } catch {
-      // Déjà initialisé sur une instance existante
+    if (firebaseAdminApp) {
+      firestoreAdmin =
+        configuredDatabaseId && configuredDatabaseId !== '(default)'
+          ? getFirestore(firebaseAdminApp, configuredDatabaseId)
+          : getFirestore(firebaseAdminApp);
+      try {
+        firestoreAdmin.settings({ ignoreUndefinedProperties: true });
+      } catch {
+        // Déjà initialisé sur une instance existante
+      }
+      console.log(`[FIREBASE-ADMIN] Firestore Admin DB (${configuredDatabaseId}) disponible pour historisation centralisée.`);
     }
-    console.log(`[FIREBASE-ADMIN] Firestore Admin DB (${configuredDatabaseId}) disponible pour historisation centralisée.`);
+  } catch (adminInitErr: any) {
+    console.warn('[FIREBASE-ADMIN] Note d\'initialisation:', adminInitErr?.message);
   }
-} catch (adminInitErr: any) {
-  console.warn('[FIREBASE-ADMIN] Note d\'initialisation:', adminInitErr?.message);
 }
 
 // =========================================================================
@@ -639,6 +652,12 @@ interface AuthenticatedRequest extends Request {
 const getActiveDb = (): any => {
   return process.env.NODE_ENV === 'test' && testFirestoreOverride ? testFirestoreOverride : firestoreAdmin;
 };
+
+const canUseRealFirebaseAuth = (): boolean =>
+  Boolean(
+    firebaseAdminApp &&
+      (process.env.NODE_ENV !== 'test' || Boolean((process.env.FIREBASE_AUTH_EMULATOR_HOST || '').trim()))
+  );
 
 interface SecurityAnomalyEntry {
   id: string;
@@ -1004,7 +1023,8 @@ export function setPaymentHttpGetterForTests(getter: MobileMoneyHttpGetter | nul
   }
 }
 
-let cachedP1EmailService: P1EmailAndConfigService | null = null;
+const p1EmailServiceByDb = new WeakMap<object, P1EmailAndConfigService>();
+let nullDbP1EmailService: P1EmailAndConfigService | null = null;
 let testP1EmailServiceOverride: P1EmailAndConfigService | null = null;
 
 export function setP1EmailServiceForTests(service: P1EmailAndConfigService | null): void {
@@ -1017,12 +1037,19 @@ const getP1EmailService = (): P1EmailAndConfigService => {
   if (process.env.NODE_ENV === 'test' && testP1EmailServiceOverride) {
     return testP1EmailServiceOverride;
   }
-  if (!cachedP1EmailService) {
-    cachedP1EmailService = createP1EmailAndConfigService(
-      firestoreAdmin ? (firestoreAdmin as unknown as P1FirestoreLike) : null
-    );
+  const activeDb = getActiveDb();
+  if (!activeDb || typeof activeDb !== 'object') {
+    if (!nullDbP1EmailService) {
+      nullDbP1EmailService = createP1EmailAndConfigService(null);
+    }
+    return nullDbP1EmailService;
   }
-  return cachedP1EmailService;
+  let cached = p1EmailServiceByDb.get(activeDb);
+  if (!cached) {
+    cached = createP1EmailAndConfigService(activeDb as unknown as P1FirestoreLike);
+    p1EmailServiceByDb.set(activeDb, cached);
+  }
+  return cached;
 };
 
 // Periodic queue processor, bounded cache pruning & expired docs cleanup (outside test mode)
@@ -1141,9 +1168,9 @@ app.post('/api/auth/send-reset-code', async (req: Request, res: Response): Promi
       'Si un compte est associé à cette adresse e-mail, un code de sécurité à 6 chiffres a été envoyé.';
 
     // P0-7: Prevent account enumeration — abort silently before generating OTP or sending SMTP
-    if (getApps().length > 0) {
+    if (canUseRealFirebaseAuth()) {
       try {
-        await getAuth().getUserByEmail(cleanEmail);
+        await getAuth(firebaseAdminApp!).getUserByEmail(cleanEmail);
       } catch (authErr: any) {
         if (authErr?.code === 'auth/user-not-found') {
           res.status(200).json({
@@ -1336,9 +1363,10 @@ app.post('/api/auth/verify-reset-code', async (req: Request, res: Response): Pro
     const rawResetToken = verifyResult.resetToken;
 
     let resolvedRole = 'vendeur';
-    if (firestoreAdmin) {
+    const activeDb = getActiveDb();
+    if (activeDb) {
       try {
-        const userSnap = await firestoreAdmin.collection('users').where('email', '==', cleanEmail).limit(1).get();
+        const userSnap = await activeDb.collection('users').where('email', '==', cleanEmail).limit(1).get();
         if (!userSnap.empty) {
           const r = userSnap.docs[0].data()?.role;
           if (r === 'livreur' || r === 'vendeur' || r === 'admin' || r === 'client') {
@@ -1417,9 +1445,9 @@ app.post('/api/auth/reset-password', async (req: Request, res: Response): Promis
     // Update password in Firebase Authentication via Firebase Admin SDK
     let firebaseAuthUpdated = false;
 
-    if (getApps().length > 0) {
+    if (canUseRealFirebaseAuth()) {
       try {
-        const auth = getAuth();
+        const auth = getAuth(firebaseAdminApp!);
         const userRecord = await auth.getUserByEmail(cleanEmail);
         await auth.updateUser(userRecord.uid, {
           password: newPassword,
@@ -1506,13 +1534,13 @@ app.post('/api/auth/admin-force-reset', requireAdminAuthorization as any, async 
       res.status(400).json({ success: false, error: 'Le nouveau mot de passe doit contenir au moins 8 caractères.' });
       return;
     }
-    if (!firebaseAdminApp) {
+    if (!canUseRealFirebaseAuth()) {
       res.status(503).json({ success: false, error: 'Firebase Admin SDK indisponible.' });
       return;
     }
 
     const cleanEmail = email.trim().toLowerCase();
-    const adminAuth = getAuth(firebaseAdminApp);
+    const adminAuth = getAuth(firebaseAdminApp!);
     const userRecord = await adminAuth.getUserByEmail(cleanEmail);
     await adminAuth.updateUser(userRecord.uid, { password: newPassword });
     await adminAuth.revokeRefreshTokens(userRecord.uid).catch(() => {});
@@ -2006,14 +2034,15 @@ app.post('/api/email/priority-mission', requireVerifiedUser as any, async (req: 
     }
 
     const isAdmin = await checkCallerIsAdmin(req.user);
+    const activeDb = getActiveDb();
     const cleanDocId = String(orderId || '').replace(/[^a-zA-Z0-9_-]/g, '');
     if (!isAdmin) {
-      if (!cleanDocId || !firestoreAdmin) {
+      if (!cleanDocId || !activeDb) {
         res.status(403).json({ success: false, error: 'Mission introuvable ou autorisation insuffisante.' });
         return;
       }
-      const deliverySnap = await firestoreAdmin.collection('deliveries').doc(cleanDocId).get();
-      const missionSnap = !deliverySnap.exists ? await firestoreAdmin.collection('priority_missions').doc(cleanDocId).get() : null;
+      const deliverySnap = await activeDb.collection('deliveries').doc(cleanDocId).get();
+      const missionSnap = !deliverySnap.exists ? await activeDb.collection('priority_missions').doc(cleanDocId).get() : null;
       const orderData = deliverySnap.exists ? deliverySnap.data() : (missionSnap?.exists ? missionSnap.data() : null);
       if (!orderData || orderData.merchantId !== req.user?.uid) {
         res.status(403).json({ success: false, error: 'Seul le vendeur propriétaire de la course ou un administrateur peut notifier un coursier.' });
@@ -2107,16 +2136,17 @@ app.post('/api/email/notification', requireVerifiedUser as any, async (req: Auth
     const isAdmin = await checkCallerIsAdmin(req.user);
     const d = details || {};
 
+    const activeDb = getActiveDb();
     if (!isAdmin) {
       const deliveryEventTypes = ['delivery_created', 'delivery_accepted', 'delivery_picked_up', 'delivery_completed', 'delivery_cancelled'];
       if (deliveryEventTypes.includes(eventType)) {
         const cleanOrderId = String(d.orderId || '').replace(/[^a-zA-Z0-9_-]/g, '');
-        if (!cleanOrderId || !firestoreAdmin) {
+        if (!cleanOrderId || !activeDb) {
           res.status(403).json({ success: false, error: 'Référence de livraison vérifiable requise.' });
           return;
         }
-        const deliverySnap = await firestoreAdmin.collection('deliveries').doc(cleanOrderId).get();
-        const missionSnap = !deliverySnap.exists ? await firestoreAdmin.collection('priority_missions').doc(cleanOrderId).get() : null;
+        const deliverySnap = await activeDb.collection('deliveries').doc(cleanOrderId).get();
+        const missionSnap = !deliverySnap.exists ? await activeDb.collection('priority_missions').doc(cleanOrderId).get() : null;
         const orderData = deliverySnap.exists ? deliverySnap.data() : (missionSnap?.exists ? missionSnap.data() : null);
         const assignedCourierId =
           typeof orderData?.courierId === 'string' && orderData.courierId.trim()
@@ -2134,7 +2164,7 @@ app.post('/api/email/notification', requireVerifiedUser as any, async (req: Auth
         }
         if (assignedCourierId) {
           try {
-            const cDoc = await firestoreAdmin.collection('users').doc(assignedCourierId).get();
+            const cDoc = await activeDb.collection('users').doc(assignedCourierId).get();
             const cEmail = cDoc.data()?.email;
             if (typeof cEmail === 'string' && cEmail.trim()) {
               allowedEmails.add(cEmail.trim().toLowerCase());
@@ -2480,7 +2510,7 @@ app.get('/api/admin/email/config', requireAdminPermission('emails.read') as any,
   res.json({
     success: true,
     config: sanitizeSmtpConfigForApi(effective, {
-      persistence: firestoreAdmin ? 'firestore' : 'env_only',
+      persistence: getActiveDb() ? 'firestore' : 'env_only',
       encryptionReady: secretState.valid,
     }),
   });
@@ -2589,11 +2619,12 @@ app.post('/api/admin/broadcast', requireAdminPermission('notifications.manage') 
     const adminUid = req.user?.uid || 'system_admin';
 
     // Retrieve target users from Firestore
+    const activeDb = getActiveDb();
     let targetUsers: Array<{ uid: string; email?: string; fullName?: string; role?: string }> = [];
 
-    if (firestoreAdmin) {
+    if (activeDb) {
       try {
-        const usersCol: any = firestoreAdmin.collection('users');
+        const usersCol: any = activeDb.collection('users');
         if (validAudience === 'individuel' && resolvedFallbackUid) {
           const singleSnap = await usersCol.doc(resolvedFallbackUid).get();
           if (singleSnap.exists) {
@@ -2686,9 +2717,9 @@ app.post('/api/admin/broadcast', requireAdminPermission('notifications.manage') 
           createdAt: nowEpoch,
         };
 
-        if (firestoreAdmin) {
+        if (activeDb) {
           try {
-            await firestoreAdmin.collection('notifications').doc(notifId).set(notifDoc);
+            await activeDb.collection('notifications').doc(notifId).set(notifDoc);
             successNotifCount++;
           } catch (nErr: any) {
             errors.push(`Erreur notification pour ${target.uid}: ${nErr?.message}`);
@@ -2755,9 +2786,9 @@ app.post('/api/admin/broadcast', requireAdminPermission('notifications.manage') 
     broadcastAnnouncementsHistory.unshift(record);
     if (broadcastAnnouncementsHistory.length > 100) broadcastAnnouncementsHistory.pop();
 
-    if (firestoreAdmin) {
+    if (activeDb) {
       try {
-        await firestoreAdmin.collection('announcements').doc(record.id).set(record);
+        await activeDb.collection('announcements').doc(record.id).set(record);
       } catch (fsErr: any) {
         console.warn('[ADMIN BROADCAST] Warning logging announcement to Firestore:', fsErr?.message);
       }
@@ -2785,11 +2816,12 @@ app.post('/api/admin/broadcast', requireAdminPermission('notifications.manage') 
  */
 app.get('/api/admin/announcements', requireAdminPermission('notifications.manage') as any, async (_req: Request, res: Response) => {
   try {
-    if (firestoreAdmin) {
+    const activeDb = getActiveDb();
+    if (activeDb) {
       try {
-        const snap = await firestoreAdmin.collection('announcements').orderBy('sentAt', 'desc').limit(50).get();
+        const snap = await activeDb.collection('announcements').orderBy('sentAt', 'desc').limit(50).get();
         const list: AnnouncementRecord[] = [];
-        snap.forEach((docSnap) => {
+        snap.forEach((docSnap: any) => {
           list.push(docSnap.data() as AnnouncementRecord);
         });
         if (list.length > 0) {
@@ -2819,7 +2851,7 @@ app.post('/api/admin/email/test-smtp', requireAdminPermission('emails.manage') a
   const smtpConfig = await p1.getEffectiveSmtpConfig();
   const secretState = evaluateEmailEncryptionSecret();
   const sanitizedCfg = sanitizeSmtpConfigForApi(smtpConfig, {
-    persistence: firestoreAdmin ? 'firestore' : 'env_only',
+    persistence: getActiveDb() ? 'firestore' : 'env_only',
     encryptionReady: secretState.valid,
   });
   const transporter = createNodemailerTransportFromConfig(smtpConfig);
@@ -3244,7 +3276,8 @@ app.post('/api/deliveries/:orderId/complete-pod', requireVerifiedUser as any, as
 
 app.post('/api/deliveries/:orderId/otp', requireVerifiedUser as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    if (!firestoreAdmin) {
+    const activeDb = getActiveDb();
+    if (!activeDb) {
       return res.status(503).json({ success: false, error: 'Firestore Admin SDK indisponible.' });
     }
     const cleanDocId = String(req.params.orderId || '').replace(/[^a-zA-Z0-9_-]/g, '');
@@ -3252,7 +3285,7 @@ app.post('/api/deliveries/:orderId/otp', requireVerifiedUser as any, async (req:
       return res.status(400).json({ success: false, error: 'Identifiant de livraison invalide.' });
     }
 
-    const deliveryRef = firestoreAdmin.collection('deliveries').doc(cleanDocId);
+    const deliveryRef = activeDb.collection('deliveries').doc(cleanDocId);
     const deliverySnap = await deliveryRef.get();
     if (!deliverySnap.exists) {
       return res.status(404).json({ success: false, error: 'Livraison introuvable.' });
@@ -3331,7 +3364,8 @@ app.post('/api/deliveries/:orderId/otp', requireVerifiedUser as any, async (req:
 
 app.post('/api/deliveries/:orderId/notify-client-otp', requireVerifiedUser as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    if (!firestoreAdmin) {
+    const activeDb = getActiveDb();
+    if (!activeDb) {
       return res.status(503).json({ success: false, error: 'Firestore Admin SDK indisponible.' });
     }
     const cleanDocId = String(req.params.orderId || '').replace(/[^a-zA-Z0-9_-]/g, '');
@@ -3344,7 +3378,7 @@ app.post('/api/deliveries/:orderId/notify-client-otp', requireVerifiedUser as an
       return res.status(400).json({ success: false, error: 'Adresse e-mail client valide requise.' });
     }
 
-    const deliveryRef = firestoreAdmin.collection('deliveries').doc(cleanDocId);
+    const deliveryRef = activeDb.collection('deliveries').doc(cleanDocId);
     const [deliverySnap, otpSnap] = await Promise.all([
       deliveryRef.get(),
       deliveryRef.collection('private').doc('otp').get(),
@@ -3416,13 +3450,14 @@ app.post('/api/deliveries/:orderId/notify-client-otp', requireVerifiedUser as an
 
 app.post('/api/notifications/dispatch', requireVerifiedUser as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    if (!firestoreAdmin) {
+    const activeDb = getActiveDb();
+    if (!activeDb) {
       return res.status(503).json({ success: false, error: 'Firestore Admin SDK indisponible.' });
     }
     const callerUid = req.user!.uid;
     const isAdmin = await checkCallerIsAdmin(req.user);
     if (!isAdmin) {
-      const { bundle } = await loadPlatformConfigBundle(getActiveDb()).catch(() => ({ bundle: null as any }));
+      const { bundle } = await loadPlatformConfigBundle(activeDb).catch(() => ({ bundle: null as any }));
       if (bundle?.featureFlags?.allowNotifications === false) {
         return res.json({
           success: true,
@@ -3455,8 +3490,8 @@ app.post('/api/notifications/dispatch', requireVerifiedUser as any, async (req: 
       if (!cleanOrderDocId) {
         return res.status(400).json({ success: false, error: 'Identifiant de commande vérifiable requis.' });
       }
-      const deliverySnap = await firestoreAdmin.collection('deliveries').doc(cleanOrderDocId).get();
-      const missionSnap = !deliverySnap.exists ? await firestoreAdmin.collection('priority_missions').doc(cleanOrderDocId).get() : null;
+      const deliverySnap = await activeDb.collection('deliveries').doc(cleanOrderDocId).get();
+      const missionSnap = !deliverySnap.exists ? await activeDb.collection('priority_missions').doc(cleanOrderDocId).get() : null;
       const orderData = deliverySnap.exists ? deliverySnap.data() : (missionSnap?.exists ? missionSnap.data() : null);
 
       if (!orderData) {
@@ -3520,7 +3555,7 @@ app.post('/api/notifications/dispatch', requireVerifiedUser as any, async (req: 
     if (orderId) notifPayload.orderId = String(orderId).slice(0, 64);
     if (actionView) notifPayload.actionView = String(actionView).slice(0, 64);
 
-    await firestoreAdmin.collection('notifications').doc(notifId).set(notifPayload, { merge: false });
+    await activeDb.collection('notifications').doc(notifId).set(notifPayload, { merge: false });
 
     return res.status(201).json({ success: true, id: notifId, notification: notifPayload });
   } catch (err: any) {
@@ -4198,7 +4233,7 @@ app.get('/api/admin/sync-overview', requireAdminAuthorization as any, async (_re
       readCollectionBounded('deliveries', 300),
       readCollectionBounded('priority_missions', 300),
       readCollectionBounded('kyc', 300),
-      firebaseAdminApp ? getAuth(firebaseAdminApp).listUsers(1000) : Promise.resolve(null),
+      canUseRealFirebaseAuth() ? getAuth(firebaseAdminApp!).listUsers(1000) : Promise.resolve(null),
     ]);
 
     if (!activeDb) {
@@ -4474,9 +4509,9 @@ app.post('/api/admin/kyc/decision', requireAdminPermission('kyc.review') as any,
     serverApiResponseCache.delete('couriers:eligible');
 
     // Sync custom claim kycLocked (best-effort) so Storage Rules can enforce lock without named-DB lookups
-    if (firebaseAdminApp && process.env.NODE_ENV !== 'test') {
+    if (canUseRealFirebaseAuth()) {
       try {
-        const authAdmin = getAuth(firebaseAdminApp);
+        const authAdmin = getAuth(firebaseAdminApp!);
         const userRecord = await authAdmin.getUser(resolvedUid);
         const existingClaims = userRecord.customClaims || {};
         await authAdmin.setCustomUserClaims(resolvedUid, {
@@ -4923,9 +4958,9 @@ app.post('/api/courier/kyc/notify-submitted', requireVerifiedUser as any, async 
     }
 
     // Best-effort sync of kycLocked: true custom claim while dossier is pending review
-    if (firebaseAdminApp && process.env.NODE_ENV !== 'test') {
+    if (canUseRealFirebaseAuth()) {
       try {
-        const authAdmin = getAuth(firebaseAdminApp);
+        const authAdmin = getAuth(firebaseAdminApp!);
         const userRecord = await authAdmin.getUser(callerUid);
         const existingClaims = userRecord.customClaims || {};
         if (existingClaims.kycLocked !== true) {
@@ -4976,9 +5011,9 @@ app.post('/api/courier/kyc/notify-submitted', requireVerifiedUser as any, async 
       // Continue
     }
 
-    if (firebaseAdminApp && process.env.NODE_ENV !== 'test') {
+    if (canUseRealFirebaseAuth()) {
       try {
-        const superAdminRec = await getAuth(firebaseAdminApp).getUserByEmail('pamphile.gbede@gmail.com');
+        const superAdminRec = await getAuth(firebaseAdminApp!).getUserByEmail('pamphile.gbede@gmail.com');
         if (superAdminRec?.uid) {
           adminRecipients.set(superAdminRec.uid, 'pamphile.gbede@gmail.com');
         }
@@ -7021,7 +7056,8 @@ app.post('/api/conversations/:conversationId/read', requireVerifiedUser as any, 
 
 app.delete('/api/admin/deliveries/:orderId', requireAdminPermission('deliveries.cancel') as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    if (!firestoreAdmin) {
+    const activeDb = getActiveDb();
+    if (!activeDb) {
       return res.status(503).json({ success: false, error: 'Firestore Admin SDK indisponible.' });
     }
     const cleanDocId = String(req.params.orderId || '').replace(/[^a-zA-Z0-9_-]/g, '');
@@ -7029,11 +7065,11 @@ app.delete('/api/admin/deliveries/:orderId', requireAdminPermission('deliveries.
       return res.status(400).json({ success: false, error: 'Identifiant de livraison invalide.' });
     }
 
-    const deliveryRef = firestoreAdmin.collection('deliveries').doc(cleanDocId);
-    const missionRef = firestoreAdmin.collection('priority_missions').doc(cleanDocId);
+    const deliveryRef = activeDb.collection('deliveries').doc(cleanDocId);
+    const missionRef = activeDb.collection('priority_missions').doc(cleanDocId);
     const otpRef = deliveryRef.collection('private').doc('otp');
 
-    const batch = firestoreAdmin.batch();
+    const batch = activeDb.batch();
     batch.delete(otpRef);
     batch.delete(missionRef);
     batch.delete(deliveryRef);
@@ -8907,9 +8943,9 @@ app.post('/api/admin/rbac/admins', requireSuperAdminAuthorization as any, async 
     const permissions = resolvePermissionsForRole(roleId, body.permissions);
 
     let uid = String(body.uid || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
-    if (!uid && firebaseAdminApp) {
+    if (!uid && canUseRealFirebaseAuth()) {
       try {
-        const authUser = await getAuth(firebaseAdminApp).getUserByEmail(email);
+        const authUser = await getAuth(firebaseAdminApp!).getUserByEmail(email);
         uid = authUser.uid;
       } catch {
         // user not yet in Auth; use deterministic uid or look up /users
@@ -9312,9 +9348,9 @@ app.patch('/api/admin/merchants/:uid', requireAdminPermission('vendors.manage') 
         patch.blockedReason = '';
       }
 
-      if (firebaseAdminApp) {
+      if (canUseRealFirebaseAuth()) {
         try {
-          await getAuth(firebaseAdminApp).updateUser(uid, {
+          await getAuth(firebaseAdminApp!).updateUser(uid, {
             disabled: requestedAccountStatus === 'suspendu' || requestedAccountStatus === 'bloque',
           });
         } catch {
@@ -9564,9 +9600,9 @@ app.patch('/api/admin/couriers/:uid', requireAdminPermission('couriers.manage') 
       } else {
         patch.blockedReason = '';
       }
-      if (firebaseAdminApp) {
+      if (canUseRealFirebaseAuth()) {
         try {
-          await getAuth(firebaseAdminApp).updateUser(uid, {
+          await getAuth(firebaseAdminApp!).updateUser(uid, {
             disabled: requestedAccountStatus === 'suspendu' || requestedAccountStatus === 'bloque',
           });
         } catch {
