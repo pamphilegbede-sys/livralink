@@ -543,5 +543,64 @@ test('Firestore quota handling, undefined-free snapshots, and bounded courier re
     assert.equal(createBody.success, false);
     assert.equal(createBody.code, 'FIRESTORE_QUOTA_EXCEEDED');
   });
+
+  await t.test('Multi-instance config consistency: missing docs are not negatively cached and GET /api/platform/config reflects out-of-band updates', async () => {
+    let remoteDoc: Record<string, any> | null = null;
+    const sharedMockDb = {
+      collection: (name: string) => ({
+        doc: (id: string) => ({
+          get: async () => {
+            if (name === 'system_config' && id === 'platform_settings' && remoteDoc) {
+              return { exists: true, data: () => ({ ...remoteDoc }) };
+            }
+            return { exists: false, data: () => undefined };
+          },
+          set: async (data: Record<string, any>) => {
+            if (name === 'system_config' && id === 'platform_settings') {
+              remoteDoc = { ...(remoteDoc || {}), ...data };
+            }
+          },
+        }),
+      }),
+    };
+
+    invalidatePlatformConfigCache(sharedMockDb);
+
+    // 1. Instance B reads before doc exists (e.g., during delivery assign) -> returns defaults without pinning negative cache
+    const initial = await loadPlatformConfigBundle(sharedMockDb);
+    assert.equal(initial.source, 'defaults');
+
+    // 2. Instance A writes platform_settings out-of-band (bypassing Instance B's cache)
+    remoteDoc = {
+      pricingRules: { baseFeeFCFA: 1000, extraPerKmFCFA: 100, commissionRatePercent: 10 },
+      pricing: { baseFeeFCFA: 1000, pricePerKmFCFA: 100 },
+    };
+
+    // 3. Next read on Instance B sees 'firestore' immediately without waiting 30s TTL
+    const afterRemoteCreate = await loadPlatformConfigBundle(sharedMockDb);
+    assert.equal(afterRemoteCreate.source, 'firestore');
+    assert.equal(afterRemoteCreate.bundle.pricing.baseFeeFCFA, 1000);
+
+    // 4. Instance A updates v1 -> v2 out-of-band; authenticated GET /api/platform/config sees v2 immediately
+    remoteDoc = {
+      pricingRules: { baseFeeFCFA: 1350, extraPerKmFCFA: 120, commissionRatePercent: 10 },
+      pricing: { baseFeeFCFA: 1350, pricePerKmFCFA: 120 },
+    };
+
+    serverMod.setFirestoreAdminForTests(sharedMockDb as any);
+    serverMod.setTokenVerifierForTests(async () => ({
+      uid: 'vendor_cfg_sync',
+      email: 'vendor-cfg@livralink.bj',
+      email_verified: true,
+    }));
+
+    const cfgRes = await fetch(`${baseUrl}/api/platform/config`, {
+      headers: { Authorization: 'Bearer vendor-cfg-tok' },
+    });
+    assert.equal(cfgRes.status, 200);
+    const cfgBody = await cfgRes.json();
+    assert.equal(cfgBody.source, 'firestore');
+    assert.equal(cfgBody.pricingRules.baseFeeFCFA, 1350);
+  });
 });
 

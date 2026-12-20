@@ -7556,7 +7556,7 @@ app.get('/api/public/config', async (_req: Request, res: Response) => {
 app.get('/api/platform/config', requireAuthenticatedUser as any, async (_req: AuthenticatedRequest, res: Response) => {
   const activeDb = getActiveDb();
   try {
-    const { bundle, source } = await loadPlatformConfigBundle(activeDb);
+    const { bundle, source } = await loadPlatformConfigBundle(activeDb, { bypassCache: true });
     return res.json({
       success: true,
       source,
@@ -11117,6 +11117,7 @@ async function startServer() {
   const distPath = path.resolve(process.cwd(), 'dist');
   const hasDist = fs.existsSync(path.resolve(distPath, 'index.html'));
   const isProduction = process.env.NODE_ENV === 'production';
+  const disableViteMiddleware = process.env.DISABLE_VITE_MIDDLEWARE === 'true';
 
   // Canonical trailing-slash normalization (301 redirect for non-root extensionless paths)
   app.use((req: Request, res: Response, next) => {
@@ -11221,6 +11222,8 @@ async function startServer() {
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       return res.status(seo.statusCode).send(nonceHtml);
     });
+  } else if (disableViteMiddleware) {
+    console.log('[SERVER] Middleware Vite désactivé (DISABLE_VITE_MIDDLEWARE=true) - Serveur API prêt immédiatement.');
   } else {
     console.log('[SERVER] Mode Développement actif - Démarrage du middleware Vite.');
     const { createServer: createViteServer } = await import('vite');

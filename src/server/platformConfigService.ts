@@ -409,10 +409,14 @@ export async function loadPlatformConfigBundle(
       ? { bundle: DEFAULT_PLATFORM_CONFIG_BUNDLE, source: 'defaults' }
       : { bundle: mergePlatformConfigBundle(snap.data()), source: 'firestore' };
 
-    platformConfigCacheByDb.set(db, {
-      ...result,
-      expiresAt: Date.now() + CONFIG_CACHE_TTL_MS,
-    });
+    if (snap.exists) {
+      platformConfigCacheByDb.set(db, {
+        ...result,
+        expiresAt: Date.now() + CONFIG_CACHE_TTL_MS,
+      });
+    } else {
+      platformConfigCacheByDb.delete(db);
+    }
     return result;
   })().finally(() => {
     platformConfigInFlightByDb.delete(db);

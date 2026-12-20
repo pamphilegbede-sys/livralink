@@ -229,6 +229,7 @@ async function spawnServerInstance(params: {
   childEnv.FIRESTORE_EMULATOR_HOST = FIRESTORE_EMU;
   childEnv.FIREBASE_AUTH_EMULATOR_HOST = AUTH_EMU;
   childEnv.NODE_ENV = 'production';
+  childEnv.DISABLE_VITE_MIDDLEWARE = 'true';
   childEnv.PORT = String(params.port);
   delete childEnv.DEFAULT_APP_PORT;
   delete childEnv.OTP_SECRET_SALT;
@@ -261,7 +262,7 @@ async function spawnServerInstance(params: {
   });
 
   const baseUrl = `http://127.0.0.1:${params.port}`;
-  const deadline = Date.now() + 25_000;
+  const deadline = Date.now() + 45_000;
   let ready = false;
 
   while (Date.now() < deadline) {
@@ -269,7 +270,7 @@ async function spawnServerInstance(params: {
       throw new Error(`Server on port ${params.port} exited prematurely (${proc.exitCode}):\n${logs}`);
     }
     try {
-      const res = await fetch(`${baseUrl}/healthz`);
+      const res = await fetch(`${baseUrl}/healthz`, { signal: AbortSignal.timeout(2000) });
       if (res.ok) {
         ready = true;
         break;
