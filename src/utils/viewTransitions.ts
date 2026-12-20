@@ -15,8 +15,33 @@ export interface ViewTransitionContext {
  */
 export const NATIVE_TRANSITION_EASE = [0.16, 1, 0.3, 1] as const;
 
-export const VIEW_TRANSITION_DURATION_ENTER = 0.2;
-export const VIEW_TRANSITION_DURATION_EXIT = 0.13;
+export const VIEW_TRANSITION_DURATION_ENTER = 0.16;
+export const VIEW_TRANSITION_DURATION_EXIT = 0.08;
+export const NO_BLANK_EXIT_MIN_OPACITY = 0.9;
+
+/**
+ * Auth entry views manage their own inline loading indicator during login/signup.
+ * Unmounting them mid-request when onAuthStateChanged sets firebaseUser before userProfile
+ * resolves causes an unnecessary full-screen skeleton / dark flash.
+ */
+export function shouldShowSessionResolvingScreen(params: {
+  isAuthLoading: boolean;
+  hasFirebaseUser: boolean;
+  hasUserProfile: boolean;
+  currentView: AppView;
+}): boolean {
+  if (params.isAuthLoading) return true;
+  if (!params.hasFirebaseUser || params.hasUserProfile) return false;
+  if (
+    params.currentView === 'login_vendeur' ||
+    params.currentView === 'login_livreur' ||
+    params.currentView === 'register' ||
+    params.currentView === 'landing'
+  ) {
+    return false;
+  }
+  return true;
+}
 
 /**
  * Logical depth & peer order for mobile native push/pop transitions.
@@ -115,29 +140,30 @@ export function computeViewTransitionContext(
 }
 
 /**
- * Compositor-only Framer Motion variants (`transform` + `opacity` only)
- * tailored for native mobile screen feel while keeping `prefers-reduced-motion` instant.
+ * Compositor-only Framer Motion variants (`transform` + subtle `opacity` only)
+ * keeping opacity >= 0.94 so mode="wait" never fades to a blank black backdrop
+ * while keeping `prefers-reduced-motion` instant.
  */
 export const MAIN_ROUTER_VIEW_VARIANTS: Variants = {
   initial: (ctx?: ViewTransitionContext) => {
     if (!ctx || ctx.reducedMotion) {
-      return { opacity: 0, x: 0, y: 0 };
+      return { opacity: 1, x: 0, y: 0 };
     }
     if (ctx.kind === 'modal_up') {
-      return { opacity: 0, x: 0, y: 20 };
+      return { opacity: 0.94, x: 0, y: 20 };
     }
     if (ctx.kind === 'stack' || ctx.kind === 'tab') {
       const offset = ctx.direction >= 0 ? 18 : -18;
-      return { opacity: 0, x: ctx.direction === 0 ? 0 : offset, y: ctx.direction === 0 ? 6 : 0 };
+      return { opacity: 0.94, x: ctx.direction === 0 ? 0 : offset, y: ctx.direction === 0 ? 6 : 0 };
     }
-    return { opacity: 0, x: 0, y: 6 };
+    return { opacity: 0.94, x: 0, y: 6 };
   },
   animate: (ctx?: ViewTransitionContext) => ({
     opacity: 1,
     x: 0,
     y: 0,
     transition: ctx?.reducedMotion
-      ? { duration: 0.1 }
+      ? { duration: 0.01 }
       : {
           duration: VIEW_TRANSITION_DURATION_ENTER,
           ease: NATIVE_TRANSITION_EASE,
@@ -146,15 +172,15 @@ export const MAIN_ROUTER_VIEW_VARIANTS: Variants = {
   exit: (ctx?: ViewTransitionContext) => {
     if (!ctx || ctx.reducedMotion) {
       return {
-        opacity: 0,
+        opacity: 1,
         x: 0,
         y: 0,
-        transition: { duration: 0.08 },
+        transition: { duration: 0.01 },
       };
     }
     if (ctx.kind === 'modal_up') {
       return {
-        opacity: 0,
+        opacity: 0.94,
         x: 0,
         y: -10,
         transition: { duration: VIEW_TRANSITION_DURATION_EXIT, ease: NATIVE_TRANSITION_EASE },
@@ -163,14 +189,14 @@ export const MAIN_ROUTER_VIEW_VARIANTS: Variants = {
     if (ctx.kind === 'stack' || ctx.kind === 'tab') {
       const offset = ctx.direction >= 0 ? -12 : 12;
       return {
-        opacity: 0,
+        opacity: 0.94,
         x: ctx.direction === 0 ? 0 : offset,
         y: 0,
         transition: { duration: VIEW_TRANSITION_DURATION_EXIT, ease: NATIVE_TRANSITION_EASE },
       };
     }
     return {
-      opacity: 0,
+      opacity: 0.94,
       x: 0,
       y: -4,
       transition: { duration: VIEW_TRANSITION_DURATION_EXIT, ease: NATIVE_TRANSITION_EASE },

@@ -622,8 +622,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setCurrentRole('admin');
     }
     if (targetView !== currentView) {
-      setViewHistory((prev) => [...prev.slice(-30), currentView]);
-      setCurrentViewState(targetView);
+      React.startTransition(() => {
+        setViewHistory((prev) => [...prev.slice(-30), currentView]);
+        setCurrentViewState(targetView);
+      });
     }
     syncBrowserUrlForView(targetView, false);
     try {
@@ -647,7 +649,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } else if (targetView === 'admin_console') {
         setCurrentRole('admin');
       }
-      setCurrentViewState(targetView);
+      React.startTransition(() => {
+        setCurrentViewState(targetView);
+      });
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
@@ -674,20 +678,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setCurrentRole('admin');
       }
 
-      setCurrentViewState(prevView);
+      React.startTransition(() => {
+        setCurrentViewState(prevView);
+      });
       syncBrowserUrlForView(prevView, true);
     } else {
       if (currentRole === 'vendeur' && currentView !== 'vendeur_dashboard') {
-        setCurrentViewState('vendeur_dashboard');
+        React.startTransition(() => {
+          setCurrentViewState('vendeur_dashboard');
+        });
         syncBrowserUrlForView('vendeur_dashboard', true);
       } else if (currentRole === 'livreur' && currentView !== 'livreur_dashboard') {
-        setCurrentViewState('livreur_dashboard');
+        React.startTransition(() => {
+          setCurrentViewState('livreur_dashboard');
+        });
         syncBrowserUrlForView('livreur_dashboard', true);
       } else if (currentRole === 'admin' && currentView !== 'admin_console') {
-        setCurrentViewState('admin_console');
+        React.startTransition(() => {
+          setCurrentViewState('admin_console');
+        });
         syncBrowserUrlForView('admin_console', true);
       } else if (!userProfile && !firebaseUser) {
-        setCurrentViewState('landing');
+        React.startTransition(() => {
+          setCurrentViewState('landing');
+        });
         syncBrowserUrlForView('landing', true);
       }
     }
@@ -2264,15 +2278,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     const canRestoreCourier = savedView.startsWith('livreur_') && user.emailVerified === true && (effectiveProfile.role === 'livreur' || isMaster);
                     if (canRestoreAdmin) {
                       setCurrentRole('admin');
-                      setCurrentViewState('admin_console');
+                      React.startTransition(() => {
+                        setCurrentViewState('admin_console');
+                      });
                       syncBrowserUrlForView('admin_console', true);
                     } else if (canRestoreVendor) {
                       setCurrentRole('vendeur');
-                      setCurrentViewState(savedView);
+                      React.startTransition(() => {
+                        setCurrentViewState(savedView);
+                      });
                       syncBrowserUrlForView(savedView, true);
                     } else if (canRestoreCourier) {
                       setCurrentRole('livreur');
-                      setCurrentViewState(savedView);
+                      React.startTransition(() => {
+                        setCurrentViewState(savedView);
+                      });
                       syncBrowserUrlForView(savedView, true);
                     }
                   }

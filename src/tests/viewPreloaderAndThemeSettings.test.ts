@@ -11,9 +11,11 @@ import {
 } from '../utils/viewPreloader';
 import {
   MAIN_ROUTER_VIEW_VARIANTS,
+  NO_BLANK_EXIT_MIN_OPACITY,
   computeViewTransitionContext,
   getViewNavigationDirection,
   getViewTransitionKind,
+  shouldShowSessionResolvingScreen,
   VIEW_TRANSITION_DURATION_ENTER,
   VIEW_TRANSITION_DURATION_EXIT,
 } from '../utils/viewTransitions';
@@ -213,5 +215,113 @@ test('Système de préchargement des vues prioritaires React.Suspense et commuta
     // Budgets de latence <= 200ms
     assert.ok(VIEW_TRANSITION_DURATION_ENTER <= 0.2);
     assert.ok(VIEW_TRANSITION_DURATION_EXIT <= 0.15);
+  });
+
+  await t.test('Anti-flash écran noir : opacité >= 0.9, pas de __auth_loading__ pendant le login, préchargement et thème cohérent', () => {
+    const resolveInitial = MAIN_ROUTER_VIEW_VARIANTS.initial as (ctx?: any) => Record<string, any>;
+    const resolveExit = MAIN_ROUTER_VIEW_VARIANTS.exit as (ctx?: any) => Record<string, any>;
+
+    const contexts = [
+      computeViewTransitionContext('login_vendeur', 'vendeur_dashboard', false),
+      computeViewTransitionContext('login_livreur', 'livreur_dashboard', false),
+      computeViewTransitionContext('vendeur_dashboard', 'vendeur_tracking', false),
+      computeViewTransitionContext('vendeur_dashboard', 'vendeur_new_delivery', false),
+      computeViewTransitionContext('landing', 'login_vendeur', false),
+      computeViewTransitionContext('vendeur_dashboard', 'vendeur_settings', true),
+    ];
+
+    for (const ctx of contexts) {
+      assert.ok(resolveInitial(ctx).opacity >= NO_BLANK_EXIT_MIN_OPACITY, `initial opacity trop faible pour ${ctx.kind}`);
+      assert.ok(resolveExit(ctx).opacity >= NO_BLANK_EXIT_MIN_OPACITY, `exit opacity trop faible pour ${ctx.kind}`);
+    }
+
+    // Pendant un login actif, onAuthStateChanged peut poser firebaseUser avant userProfile
+    assert.equal(
+      shouldShowSessionResolvingScreen({
+        isAuthLoading: false,
+        hasFirebaseUser: true,
+        hasUserProfile: false,
+        currentView: 'login_vendeur',
+      }),
+      false
+    );
+    assert.equal(
+      shouldShowSessionResolvingScreen({
+        isAuthLoading: false,
+        hasFirebaseUser: true,
+        hasUserProfile: false,
+        currentView: 'login_livreur',
+      }),
+      false
+    );
+    assert.equal(
+      shouldShowSessionResolvingScreen({
+        isAuthLoading: false,
+        hasFirebaseUser: true,
+        hasUserProfile: false,
+        currentView: 'register',
+      }),
+      false
+    );
+    assert.equal(
+      shouldShowSessionResolvingScreen({
+        isAuthLoading: false,
+        hasFirebaseUser: true,
+        hasUserProfile: false,
+        currentView: 'landing',
+      }),
+      false
+    );
+    // En boot initial ou sur vue protégée sans profil, la résolution de session reste active
+    assert.equal(
+      shouldShowSessionResolvingScreen({
+        isAuthLoading: true,
+        hasFirebaseUser: false,
+        hasUserProfile: false,
+        currentView: 'login_vendeur',
+      }),
+      true
+    );
+    assert.equal(
+      shouldShowSessionResolvingScreen({
+        isAuthLoading: false,
+        hasFirebaseUser: true,
+        hasUserProfile: false,
+        currentView: 'vendeur_dashboard',
+      }),
+      true
+    );
+
+    const appSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+    const appCtxSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/context/AppContext.tsx'), 'utf8');
+    const loginVendeurSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/views/LoginVendeurPage.tsx'), 'utf8');
+    const loginLivreurSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/views/LoginLivreurPage.tsx'), 'utf8');
+    const registerSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/views/RegisterPage.tsx'), 'utf8');
+    const landingSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/views/LandingPage.tsx'), 'utf8');
+    const initialLoaderCss = fs.readFileSync(path.resolve(process.cwd(), 'public/initial-loader.css'), 'utf8');
+    const indexCss = fs.readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
+    const skeletonSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/common/LoadingSkeleton.tsx'), 'utf8');
+
+    // App.tsx utilise shouldShowSessionResolvingScreen et surface sombre cohérente #0f172a
+    assert.match(appSrc, /shouldShowSessionResolvingScreen\(/);
+    assert.match(appSrc, /dark:bg-\[#0f172a\]/);
+    assert.match(skeletonSrc, /dark:bg-\[#0f172a\]/);
+    assert.match(indexCss, /background-color:\s*#0f172a/);
+
+    // AppContext utilise React.startTransition pour éviter les flashes Suspense
+    assert.match(appCtxSrc, /React\.startTransition\(/);
+
+    // Préchargement proactif sur les vues d'authentification et la landing page
+    assert.match(loginVendeurSrc, /preloadViews\(\['vendeur_dashboard'/);
+    assert.match(loginLivreurSrc, /preloadViews\(\['livreur_dashboard'/);
+    assert.match(registerSrc, /preloadViews\(\['verify_email'/);
+    assert.match(landingSrc, /preloadView\('login_vendeur'\)/);
+    assert.match(landingSrc, /preloadView\('login_livreur'\)/);
+    assert.ok(PRIORITY_PRELOAD_MAP.verify_email?.includes('vendeur_dashboard'));
+    assert.ok(PRIORITY_PRELOAD_MAP.verify_email?.includes('livreur_dashboard'));
+
+    // initial-loader.css respecte le mode clair par défaut et html.dark pour le mode sombre
+    assert.match(initialLoaderCss, /background:\s*#f8fafc/);
+    assert.match(initialLoaderCss, /html\.dark\s+#initial-loader/);
   });
 });

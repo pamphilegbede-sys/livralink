@@ -41,6 +41,7 @@ export const PRIORITY_PRELOAD_MAP: Readonly<Partial<Record<AppView, readonly App
   login_vendeur: ['vendeur_dashboard', 'vendeur_settings', 'register'],
   login_livreur: ['livreur_dashboard', 'livreur_settings', 'register'],
   register: ['login_vendeur', 'login_livreur'],
+  verify_email: ['vendeur_dashboard', 'livreur_dashboard', 'admin_console'],
   vendeur_dashboard: ['vendeur_settings', 'vendeur_new_delivery', 'vendeur_tracking', 'vendeur_chat'],
   vendeur_settings: ['vendeur_dashboard', 'vendeur_new_delivery', 'vendeur_tracking'],
   vendeur_new_delivery: ['vendeur_dashboard', 'vendeur_tracking', 'vendeur_settings'],

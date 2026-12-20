@@ -26,6 +26,7 @@ import {
 import {
   MAIN_ROUTER_VIEW_VARIANTS,
   computeViewTransitionContext,
+  shouldShowSessionResolvingScreen,
 } from './utils/viewTransitions';
 import { initWebVitalsRum } from './utils/webVitalsRum';
 
@@ -219,7 +220,12 @@ const MainAppRouter: React.FC = () => {
     currentView.startsWith('livreur_')
   );
 
-  const isSessionResolving = isAuthLoading || (firebaseUser != null && !userProfile);
+  const isSessionResolving = shouldShowSessionResolvingScreen({
+    isAuthLoading,
+    hasFirebaseUser: firebaseUser != null,
+    hasUserProfile: Boolean(userProfile),
+    currentView: effectiveView,
+  });
   const activeRouteKey = isSessionResolving ? '__auth_loading__' : effectiveView;
 
   const renderSwitchView = () => {
@@ -276,7 +282,7 @@ const MainAppRouter: React.FC = () => {
           animate="animate"
           exit="exit"
           data-router-view={activeRouteKey}
-          className="flex-1 flex flex-col min-h-0 w-full"
+          className="flex-1 flex flex-col min-h-0 w-full bg-[#f8fafc] dark:bg-[#0f172a] will-change-[transform,opacity]"
         >
           {isSessionResolving ? (
             <FullViewSkeleton label="Vérification de session sécurisée..." />
@@ -290,7 +296,7 @@ const MainAppRouter: React.FC = () => {
 
   return (
     <MotionConfig reducedMotion="user">
-    <div className={`flex flex-col min-h-screen w-full overflow-x-hidden bg-[#f8fafc] dark:bg-slate-950 text-[#131b2e] dark:text-slate-100 antialiased transition-colors duration-200 ${isDarkMode ? 'dark' : ''}`}>
+    <div className={`flex flex-col min-h-screen w-full overflow-x-hidden bg-[#f8fafc] dark:bg-[#0f172a] text-[#131b2e] dark:text-slate-100 antialiased transition-colors duration-200 ${isDarkMode ? 'dark' : ''}`}>
       {/* Global Toast */}
       <Toast />
 

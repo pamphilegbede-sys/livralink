@@ -4,11 +4,16 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  background: #0f172a;
-  color: #ffffff;
+  background: #f8fafc;
+  color: #0f172a;
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
   padding: 24px;
   text-align: center;
+}
+
+html.dark #initial-loader {
+  background: #0f172a;
+  color: #ffffff;
 }
 
 .ll-loader-badge {
@@ -19,9 +24,13 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 12px 30px -6px rgba(37, 99, 235, 0.5);
+  box-shadow: 0 12px 30px -6px rgba(37, 99, 235, 0.35);
   margin-bottom: 20px;
   animation: pulseBrand 1.6s ease-in-out infinite;
+}
+
+html.dark .ll-loader-badge {
+  box-shadow: 0 12px 30px -6px rgba(37, 99, 235, 0.5);
 }
 
 .ll-loader-title {
@@ -32,25 +41,37 @@
 }
 
 .ll-loader-title span {
+  color: #2563eb;
+}
+
+html.dark .ll-loader-title span {
   color: #3b82f6;
 }
 
 .ll-loader-subtitle {
   font-size: 12px;
-  color: #94a3b8;
+  color: #475569;
   font-weight: 600;
   letter-spacing: 0.8px;
   text-transform: uppercase;
   margin-bottom: 26px;
 }
 
+html.dark .ll-loader-subtitle {
+  color: #94a3b8;
+}
+
 .ll-loader-track {
   width: 140px;
   height: 4px;
-  background: #1e293b;
+  background: #e2e8f0;
   border-radius: 9999px;
   overflow: hidden;
   position: relative;
+}
+
+html.dark .ll-loader-track {
+  background: #1e293b;
 }
 
 .ll-loader-bar {

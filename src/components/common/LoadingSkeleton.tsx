@@ -62,7 +62,7 @@ export const TableSkeleton: React.FC<{ rows?: number; columns?: number }> = ({
 export const FullViewSkeleton: React.FC<{ label?: string }> = ({ label = 'Chargement en cours...' }) => {
   return (
     <div
-      className="flex-1 flex flex-col min-h-[100dvh] w-full bg-slate-50 dark:bg-slate-950 p-4 md:p-8 max-w-7xl mx-auto space-y-6"
+      className="flex-1 flex flex-col min-h-[100dvh] w-full bg-[#f8fafc] dark:bg-[#0f172a] p-4 md:p-8 max-w-7xl mx-auto space-y-6"
       aria-busy="true"
       aria-label={label}
     >

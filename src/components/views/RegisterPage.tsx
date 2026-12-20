@@ -12,6 +12,7 @@ import {
   createFreshCourierEntity 
 } from '../../utils/userIsolation';
 import { isVerifiedMasterAdminEmail } from '../../utils/deliveryIsolation';
+import { preloadViews } from '../../utils/viewPreloader';
 import { sendWelcomeEmail } from '../../services/emailService';
 import { PrivacyPolicyModal } from '../modals/PrivacyPolicyModal';
 import {
@@ -94,6 +95,7 @@ export const RegisterPage: React.FC = () => {
     }
 
     setIsLoading(true);
+    void preloadViews(['verify_email', selectedRole === 'livreur' ? 'livreur_dashboard' : 'vendeur_dashboard']);
 
     try {
       const coords = storeCommune ? getLocationForCommune(storeCommune) : undefined;
@@ -216,6 +218,7 @@ export const RegisterPage: React.FC = () => {
     }
     setIsLoading(true);
     setErrorMessage(null);
+    void preloadViews(['verify_email', selectedRole === 'livreur' ? 'livreur_dashboard' : 'vendeur_dashboard']);
     try {
       const { user, profile, isNewUser } = await loginWithGoogle(selectedRole);
       const isVerifiedSuperAdmin = isVerifiedMasterAdminEmail(user.email, user.emailVerified);

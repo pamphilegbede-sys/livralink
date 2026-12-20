@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { BackButton } from '../common/BackButton';
 import { LivraLinkLogo } from '../common/LivraLinkLogo';
 import { PrivacyPolicyModal } from '../modals/PrivacyPolicyModal';
+import { preloadView } from '../../utils/viewPreloader';
 import {
   ArrowRight,
   Bike,
@@ -72,6 +73,9 @@ export const LandingPage: React.FC = () => {
           <div className="flex items-center gap-1.5 sm:gap-3">
 
             <button
+              onMouseEnter={() => void preloadView('login_vendeur')}
+              onFocus={() => void preloadView('login_vendeur')}
+              onTouchStart={() => void preloadView('login_vendeur')}
               onClick={() => {
                 setCurrentRole('vendeur');
                 setCurrentView('login_vendeur');
@@ -81,6 +85,9 @@ export const LandingPage: React.FC = () => {
               Connexion
             </button>
             <button
+              onMouseEnter={() => void preloadView('register')}
+              onFocus={() => void preloadView('register')}
+              onTouchStart={() => void preloadView('register')}
               onClick={() => {
                 setCurrentRole('vendeur');
                 setCurrentView('register');
@@ -124,6 +131,9 @@ export const LandingPage: React.FC = () => {
             {/* CTA Buttons */}
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5 pt-2">
               <button
+                onMouseEnter={() => void preloadView('login_vendeur')}
+                onFocus={() => void preloadView('login_vendeur')}
+                onTouchStart={() => void preloadView('login_vendeur')}
                 onClick={() => {
                   setCurrentRole('vendeur');
                   setCurrentView('login_vendeur');
@@ -134,6 +144,9 @@ export const LandingPage: React.FC = () => {
                 <span>Espace Vendeur</span>
               </button>
               <button
+                onMouseEnter={() => void preloadView('login_livreur')}
+                onFocus={() => void preloadView('login_livreur')}
+                onTouchStart={() => void preloadView('login_livreur')}
                 onClick={() => {
                   setCurrentRole('livreur');
                   setCurrentView('login_livreur');
@@ -444,6 +457,9 @@ export const LandingPage: React.FC = () => {
                 </li>
               </ul>
               <button
+                onMouseEnter={() => void preloadView('login_vendeur')}
+                onFocus={() => void preloadView('login_vendeur')}
+                onTouchStart={() => void preloadView('login_vendeur')}
                 onClick={() => {
                   setCurrentRole('vendeur');
                   setCurrentView('login_vendeur');
@@ -494,6 +510,9 @@ export const LandingPage: React.FC = () => {
                 </li>
               </ul>
               <button
+                onMouseEnter={() => void preloadView('login_livreur')}
+                onFocus={() => void preloadView('login_livreur')}
+                onTouchStart={() => void preloadView('login_livreur')}
                 onClick={() => {
                   setCurrentRole('livreur');
                   setCurrentView('login_livreur');

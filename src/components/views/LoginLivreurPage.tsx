@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { loginWithEmailPassword, loginWithGoogle, logoutUser, getFirebaseAuthErrorMessage } from '../../firebase/authService';
 import { ForgotPasswordModal } from '../modals/ForgotPasswordModal';
@@ -6,6 +6,7 @@ import { BackButton } from '../common/BackButton';
 import { LivraLinkLogo } from '../common/LivraLinkLogo';
 import { createFreshCourierSettings, createFreshCourierEntity } from '../../utils/userIsolation';
 import { isVerifiedMasterAdminEmail } from '../../utils/deliveryIsolation';
+import { preloadViews, shouldSkipBackgroundPreload } from '../../utils/viewPreloader';
 import {
   AlertCircle,
   ArrowRight,
@@ -37,6 +38,12 @@ export const LoginLivreurPage: React.FC = () => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isForgotModalOpen, setIsForgotModalOpen] = useState(false);
 
+  useEffect(() => {
+    if (!shouldSkipBackgroundPreload()) {
+      void preloadViews(['livreur_dashboard', 'livreur_settings']);
+    }
+  }, []);
+
   const syncCourierIdentity = (profile: any) => {
     if (!profile) return;
     const driverName = profile.fullName || 'Livreur Partenaire';
@@ -66,6 +73,7 @@ export const LoginLivreurPage: React.FC = () => {
     e.preventDefault();
     setErrorMessage(null);
     setIsLoading(true);
+    void preloadViews(['livreur_dashboard', 'verify_email']);
 
     try {
       const { user, profile } = await loginWithEmailPassword(identifier, password, 'livreur');
@@ -129,6 +137,7 @@ export const LoginLivreurPage: React.FC = () => {
   const handleGoogleLogin = async () => {
     setIsLoading(true);
     setErrorMessage(null);
+    void preloadViews(['livreur_dashboard', 'verify_email']);
     try {
       const { user, profile, location } = await loginWithGoogle('livreur');
       const resolvedRole = profile.role;
