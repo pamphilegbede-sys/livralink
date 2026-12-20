@@ -2401,6 +2401,8 @@ describe('LivraLink Complete Security Rules Test Suite', () => {
       await db.doc('deliveries/deliv_new_45').set({
         id: 'deliv_new_45',
         merchantId: 'vendor_45',
+        clientName: 'Client New 45',
+        clientPhone: '+22997000451',
         deliveryFee: 1500,
         status: 'en_attente',
         dispatchState: 'offered',
@@ -2418,6 +2420,8 @@ describe('LivraLink Complete Security Rules Test Suite', () => {
       await db.doc('deliveries/deliv_active_45').set({
         id: 'deliv_active_45',
         merchantId: 'vendor_45',
+        clientName: 'Client Active 45',
+        clientPhone: '+22997000452',
         courierId: 'courier_debt_45',
         deliveryFee: 1500,
         status: 'assignee',
