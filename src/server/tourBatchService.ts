@@ -8,7 +8,11 @@ import {
   makeDispatchError,
   normalizeLocationUpdatedAtForApi,
 } from './dispatchService';
-import { calculateCourierRemuneration } from '../utils/pricingCalculator';
+import {
+  calculateCourierRemuneration,
+  COMMISSION_DEBT_BLOCK_MESSAGE,
+  isCourierBlockedByCommissionDebt,
+} from '../utils/pricingCalculator';
 import {
   computeHaversineDistanceKm,
   DEFAULT_GPS_MAX_AGE_MS,
@@ -310,6 +314,9 @@ export async function acceptBatchTour(
     }
     if (courierData.status === 'suspendu') {
       throw makeBatchError(403, 'COURIER_SUSPENDED', 'Votre compte livreur est actuellement suspendu.');
+    }
+    if (isCourierBlockedByCommissionDebt(courierData)) {
+      throw makeBatchError(403, 'COMMISSION_DEBT_BLOCKED', COMMISSION_DEBT_BLOCK_MESSAGE);
     }
     if (courierData.status === 'hors_ligne') {
       throw makeBatchError(409, 'COURIER_OFFLINE', 'Passez en ligne avant d\'accepter une tournée.');

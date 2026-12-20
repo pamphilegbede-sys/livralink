@@ -97,6 +97,7 @@ const AdminCouriersPanel = React.lazy(() => import('../admin/AdminCouriersPanel'
 const AdminClientsPanel = React.lazy(() => import('../admin/AdminClientsPanel').then((m) => ({ default: m.AdminClientsPanel })));
 const AdminDeliveriesDisputesPanel = React.lazy(() => import('../admin/AdminDeliveriesDisputesPanel').then((m) => ({ default: m.AdminDeliveriesDisputesPanel })));
 const AdminPricingFinancePanel = React.lazy(() => import('../admin/AdminPricingFinancePanel').then((m) => ({ default: m.AdminPricingFinancePanel })));
+const AdminCourierCommissionsPanel = React.lazy(() => import('../admin/AdminCourierCommissionsPanel').then((m) => ({ default: m.AdminCourierCommissionsPanel })));
 const AdminEmailTemplatesPanel = React.lazy(() => import('../admin/AdminEmailTemplatesPanel').then((m) => ({ default: m.AdminEmailTemplatesPanel })));
 const AdminContactsPanel = React.lazy(() => import('../admin/AdminContactsPanel').then((m) => ({ default: m.AdminContactsPanel })));
 const AdminGeneralSettingsPanel = React.lazy(() => import('../admin/AdminGeneralSettingsPanel').then((m) => ({ default: m.AdminGeneralSettingsPanel })));
@@ -2729,6 +2730,10 @@ export const AdminConsole: React.FC = () => {
              ========================================================================= */}
           {activeViewTab === 'finance' && (
             <div className="space-y-6">
+              <React.Suspense fallback={<TableSkeleton rows={4} columns={4} />}>
+                <AdminCourierCommissionsPanel />
+              </React.Suspense>
+
               <React.Suspense fallback={<TableSkeleton rows={6} columns={5} />}>
                 <AdminPricingFinancePanel mode="finance" />
               </React.Suspense>

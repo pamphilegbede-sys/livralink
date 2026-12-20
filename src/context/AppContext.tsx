@@ -3789,6 +3789,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       itemFormat: newOrderData.itemFormat || 'M',
       isFragile: Boolean(newOrderData.isFragile),
       itemValueCOD: typeof newOrderData.itemValueCOD === 'number' ? Math.round(newOrderData.itemValueCOD) : 0,
+      customerPaymentMode: newOrderData.customerPaymentMode === 'online' ? 'online' : 'cash_on_delivery',
       deliveryType: requestedDeliveryType,
       vehicleCategory: requestedVehicleCategory,
       ...(featureFlags.allowPromotions !== false && newOrderData.promoCode?.trim()

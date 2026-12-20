@@ -338,6 +338,24 @@ export function mergePlatformConfigBundle(raw?: Record<string, any> | null): Pla
         Number.isFinite(data.commissions.serviceFeePercent)
           ? Math.min(30, Math.max(0, data.commissions.serviceFeePercent))
           : DEFAULT_PLATFORM_CONFIG_BUNDLE.commissions.serviceFeePercent,
+      ...(data.commissions?.commissionCollectionMode === 'prepaid_wallet' ||
+      data.commissions?.commissionCollectionMode === 'earnings_deduction'
+        ? { commissionCollectionMode: data.commissions.commissionCollectionMode }
+        : {}),
+      commissionTopupMinFCFA:
+        typeof data.commissions?.commissionTopupMinFCFA === 'number' &&
+        Number.isFinite(data.commissions.commissionTopupMinFCFA)
+          ? Math.min(50000, Math.max(100, Math.round(data.commissions.commissionTopupMinFCFA)))
+          : DEFAULT_PLATFORM_CONFIG_BUNDLE.commissions.commissionTopupMinFCFA,
+      commissionTopupMaxFCFA:
+        typeof data.commissions?.commissionTopupMaxFCFA === 'number' &&
+        Number.isFinite(data.commissions.commissionTopupMaxFCFA)
+          ? Math.min(2000000, Math.max(1000, Math.round(data.commissions.commissionTopupMaxFCFA)))
+          : DEFAULT_PLATFORM_CONFIG_BUNDLE.commissions.commissionTopupMaxFCFA,
+      ...(typeof data.commissions?.commissionsActivatedAt === 'string' &&
+      data.commissions.commissionsActivatedAt.trim()
+        ? { commissionsActivatedAt: data.commissions.commissionsActivatedAt.trim() }
+        : {}),
     },
     featureFlags: {
       ...DEFAULT_PLATFORM_FEATURE_FLAGS,
@@ -523,11 +541,14 @@ export function extractPublicPlatformConfig(bundle: PlatformConfigBundle) {
     },
     commissions: {
       commissionEnabled: bundle.commissions.commissionEnabled === true,
+      commissionCollectionMode: bundle.commissions.commissionCollectionMode || 'prepaid_wallet',
       platformCommissionPercent: Number(bundle.commissions.platformCommissionPercent ?? 5),
       vendorCommissionEnabled: bundle.commissions.vendorCommissionEnabled === true,
       vendorCommissionPercent: Number(bundle.commissions.vendorCommissionPercent ?? 0),
       serviceFeeEnabled: bundle.commissions.serviceFeeEnabled === true,
       serviceFeePercent: Number(bundle.commissions.serviceFeePercent ?? 0),
+      commissionTopupMinFCFA: Number(bundle.commissions.commissionTopupMinFCFA ?? 500),
+      commissionTopupMaxFCFA: Number(bundle.commissions.commissionTopupMaxFCFA ?? 500000),
     },
     featureFlags: {
       vendeurSpaceEnabled: bundle.featureFlags.vendeurSpaceEnabled,

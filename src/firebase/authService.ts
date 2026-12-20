@@ -46,6 +46,14 @@ export interface UserProfile {
   kycStatus?: 'non_soumis' | 'en_attente' | 'valide' | 'refuse';
   kycRejectionReason?: string;
   kycSubmittedAt?: string;
+  walletBalanceFCFA?: number;
+  commissionWalletBalanceFCFA?: number;
+  commissionDebtFCFA?: number;
+  commissionBlocked?: boolean;
+  commissionTotalTopupsFCFA?: number;
+  commissionTotalPaidFCFA?: number;
+  commissionTotalDueFCFA?: number;
+  commissionWalletUpdatedAt?: string;
   createdAt?: any;
   updatedAt?: any;
 }

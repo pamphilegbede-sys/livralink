@@ -73,7 +73,32 @@ export const DEFAULT_COMMISSIONS_CONFIG: CommissionsConfig = {
   withdrawalFixedFeeFCFA: 0,
   transactionFeePercent: 0,
   feeMode: 'percentage',
+  commissionTopupMinFCFA: 500,
+  commissionTopupMaxFCFA: 500000,
 };
+
+export const COMMISSION_DEBT_BLOCK_MESSAGE =
+  'Votre solde de commissions est insuffisant. Veuillez recharger votre portefeuille pour pouvoir accepter de nouvelles missions. Les livraisons déjà commencées peuvent être terminées normalement.';
+
+export function calculateCommissionIntegerFCFA(
+  deliveryFeeFCFA: number,
+  ratePercent: number
+): number {
+  const fee = Math.max(0, Math.round(Number(deliveryFeeFCFA) || 0));
+  const rate = Math.min(50, Math.max(0, Number.isFinite(ratePercent) ? Number(ratePercent) : 0));
+  if (fee <= 0 || rate <= 0) return 0;
+  return Math.round((fee * rate) / 100);
+}
+
+export function isCourierBlockedByCommissionDebt(courierData?: {
+  commissionBlocked?: boolean;
+  commissionDebtFCFA?: number;
+} | null): boolean {
+  if (!courierData || typeof courierData !== 'object') return false;
+  if (courierData.commissionBlocked === true) return true;
+  const debt = Number(courierData.commissionDebtFCFA ?? 0);
+  return Number.isFinite(debt) && debt > 0;
+}
 
 export const DEFAULT_PLATFORM_GENERAL_CONFIG: PlatformGeneralConfig = {
   appName: 'LivraLink',

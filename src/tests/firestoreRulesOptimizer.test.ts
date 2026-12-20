@@ -259,7 +259,7 @@ test('Firestore rules optimization & Mobile Money PSP readiness tests', async (t
     const okAdapter = resolvePayoutProviderAdapter(liveEnv, async () => ({
       ok: true,
       status: 200,
-      json: async () => ({ providerReference: 'FEDA_TX_999' }),
+      json: async () => ({ providerReference: 'FEDA_TX_999', status: 'paid' }),
     }));
     const okRes = await okAdapter({ uid: 'u1', amount: 12000, idempotencyKey: 'idem_ok' });
     assert.equal(okRes.outcome, 'succeeded');
@@ -267,6 +267,14 @@ test('Firestore rules optimization & Mobile Money PSP readiness tests', async (t
     if (okRes.outcome === 'succeeded') {
       assert.equal(okRes.providerReference, 'FEDA_TX_999');
     }
+
+    const ambiguousAdapter = resolvePayoutProviderAdapter(liveEnv, async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ providerReference: 'FEDA_TX_AMBIG' }),
+    }));
+    const ambiguousRes = await ambiguousAdapter({ uid: 'u1', amount: 12000, idempotencyKey: 'idem_ambig' });
+    assert.equal(ambiguousRes.outcome, 'uncertain');
 
     const rejectAdapter = resolvePayoutProviderAdapter(liveEnv, async () => ({
       ok: false,

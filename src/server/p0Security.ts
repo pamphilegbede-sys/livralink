@@ -7,6 +7,12 @@ import {
   DEFAULT_COURIER_REMUNERATION_CONFIG,
   resolveEffectiveCourierCommissionRate,
 } from '../utils/pricingCalculator';
+import {
+  applyPostPodPrepaidCommissionWrites,
+  COMMISSION_COLLECTIONS,
+  getCommissionDebitTxId,
+  getDebtDocId,
+} from './commissionWalletService';
 
 export interface P0DocumentSnapshot {
   exists: boolean;
@@ -703,6 +709,10 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
     const creditTxRef = db.collection(COLLECTIONS.WALLET_TRANSACTIONS).doc(creditTxId);
     const commTxId = `wtx_comm_${cleanDocId}`;
     const commTxRef = db.collection(COLLECTIONS.WALLET_TRANSACTIONS).doc(commTxId);
+    const commDebitTxId = getCommissionDebitTxId(cleanDocId);
+    const commDebitTxRef = db.collection(COMMISSION_COLLECTIONS.WALLET_TRANSACTIONS).doc(commDebitTxId);
+    const commDebtDocId = getDebtDocId(cleanDocId);
+    const commDebtDocRef = db.collection(COMMISSION_COLLECTIONS.DEBTS).doc(commDebtDocId);
     const configRef = db.collection(COLLECTIONS.SYSTEM_CONFIG).doc('platform_settings');
     const tokenRef = sigCheck?.tokenHash
       ? db.collection(COLLECTIONS.POD_OTP_TOKENS).doc(sigCheck.tokenHash)
@@ -717,11 +727,13 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         tx.get(creditTxRef),
         tx.get(commTxRef),
         tx.get(configRef),
+        tx.get(commDebitTxRef),
+        tx.get(commDebtDocRef),
       ];
       if (tokenRef) {
         reads.push(tx.get(tokenRef));
       }
-      const [deliverySnap, missionSnap, otpSnap, attemptSnap, creditTxSnap, commTxSnap, configSnap, tokenSnap] = await Promise.all(reads);
+      const [deliverySnap, missionSnap, otpSnap, attemptSnap, creditTxSnap, commTxSnap, configSnap, commDebitTxSnap, commDebtDocSnap, tokenSnap] = await Promise.all(reads);
 
       if (!deliverySnap.exists) {
         return { ok: false as const, status: 404, error: 'Livraison introuvable dans Firestore.' };
@@ -1052,6 +1064,7 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
             grossFeeFCFA > 0 ? Math.max(minEarningFCFA, Math.round((grossFeeFCFA * sharePct) / 100)) : 0;
         }
 
+        const isPrepaidWalletMode = rawCommConfig.commissionCollectionMode === 'prepaid_wallet';
         const applied = applyCommissionToCourierBase({
           deliveryFeeFCFA: grossFeeFCFA,
           eligibleBasePayFCFA,
@@ -1066,7 +1079,11 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         confirmedCommissionEnabled = effectiveRate.commissionEnabled;
         confirmedCommissionRatePercent = effectiveRate.ratePercent;
         confirmedCommissionFCFA = applied.commissionFCFA;
-        verifiedEarningFCFA = applied.netCourierEarningFCFA;
+        // In prepaid_wallet mode, commission is debited from the dedicated prepaid commission wallet
+        // (or recorded as debt), NEVER deducted twice from the courier's earnings wallet.
+        verifiedEarningFCFA = isPrepaidWalletMode
+          ? Math.max(0, applied.eligibleBasePayFCFA + applied.fixedBonusFCFA + applied.bonusFCFA - applied.malusFCFA)
+          : applied.netCourierEarningFCFA;
 
         const nowIsoPreview = new Date(now).toISOString();
         confirmedRemunerationSnapshot = {
@@ -1366,6 +1383,19 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
       let walletCreditAmountFCFA = 0;
       let walletBalanceAfterFCFA: number | undefined;
       let courierReleasedOnline: boolean | undefined;
+      const isPrepaidWalletMode = rawCommConfig.commissionCollectionMode === 'prepaid_wallet';
+      let prepaidCommResult: {
+        settlementStatus: 'not_applicable' | 'paid_from_wallet' | 'debt_created' | 'already_settled';
+        debitedFromWalletFCFA: number;
+        debtCreatedFCFA: number;
+        debtId?: string;
+        courierPatchDelta: Record<string, any>;
+      } = {
+        settlementStatus: 'not_applicable',
+        debitedFromWalletFCFA: 0,
+        debtCreatedFCFA: 0,
+        courierPatchDelta: {},
+      };
 
       if (assignedCourierId && courierUserRef && courierSnap?.exists) {
         const courierData = courierSnap.data() || {};
@@ -1440,6 +1470,25 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
           });
         }
 
+        if (isPrepaidWalletMode && confirmedCommissionEnabled && confirmedCommissionFCFA > 0 && !alreadyCredited) {
+          prepaidCommResult = applyPostPodPrepaidCommissionWrites({
+            tx,
+            db,
+            courierData,
+            courierUid: assignedCourierId,
+            orderDocId: cleanDocId,
+            orderDisplayId,
+            grossDeliveryFeeFCFA: grossFeeFCFA,
+            commissionRatePercent: confirmedCommissionRatePercent,
+            commissionAmountFCFA: confirmedCommissionFCFA,
+            commDebitTxSnapExists: Boolean(commDebitTxSnap?.exists),
+            commDebtDocSnapExists: Boolean(commDebtDocSnap?.exists),
+            now,
+            nowIso,
+          });
+          Object.assign(courierPatch, prepaidCommResult.courierPatchDelta);
+        }
+
         tx.update(courierUserRef, courierPatch);
       }
 
@@ -1464,8 +1513,12 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
           orderId: orderDisplayId,
           orderDocId: cleanDocId,
           idempotencyKey: `pod_commission_${cleanDocId}`,
+          collectionMode: isPrepaidWalletMode ? 'prepaid_wallet' : 'earnings_deduction',
+          settlementStatus: prepaidCommResult.settlementStatus,
           status: 'committed',
-          note: `Commission plateforme ${confirmedCommissionRatePercent}% après confirmation livraison (${orderDisplayId})`,
+          note: isPrepaidWalletMode
+            ? `Commission plateforme ${confirmedCommissionRatePercent}% via portefeuille prépayé (${orderDisplayId})`
+            : `Commission plateforme ${confirmedCommissionRatePercent}% après confirmation livraison (${orderDisplayId})`,
           createdAt: now,
           createdAtIso: nowIso,
           updatedAt: now,
@@ -1484,6 +1537,9 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         commissionAmountFCFA: confirmedCommissionFCFA,
         commissionRatePercent: confirmedCommissionRatePercent,
         commissionEnabled: confirmedCommissionEnabled,
+        commissionCollectionMode: isPrepaidWalletMode ? 'prepaid_wallet' : 'earnings_deduction',
+        commissionSettlementStatus: prepaidCommResult.settlementStatus,
+        ...(prepaidCommResult.debtId ? { commissionDebtId: prepaidCommResult.debtId } : {}),
         ...(walletCreditApplied
           ? {
               walletCreditApplied: true,
@@ -1574,6 +1630,11 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         ...(typeof walletBalanceAfterFCFA === 'number' ? { walletBalanceAfterFCFA } : {}),
         ...(walletCreditApplied ? { walletCreditTxId: creditTxId } : {}),
         ...(commissionApplied ? { commissionTxId: commTxId } : {}),
+        commissionCollectionMode: isPrepaidWalletMode ? 'prepaid_wallet' : 'earnings_deduction',
+        commissionSettlementStatus: prepaidCommResult.settlementStatus,
+        ...(prepaidCommResult.debtId ? { commissionDebtId: prepaidCommResult.debtId } : {}),
+        commissionDebitedFromWalletFCFA: prepaidCommResult.debitedFromWalletFCFA,
+        commissionDebtCreatedFCFA: prepaidCommResult.debtCreatedFCFA,
         ...(typeof courierReleasedOnline === 'boolean' ? { courierReleasedOnline } : {}),
       };
     });

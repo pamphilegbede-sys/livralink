@@ -58,6 +58,13 @@ export interface Courier {
   blockedReason?: string;
   isAvailable?: boolean;
   walletBalanceFCFA?: number;
+  commissionWalletBalanceFCFA?: number;
+  commissionDebtFCFA?: number;
+  commissionBlocked?: boolean;
+  commissionTotalTopupsFCFA?: number;
+  commissionTotalPaidFCFA?: number;
+  commissionTotalDueFCFA?: number;
+  commissionWalletUpdatedAt?: string;
   priceFCFA: number;
   commissionFCFA: number;
   netEarningFCFA: number;
@@ -218,6 +225,10 @@ export interface DeliveryOrder {
   commissionAmountFCFA?: number;
   commissionRatePercent?: number;
   commissionEnabled?: boolean;
+  commissionCollectionMode?: CommissionCollectionMode;
+  commissionSettlementStatus?: 'not_applicable' | 'paid_from_wallet' | 'debt_created' | 'already_settled';
+  commissionDebtId?: string;
+  customerPaymentMode?: CustomerPaymentMode;
   walletCreditApplied?: boolean;
   walletCreditAmountFCFA?: number;
   deliveredAt?: string | number;
@@ -562,8 +573,100 @@ export interface CourierRemunerationGeneralConfig {
   peakBonusFCFA: number;
 }
 
+export type CommissionCollectionMode = 'prepaid_wallet' | 'earnings_deduction';
+export type CustomerPaymentMode = 'cash_on_delivery' | 'online';
+export type CommissionTopupStatus = 'pending' | 'verifying' | 'approved' | 'failed' | 'cancelled';
+
+export interface CommissionWalletTransaction {
+  id: string;
+  uid: string;
+  type: 'topup_credit' | 'commission_debit' | 'debt_recorded' | 'debt_settlement' | 'adjustment';
+  direction: 'credit' | 'debit' | 'info';
+  amountFCFA: number;
+  balanceBefore: number;
+  balanceAfter: number;
+  debtBefore?: number;
+  debtAfter?: number;
+  orderId?: string;
+  orderDocId?: string;
+  topupId?: string;
+  debtId?: string;
+  grossDeliveryFeeFCFA?: number;
+  commissionRatePercent?: number;
+  provider?: string;
+  providerReference?: string;
+  idempotencyKey: string;
+  status: 'committed' | 'reversed';
+  note: string;
+  createdAt: number;
+  createdAtIso: string;
+}
+
+export interface CommissionDebtRecord {
+  id: string;
+  courierId: string;
+  orderDocId: string;
+  orderId: string;
+  grossDeliveryFeeFCFA: number;
+  commissionRatePercent: number;
+  commissionAmountFCFA: number;
+  paidAmountFCFA: number;
+  remainingAmountFCFA: number;
+  status: 'open' | 'partially_paid' | 'settled';
+  settlementRefs?: string[];
+  createdAt: number;
+  createdAtIso: string;
+  settledAt?: number;
+  settledAtIso?: string;
+  updatedAt: number;
+}
+
+export type SasPayFeeChargeMode = 'ADD_ON' | 'DEDUCTED';
+
+export interface SasPayRateRecord {
+  country?: string;
+  network?: string;
+  networkName?: string;
+  currency?: string;
+  payinFeePercent?: string;
+  payoutFeePercent?: string;
+  feeChargeMode?: SasPayFeeChargeMode;
+  otpRequired?: boolean;
+  otpInstructions?: string;
+  raw?: Record<string, any>;
+}
+
+export interface CommissionTopupRecord {
+  id: string;
+  uid: string;
+  idempotencyKey: string;
+  provider: 'saspay' | 'fedapay';
+  providerTransactionId?: string;
+  internalReference: string;
+  amountFCFA: number;
+  currency: 'XOF';
+  country?: 'BJ';
+  status: CommissionTopupStatus;
+  checkoutUrl?: string;
+  checkoutToken?: string;
+  customerEmail?: string;
+  customerPhone?: string;
+  failureReason?: string;
+  settledDebtIds?: string[];
+  settledDebtAmountFCFA?: number;
+  creditedWalletAmountFCFA?: number;
+  createdAt: number;
+  createdAtIso: string;
+  updatedAt: number;
+  verifiedAt?: number;
+  verifiedAtIso?: string;
+  webhookReceivedAt?: number;
+  reconciledAt?: number;
+}
+
 export interface CommissionsConfig {
   commissionEnabled: boolean;
+  commissionCollectionMode?: CommissionCollectionMode;
   platformCommissionPercent: number;
   vendorCommissionEnabled: boolean;
   vendorCommissionPercent: number;
@@ -574,6 +677,9 @@ export interface CommissionsConfig {
   withdrawalFixedFeeFCFA: number;
   transactionFeePercent: number;
   feeMode: 'percentage' | 'fixed' | 'hybrid';
+  commissionTopupMinFCFA?: number;
+  commissionTopupMaxFCFA?: number;
+  commissionsActivatedAt?: string;
 }
 
 export interface PlatformGeneralConfig {

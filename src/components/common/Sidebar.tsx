@@ -437,12 +437,12 @@ export const Sidebar: React.FC = () => {
                 type="button"
                 onClick={() => setCurrentView('livreur_wallet')}
                 {...preloadHandlers('livreur_wallet')}
-                title="Portefeuille"
+                title="Portefeuille & Commissions"
                 className={navItemClass(currentView === 'livreur_wallet')}
               >
                 <div className="flex items-center gap-3">
                   <Wallet className="w-[18px] h-[18px] shrink-0" />
-                  {!isCollapsed && <span>Portefeuille</span>}
+                  {!isCollapsed && <span>Portefeuille &amp; Commissions</span>}
                 </div>
               </button>
 

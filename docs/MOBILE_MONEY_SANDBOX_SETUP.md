@@ -4,56 +4,61 @@ Ce document décrit les **contrats officiels vérifiés** pour chaque prestatair
 
 > **Sécurité** : Le mode `simulator` est **strictement interdit** lorsque `NODE_ENV=production`. Aucun secret ne doit être commité dans le dépôt (utilisez Google Cloud Secret Manager / Firebase App Hosting secrets).
 
-## 1. Tableau de disponibilité au Bénin (`XOF`)
+## 1. Tableau de disponibilité au Bénin (`XOF` / `BJ`)
 
-| Prestataire | Disponible Bénin | Collectes | Retraits (Payout) | Signature Webhook | Vérification S2S |
+| Prestataire | Statut LivraLink | Collectes (PAYIN) | Retraits (PAYOUT) | Signature Webhook | Vérification S2S |
 | --- | :---: | :---: | :---: | --- | --- |
-| **FedaPay** | ✅ Oui | ✅ Oui | ✅ Oui (`mtn_open`, `moov`, `sbin`) | `X-FEDAPAY-SIGNATURE: t=...,s=...` (HMAC-SHA256 `${t}.${rawBody}`) | `GET /v1/transactions/:id` / `GET /v1/payouts/:id` |
-| **Kkiapay** | ✅ Oui | ✅ Oui | ❌ Non exposé via API REST publique simple (fail-closed) | `x-kkiapay-secret` (comparaison temps constant) | **Obligatoire** : `POST /api/v1/transactions/status` |
-| **MTN MoMo** | ✅ Oui | ✅ Oui | ✅ Oui (asynchrone `202 Accepted`) | `x-callback-token` / `x-momo-callback-token` | **Obligatoire** : `GET /disbursement/v1_0/transfer/:ref` |
-| **Wave Business** | ❌ Non natif (`+229`) | ✅ (hors Bénin) | ✅ (hors Bénin ; `+229` bloqué par défaut) | `Wave-Signature: t=...,v1=...` (HMAC-SHA256 `${t}.${rawBody}`) | `GET /v1/payout/:id` |
+| **SasPay** | **Prestataire principal** | Oui (`POST /checkout-sessions/`) | Isolé / désactivé par défaut (liste blanche IP marchand requise) | `X-Webhook-Signature` + `X-Webhook-Timestamp` + `X-Webhook-Event` (HMAC-SHA256 `${timestamp}.${rawBody}`, fenêtre 5 min) | **Obligatoire** : `GET /api/v1/payments/{payment_id}/verify/` |
+| **FedaPay** | Legacy (déprécié) | Oui (historique) | Oui (historique) | `X-FEDAPAY-SIGNATURE: t=...,s=...` (HMAC-SHA256 `${t}.${rawBody}`) | `GET /v1/transactions/:id` / `GET /v1/payouts/:id` |
+| **Kkiapay** | Secondaire | Oui | Non exposé via API REST publique simple (fail-closed) | `x-kkiapay-secret` (comparaison temps constant) | **Obligatoire** : `POST /api/v1/transactions/status` |
+| **MTN MoMo** | Secondaire | Oui | Oui (asynchrone `202 Accepted`) | `x-callback-token` / `x-momo-callback-token` | **Obligatoire** : `GET /disbursement/v1_0/transfer/:ref` |
+| **Wave Business** | Non natif (`+229`) | Hors Bénin | Hors Bénin (`+229` bloqué par défaut) | `Wave-Signature: t=...,v1=...` (HMAC-SHA256 `${t}.${rawBody}`) | `GET /v1/payout/:id` |
 
-## 2. Variables d’environnement requises par prestataire
+## 2. Variables d’environnement — SasPay (Prestataire principal)
 
-### FedaPay (Recommandé pour démarrer au Bénin)
-- `PAYOUT_PROVIDER_MODE=fedapay`
-- `MOBILE_MONEY_API_BASE_URL=https://sandbox-api.fedapay.com/v1` (live : `https://api.fedapay.com/v1`)
-- `MOBILE_MONEY_API_KEY` : clé secrète FedaPay (`sk_sandbox_...` ou `sk_live_...`)
-- `MOBILE_MONEY_WEBHOOK_SECRET` : secret endpoint webhook (`wh_dev_...` ou `wh_live_...`)
+Documentation officielle : https://docs.saspay.me/
+Tableau de bord marchand : https://app.saspay.me/
 
-Modes Bénin supportés : `mtn_open` (MTN Bénin), `moov` (Moov Bénin), `sbin` (Celtiis Bénin).
+- `SASPAY_ENVIRONMENT` : `sandbox` (tests) ou `live` (production)
+- `SASPAY_API_BASE_URL` :
+  - Sandbox : `https://sandbox-api.saspay.me/api/v1`
+  - Production : `https://api.saspay.me/api/v1`
+- `SASPAY_API_KEY` : clé API secrète serveur (jamais exposée en `VITE_*`)
+- `SASPAY_WEBHOOK_SECRET` : secret de signature webhook serveur (>= 16 caractères, jamais exposé en `VITE_*`)
+- `SASPAY_ENABLED_NETWORKS` : réseaux Bénin confirmés actifs (par défaut `mtn_bj` uniquement — ne pas ajouter Moov Money ou Celtiis sans confirmation effective sur le compte marchand)
 
-### Kkiapay (Collectes uniquement côté adaptateur actuel)
-- `PAYOUT_PROVIDER_MODE=kkiapay`
-- `MOBILE_MONEY_API_BASE_URL=https://api.kkiapay.me`
-- `MOBILE_MONEY_API_KEY` : clé publique (`x-api-key`)
-- `KKIAPAY_PRIVATE_KEY` : clé privée (`x-private-key`)
-- `KKIAPAY_SECRET_KEY` : clé secrète (`x-secret`)
-- `MOBILE_MONEY_WEBHOOK_SECRET` : secret hash webhook (`x-kkiapay-secret`)
+Événements webhook supportés :
+- `transaction.created` : accusé de réception `HTTP 200` sans crédit ni marquage payé
+- `transaction.success` : vérification S2S obligatoire puis crédit/marquage idempotent
+- `transaction.failed` : mise à jour vers échec après vérification S2S
+- `transaction.cancelled` : mise à jour vers annulé après vérification S2S
 
-> **Important** : l’adaptateur de retrait Kkiapay échoue volontairement en mode fermé (`PAYOUT_UNSUPPORTED_KKIAPAY`). Utilisez FedaPay ou MTN MoMo pour les retraits.
+URL webhook à déclarer dans SasPay :
+`https://<votre-domaine>/api/webhooks/mobile-money`
 
-### MTN Mobile Money (Bénin Disbursement)
-- `PAYOUT_PROVIDER_MODE=mtn_momo`
-- `MOBILE_MONEY_API_BASE_URL=https://sandbox.momodeveloper.mtn.com` (live : `https://momoapi.momo.africa` ou URL régionale contractuelle)
-- `MOBILE_MONEY_API_KEY` : jeton OAuth2 Bearer Disbursement
-- `MTN_MOMO_SUBSCRIPTION_KEY` : `Ocp-Apim-Subscription-Key` produit Disbursements
-- `MTN_MOMO_TARGET_ENVIRONMENT=sandbox` (live : `mtnbenin`)
-- `MTN_MOMO_CALLBACK_URL=https://<votre-domaine>/api/webhooks/mobile-money` (le domaine doit correspondre au `providerCallbackHost`)
-- `MOBILE_MONEY_WEBHOOK_SECRET` : jeton attendu dans `x-callback-token`
+### Isolation PAYIN / PAYOUT
+- Les encaissements (PAYIN) pour les commandes clients en ligne et les recharges du portefeuille prépayé de commissions livreurs passent par SasPay `POST /api/v1/checkout-sessions/`.
+- Cet endpoint ne documentant pas d'en-tête `Idempotency-Key`, LivraLink verrouille la création de session via une transaction Firestore (`payment_sessions` et `commission_topups`).
+- Les paiements sortants (PAYOUT) via `POST /payouts/initialize/` exigent une **liste blanche IP marchand** chez SasPay (`403 ip_not_whitelisted`). Ils restent volontairement bloqués (`PAYOUT_REQUIRES_IP_WHITELIST`) jusqu'à activation et validation dédiée.
 
-> **Asynchrone** : MTN MoMo répond `HTTP 202 Accepted`. LivraLink conserve le retrait en état **incertain / en attente** jusqu’à confirmation par callback + vérification S2S ou réconciliation admin.
+### Tarifs dynamiques
+Ne jamais coder en dur des taux de frais exemples. Utilisez la route admin `GET /api/admin/saspay/rates` (qui interroge `GET /api/v1/pricing/my-rates/`) et respectez le `fee_charge_mode` retourné (`ADD_ON` ou `DEDUCTED`).
 
-### Wave Business API
-- Non recommandé pour les numéros béninois `+229` car Wave n’y déploie pas de portefeuilles locaux grand public.
-- Les transferts `+229` sont bloqués par défaut (`WAVE_BENIN_UNSUPPORTED`). N’activer `WAVE_ALLOW_BENIN_CORRIDOR=true` qu’avec un accord transfrontalier officiel.
+## 3. Autres prestataires (compatibilité / historique)
 
-## 3. Frais, plafonds et validation sandbox à effectuer
+### FedaPay (Legacy)
+Conservé uniquement pour ne pas casser les tests historiques et la vérification S2S d'éventuelles anciennes recharges enregistrées avec `provider: 'fedapay'`.
 
-Les frais exacts, montants minimaux/maximaux par transaction et plafonds journaliers dépendent de votre **contrat marchand officiel** auprès de FedaPay, Kkiapay ou MTN Bénin (ne pas figer de taux supposés dans le code).
+### Kkiapay / MTN MoMo / Wave
+- **Kkiapay** : `PAYOUT_UNSUPPORTED_KKIAPAY` (collectes uniquement).
+- **MTN MoMo** : transfert asynchrone `202 Accepted` avec vérification S2S obligatoire.
+- **Wave** : bloqué sur `+229` par défaut (`WAVE_BENIN_UNSUPPORTED`).
 
-Étapes de validation sandbox restantes :
-1. Créer un compte marchand **sandbox** FedaPay (recommandé) et/ou MTN MoMo Developer.
-2. Configurer l’URL webhook `/api/webhooks/mobile-money` et renseigner les secrets de test hors dépôt.
-3. Valider 1 collecte réussie, 1 collecte échouée, 1 montant divergent, 1 devise autre que `XOF`, 1 rejeu webhook, 1 retrait réussi et 1 retrait échoué/en attente `202`.
-4. Vérifier la réconciliation dans la Console Admin avant toute bascule en production.
+## 4. Liste de vérification avant mise en production SasPay
+1. Créer et vérifier le compte marchand sur https://app.saspay.me/.
+2. Provisionner `SASPAY_API_KEY` et `SASPAY_WEBHOOK_SECRET` dans Secret Manager / variables serveur.
+3. Configurer l’URL webhook `https://<votre-domaine>/api/webhooks/mobile-money` avec les 4 événements `transaction.*`.
+4. Confirmer les réseaux Bénin actifs au-delà de `mtn_bj` avant de modifier `SASPAY_ENABLED_NETWORKS`.
+5. Vérifier les tarifs réels via le bouton **« Consulter mes tarifs SasPay »** dans l'administration.
+6. Valider des transactions réelles Sandbox puis une transaction Live avant ouverture générale.
+7. Pour activer éventuellement les PAYOUT, fournir une IP sortante statique et l'ajouter à la liste blanche SasPay.

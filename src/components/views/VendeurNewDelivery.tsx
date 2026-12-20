@@ -129,6 +129,7 @@ export const VendeurNewDelivery: React.FC = () => {
   const [vehicleCategory, setVehicleCategory] = useState<'moto' | 'tricycle' | 'voiture' | 'camionnette'>('moto');
   const [promoCode, setPromoCode] = useState('');
   const [codAmount, setCodAmount] = useState<number | ''>('');
+  const [customerPaymentMode, setCustomerPaymentMode] = useState<'cash_on_delivery' | 'online'>('cash_on_delivery');
 
   // Pré-remplissage sécurisé lors d'une duplication de course existante du vendeur
   useEffect(() => {
@@ -554,6 +555,7 @@ export const VendeurNewDelivery: React.FC = () => {
         vehicleCategory,
         promoCode: featureFlags.allowPromotions && promoCode.trim() ? promoCode.trim() : undefined,
         itemValueCOD: numericCod,
+        customerPaymentMode,
         courier: assignedDriver,
         status: assignedDriver ? 'assignee' : 'en_attente',
         statusNote: assignedDriver
@@ -1450,6 +1452,43 @@ export const VendeurNewDelivery: React.FC = () => {
                       </div>
                       <div className="text-blue-900 dark:text-blue-200 font-extrabold text-xs sm:text-sm">
                         Total à percevoir client : <strong className="font-mono">{totalClient.toLocaleString('fr-FR')} FCFA</strong>
+                      </div>
+                    </div>
+
+                    {/* Mode de paiement client */}
+                    <div className="pt-3 border-t border-blue-200/60 dark:border-blue-800/60 space-y-2">
+                      <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block">
+                        Mode de paiement choisi par le client
+                      </span>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setCustomerPaymentMode('cash_on_delivery')}
+                          className={`p-2.5 rounded-xl border text-left text-xs font-bold transition-colors cursor-pointer ${
+                            customerPaymentMode === 'cash_on_delivery'
+                              ? 'bg-blue-600 text-white border-blue-600'
+                              : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-300'
+                          }`}
+                        >
+                          <div>Paiement physique au livreur</div>
+                          <div className={`text-[10px] font-normal mt-0.5 ${customerPaymentMode === 'cash_on_delivery' ? 'text-blue-100' : 'text-slate-500'}`}>
+                            Espèces ou Mobile Money à la remise
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCustomerPaymentMode('online')}
+                          className={`p-2.5 rounded-xl border text-left text-xs font-bold transition-colors cursor-pointer ${
+                            customerPaymentMode === 'online'
+                              ? 'bg-blue-600 text-white border-blue-600'
+                              : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-300'
+                          }`}
+                        >
+                          <div>Paiement en ligne</div>
+                          <div className={`text-[10px] font-normal mt-0.5 ${customerPaymentMode === 'online' ? 'text-blue-100' : 'text-slate-500'}`}>
+                            Règlement sécurisé via SasPay (Bénin · XOF)
+                          </div>
+                        </button>
                       </div>
                     </div>
                   </div>

@@ -489,13 +489,15 @@ service cloud.firestore {
       );
     }
 
-    function canCourierUpdateDelivery(oldData, newData, diffKeys) {
+    function canCourierUpdateDelivery(u, oldData, newData, diffKeys) {
       let oldStatus = oldData.get('status', '');
       let nc = newData.get('courier', null);
       return (
-        // KYC-verified courier claiming an unassigned pending delivery (open or targeted to this courier)
+        // KYC-verified courier without unpaid commission debt claiming an unassigned pending delivery (open or targeted to this courier)
         (
           oldStatus == 'en_attente' &&
+          u.get('commissionBlocked', false) != true &&
+          u.get('commissionDebtFCFA', 0) <= 0 &&
           noCourierAssigned(oldData) &&
           (oldData.get('targetCourierId', '') in ['', null] || oldData.targetCourierId == request.auth.uid) &&
           newData.status in ['assignee', 'acceptee'] &&
@@ -538,7 +540,7 @@ service cloud.firestore {
       return u != null && (
         u.get('role', '') == 'vendeur'
           ? canVendorUpdateDelivery(oldData, newData, diffKeys)
-          : (u.get('role', '') == 'livreur' && u.get('isKycVerified', false) == true && canCourierUpdateDelivery(oldData, newData, diffKeys))
+          : (u.get('role', '') == 'livreur' && u.get('isKycVerified', false) == true && canCourierUpdateDelivery(u, oldData, newData, diffKeys))
       );
     }
 
@@ -808,13 +810,15 @@ service cloud.firestore {
              ]);
     }
 
-    function canCourierUpdateMission(oldData, newData, diffKeys) {
+    function canCourierUpdateMission(u, oldData, newData, diffKeys) {
       let oldStatus = oldData.get('status', '');
       let nc = newData.get('courier', null);
       return (
-        // KYC-verified courier claiming an unassigned pending mission (open or targeted to this courier)
+        // KYC-verified courier without unpaid commission debt claiming an unassigned pending mission (open or targeted to this courier)
         (
           oldStatus == 'en_attente' &&
+          u.get('commissionBlocked', false) != true &&
+          u.get('commissionDebtFCFA', 0) <= 0 &&
           noCourierAssigned(oldData) &&
           (oldData.get('targetCourierId', '') in ['', null] || oldData.targetCourierId == request.auth.uid) &&
           newData.status in ['assignee', 'acceptee'] &&
@@ -847,7 +851,7 @@ service cloud.firestore {
       return u != null && (
         u.get('role', '') == 'vendeur'
           ? canVendorUpdateMission(oldData, newData, diffKeys)
-          : (u.get('role', '') == 'livreur' && u.get('isKycVerified', false) == true && canCourierUpdateMission(oldData, newData, diffKeys))
+          : (u.get('role', '') == 'livreur' && u.get('isKycVerified', false) == true && canCourierUpdateMission(u, oldData, newData, diffKeys))
       );
     }
 
@@ -990,6 +994,40 @@ service cloud.firestore {
       allow list: if hasVerifiedEmail() && (
         isAdminFast() ||
         resource.data.courierId == request.auth.uid
+      );
+      allow create, update, delete: if false;
+    }
+    // Prepaid courier commission wallet ledger, debts & top-ups: strictly server-written (Admin SDK only)
+    match /commission_wallet_transactions/{txId} {
+      allow get, list: if hasVerifiedEmail() && (resource.data.uid == request.auth.uid || isAdminFast());
+      allow create, update, delete: if false;
+    }
+
+    match /commission_debts/{debtId} {
+      allow get, list: if hasVerifiedEmail() && (resource.data.courierId == request.auth.uid || isAdminFast());
+      allow create, update, delete: if false;
+    }
+
+    match /commission_topups/{topupId} {
+      allow get, list: if hasVerifiedEmail() && (resource.data.uid == request.auth.uid || isAdminFast());
+      allow create, update, delete: if false;
+    }
+
+    match /commission_payment_refs/{refId} {
+      allow read, write: if false;
+    }
+
+    // SasPay checkout sessions & anti-duplicate locks: written exclusively by Admin SDK
+    match /payment_sessions/{sessionId} {
+      allow get: if hasVerifiedEmail() && (
+        isAdminFast() ||
+        resource.data.ownerUid == request.auth.uid ||
+        ('merchantId' in resource.data && resource.data.merchantId == request.auth.uid) ||
+        ('clientId' in resource.data && resource.data.clientId == request.auth.uid)
+      );
+      allow list: if hasVerifiedEmail() && (
+        isAdminFast() ||
+        resource.data.ownerUid == request.auth.uid
       );
       allow create, update, delete: if false;
     }

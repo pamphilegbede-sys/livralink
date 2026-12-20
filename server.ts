@@ -76,14 +76,29 @@ import {
 } from './src/server/systemBackupService';
 import {
   evaluatePayoutProviderConfig,
+  evaluateSasPayConfig,
+  fetchSasPayMerchantRates,
   isSimulatedProviderReference,
   MobileMoneyHttpGetter,
   resolvePayoutProviderAdapter,
 } from './src/server/mobileMoneyProvider';
 import {
   confirmOrderPaymentFromServerCheck,
+  createSasPayOrderCheckout,
   handleMobileMoneyWebhook,
+  verifySasPayOrderPayment,
 } from './src/server/paymentService';
+import {
+  getAdminCommissionOverview,
+  getCourierCommissionWalletSummary,
+  initiateCommissionTopup,
+  reconcilePendingCommissionTopups,
+  verifyAndCreditCommissionTopup,
+} from './src/server/commissionWalletService';
+import {
+  COMMISSION_DEBT_BLOCK_MESSAGE,
+  isCourierBlockedByCommissionDebt,
+} from './src/utils/pricingCalculator';
 import {
   ADMIN_ROLE_LABELS,
   ADMIN_ROLE_PERMISSIONS,
@@ -3603,7 +3618,11 @@ app.post('/api/wallet/verify-idempotency', requireVerifiedUser as any, async (re
         });
       }
     } catch {
-      // fail open only if config load fails cleanly (P0 wallet checks still apply)
+      return res.status(503).json({
+        allowed: false,
+        code: 'CONFIG_UNAVAILABLE',
+        error: 'Configuration plateforme temporairement indisponible. Réessayez dans un instant.',
+      });
     }
 
     const result = await p0.verifyWalletPayoutIdempotency({
@@ -3826,6 +3845,8 @@ app.post('/api/webhooks/mobile-money', async (req: Request, res: Response) => {
       alreadyTerminal: Boolean(result.alreadyTerminal),
       type: result.type,
       orderDocId: result.orderDocId,
+      topupId: result.topupId,
+      topupStatus: result.topupStatus,
       paymentId: result.paymentId,
       paymentStatus: result.paymentStatus,
       payoutStatus: result.payoutStatus,
@@ -3835,6 +3856,401 @@ app.post('/api/webhooks/mobile-money', async (req: Request, res: Response) => {
   } catch (err: any) {
     console.error('[MOBILE MONEY WEBHOOK ERROR]:', err?.message || err);
     return res.status(500).json({ success: false, error: 'Erreur lors du traitement sécurisé du webhook Mobile Money.' });
+  }
+});
+
+// =========================================================================
+// PORTEFEUILLE PRÉPAYÉ DE COMMISSIONS LIVREURS & RECHARGE SASPAY
+// =========================================================================
+app.get('/api/courier/commission-wallet', requireVerifiedUser as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = getActiveDb();
+    if (!activeDb) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_UNAVAILABLE', error: 'Base de données temporairement indisponible.' });
+    }
+    const callerUid = req.user!.uid;
+    const summary = await getCourierCommissionWalletSummary(activeDb as unknown as P0FirestoreLike, callerUid, process.env);
+    return res.json({ success: true, ...summary });
+  } catch (err: any) {
+    if (isFirestoreQuotaExceededError(err)) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_QUOTA_EXCEEDED', error: FIRESTORE_QUOTA_ERROR_MESSAGE });
+    }
+    console.error('[COMMISSION WALLET GET ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Impossible de charger le portefeuille de commissions.' });
+  }
+});
+
+app.post('/api/courier/commission-wallet/topup', requireVerifiedUser as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = getActiveDb();
+    if (!activeDb) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_UNAVAILABLE', error: 'Base de données temporairement indisponible.' });
+    }
+    const callerUid = req.user!.uid;
+    const rawAmount = req.body?.amountFCFA ?? req.body?.amount;
+    const idempotencyKey =
+      typeof req.body?.idempotencyKey === 'string' && req.body.idempotencyKey.trim()
+        ? req.body.idempotencyKey.trim()
+        : `cwtop_${callerUid}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+
+    const appOrigin =
+      extractHttpsOrigin(process.env.APP_URL) ||
+      extractHttpsOrigin(process.env.PUBLIC_SITE_URL) ||
+      extractHttpsOrigin(req.headers.origin);
+    const callbackUrl = appOrigin ? `${appOrigin}/?view=livreur_wallet&tab=commissions` : undefined;
+
+    const result = await initiateCommissionTopup(activeDb as unknown as P0FirestoreLike, {
+      courierUid: callerUid,
+      amountFCFA: rawAmount,
+      idempotencyKey,
+      callbackUrl,
+      env: process.env,
+    });
+
+    if (!result.ok) {
+      return res.status(result.status).json({
+        success: false,
+        code: result.code,
+        error: result.error,
+        ...(result.topup ? { topup: result.topup } : {}),
+      });
+    }
+
+    return res.status(result.status).json({
+      success: true,
+      duplicate: Boolean(result.duplicate),
+      topup: result.topup,
+    });
+  } catch (err: any) {
+    console.error('[COMMISSION WALLET TOPUP ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Erreur lors de l’initialisation de la recharge.' });
+  }
+});
+
+app.post('/api/courier/commission-wallet/topup/:topupId/verify', requireVerifiedUser as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = getActiveDb();
+    if (!activeDb) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_UNAVAILABLE', error: 'Base de données temporairement indisponible.' });
+    }
+    const callerUid = req.user!.uid;
+    const isAdmin = await checkCallerIsAdmin(req.user);
+    const topupId = String(req.params.topupId || '').trim();
+    const providerTxOverride =
+      typeof req.body?.transactionId === 'string' && req.body.transactionId.trim()
+        ? req.body.transactionId.trim()
+        : undefined;
+
+    const result = await verifyAndCreditCommissionTopup(activeDb as unknown as P0FirestoreLike, {
+      topupId,
+      callerUid,
+      isAdmin,
+      source: 'courier_verify',
+      providerTransactionIdOverride: providerTxOverride,
+      env: process.env,
+      httpGet: process.env.NODE_ENV === 'test' && testPaymentHttpGetterOverride ? testPaymentHttpGetterOverride : undefined,
+      onAnomaly: (type, details) => recordSecurityAnomaly(getClientIp(req), type, details),
+    });
+
+    if (!result.ok) {
+      return res.status(result.status).json({
+        success: false,
+        code: result.code,
+        topupStatus: result.topupStatus,
+        error: result.error,
+      });
+    }
+
+    return res.json({
+      success: true,
+      duplicate: Boolean(result.duplicate),
+      topupStatus: result.topupStatus,
+      topup: result.topup,
+      creditedWalletAmountFCFA: result.creditedWalletAmountFCFA,
+      settledDebtAmountFCFA: result.settledDebtAmountFCFA,
+      settledDebtIds: result.settledDebtIds,
+      balanceAfterFCFA: result.balanceAfterFCFA,
+      debtAfterFCFA: result.debtAfterFCFA,
+      blockedAfter: result.blockedAfter,
+    });
+  } catch (err: any) {
+    console.error('[COMMISSION WALLET VERIFY ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Erreur lors de la vérification serveur du paiement.' });
+  }
+});
+
+app.get('/api/admin/commissions/overview', requireAdminPermission('finance.read') as any, async (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = getActiveDb();
+    if (!activeDb) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_UNAVAILABLE', error: 'Base de données temporairement indisponible.' });
+    }
+    const overview = await getAdminCommissionOverview(activeDb as unknown as P0FirestoreLike, process.env);
+    return res.json({ success: true, ...overview });
+  } catch (err: any) {
+    if (isFirestoreQuotaExceededError(err)) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_QUOTA_EXCEEDED', error: FIRESTORE_QUOTA_ERROR_MESSAGE });
+    }
+    console.error('[ADMIN COMMISSIONS OVERVIEW ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Impossible de charger la vue des commissions livreurs.' });
+  }
+});
+
+app.post('/api/admin/commissions/reconcile-topups', requireAdminPermission('finance.manage') as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = getActiveDb();
+    if (!activeDb) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_UNAVAILABLE', error: 'Base de données temporairement indisponible.' });
+    }
+    const ctx = req.adminContext!;
+    const summary = await reconcilePendingCommissionTopups(activeDb as unknown as P0FirestoreLike, {
+      limit: Number(req.body?.limit || 50),
+      env: process.env,
+      httpGet: process.env.NODE_ENV === 'test' && testPaymentHttpGetterOverride ? testPaymentHttpGetterOverride : undefined,
+      onAnomaly: (type, details) => recordSecurityAnomaly(getClientIp(req), type, details),
+    });
+    await recordAdminAuditLog(activeDb, {
+      adminUid: ctx.uid,
+      adminEmail: ctx.email,
+      adminRole: ctx.roleId || 'admin',
+      category: 'finance',
+      action: 'COMMISSION_TOPUPS_RECONCILED',
+      targetType: 'commission_topups',
+      targetId: 'batch',
+      newValue: summary,
+    });
+    return res.json({ success: true, ...summary });
+  } catch (err: any) {
+    console.error('[ADMIN RECONCILE TOPUPS ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Erreur lors de la réconciliation SasPay.' });
+  }
+});
+
+// =========================================================================
+// SASPAY — STATUT PUBLIC, TARIFS MARCHAND ADMIN & PAIEMENT EN LIGNE
+// PAYOUT strictement isolé (liste blanche IP marchand requise).
+// =========================================================================
+app.get('/api/payments/saspay/status', (_req: Request, res: Response) => {
+  const cfg = evaluateSasPayConfig(process.env);
+  return res.json({
+    success: true,
+    provider: 'saspay',
+    ready: cfg.ready,
+    environment: cfg.environment,
+    country: 'BJ',
+    currency: 'XOF',
+    enabledNetworks: cfg.enabledNetworks,
+    payoutSupported: false,
+  });
+});
+
+app.get('/api/admin/saspay/rates', requireAdminPermission('finance.read') as any, async (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    const cfg = evaluateSasPayConfig(process.env);
+    const ratesRes = await fetchSasPayMerchantRates({
+      env: process.env,
+      httpGet: process.env.NODE_ENV === 'test' && testPaymentHttpGetterOverride ? testPaymentHttpGetterOverride : undefined,
+    });
+    if (!ratesRes.ok) {
+      return res.status(ratesRes.status).json({
+        success: false,
+        code: ratesRes.code,
+        environment: cfg.environment,
+        enabledNetworks: cfg.enabledNetworks,
+        payoutSupported: false,
+        error: ratesRes.error,
+      });
+    }
+    return res.json({
+      success: true,
+      environment: ratesRes.environment,
+      enabledNetworks: cfg.enabledNetworks,
+      payoutSupported: false,
+      rates: ratesRes.rates || [],
+    });
+  } catch (err: any) {
+    console.error('[ADMIN SASPAY RATES ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Impossible de consulter les tarifs SasPay.' });
+  }
+});
+
+app.post('/api/payments/saspay/checkout', requireVerifiedUser as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = getActiveDb();
+    if (!activeDb) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_UNAVAILABLE', error: 'Base de données temporairement indisponible.' });
+    }
+    const callerUid = req.user!.uid;
+    const isAdmin = await resolveAndAttachAdminContext(req);
+    const orderIdInput = String(req.body?.orderDocId || req.body?.orderId || '').trim();
+    const appOrigin =
+      extractHttpsOrigin(process.env.APP_URL) ||
+      extractHttpsOrigin(process.env.PUBLIC_SITE_URL) ||
+      extractHttpsOrigin(req.headers.origin);
+    const returnUrl = appOrigin ? `${appOrigin}/?payment=return&order=${encodeURIComponent(orderIdInput)}` : undefined;
+
+    const result = await createSasPayOrderCheckout(activeDb as unknown as P0FirestoreLike, {
+      callerUid,
+      isAdmin,
+      orderIdInput,
+      returnUrl,
+      customerEmail: typeof req.user?.email === 'string' ? req.user.email : undefined,
+      customerName: typeof req.body?.customerName === 'string' ? req.body.customerName : undefined,
+      env: process.env,
+    });
+
+    if (!result.ok) {
+      return res.status(result.status).json({
+        success: false,
+        code: result.code,
+        error: result.error,
+      });
+    }
+
+    return res.status(result.status).json({
+      success: true,
+      duplicate: Boolean(result.duplicate),
+      sessionId: result.sessionId,
+      checkoutUrl: result.checkoutUrl,
+      amountFCFA: result.amountFCFA,
+      currency: result.currency,
+      orderDocId: result.orderDocId,
+    });
+  } catch (err: any) {
+    console.error('[SASPAY CHECKOUT ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Erreur lors de la création de la session SasPay.' });
+  }
+});
+
+app.post('/api/payments/saspay/:sessionId/verify', requireVerifiedUser as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = getActiveDb();
+    if (!activeDb) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_UNAVAILABLE', error: 'Base de données temporairement indisponible.' });
+    }
+    const callerUid = req.user!.uid;
+    const isAdmin = await resolveAndAttachAdminContext(req);
+    const sessionId = String(req.params.sessionId || '').trim();
+
+    const result = await verifySasPayOrderPayment(activeDb as unknown as P0FirestoreLike, {
+      callerUid,
+      isAdmin,
+      sessionId,
+      env: process.env,
+      httpGet: process.env.NODE_ENV === 'test' && testPaymentHttpGetterOverride ? testPaymentHttpGetterOverride : undefined,
+      onAnomaly: (type, details) => recordSecurityAnomaly(getClientIp(req), type, details),
+    });
+
+    if (!result.ok) {
+      return res.status(result.status).json({
+        success: false,
+        code: result.code,
+        error: result.error,
+      });
+    }
+
+    return res.status(result.status).json({
+      success: true,
+      duplicate: Boolean(result.duplicate),
+      orderDocId: result.orderDocId,
+      paymentId: result.paymentId,
+      paymentStatus: result.paymentStatus,
+      providerReference: result.providerReference,
+    });
+  } catch (err: any) {
+    console.error('[SASPAY VERIFY ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Erreur lors de la vérification serveur SasPay.' });
+  }
+});
+
+app.post('/api/admin/commissions/settings', requireAdminPermission('finance.manage') as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = getActiveDb();
+    if (!activeDb) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_UNAVAILABLE', error: 'Base de données temporairement indisponible.' });
+    }
+    const ctx = req.adminContext!;
+    const body = req.body || {};
+    const before = (await loadPlatformConfigBundle(activeDb)).bundle.commissions;
+
+    const patch: Record<string, any> = {
+      commissionCollectionMode: 'prepaid_wallet',
+    };
+    if (body.commissionEnabled !== undefined) {
+      if (typeof body.commissionEnabled !== 'boolean') {
+        return res.status(400).json({ success: false, error: 'commissionEnabled doit être un booléen.' });
+      }
+      patch.commissionEnabled = body.commissionEnabled;
+      if (body.commissionEnabled === true && before.commissionEnabled !== true) {
+        patch.commissionsActivatedAt = new Date().toISOString();
+      }
+    }
+    if (body.platformCommissionPercent !== undefined) {
+      const rate = Number(body.platformCommissionPercent);
+      if (!Number.isFinite(rate) || rate < 0 || rate > 50) {
+        return res.status(400).json({ success: false, error: 'Le taux de commission doit être compris entre 0 et 50%.' });
+      }
+      patch.platformCommissionPercent = rate;
+    }
+    if (body.commissionTopupMinFCFA !== undefined) {
+      const minV = Number(body.commissionTopupMinFCFA);
+      if (!Number.isFinite(minV) || !Number.isInteger(minV) || minV < 100 || minV > 50000) {
+        return res.status(400).json({ success: false, error: 'Le montant minimum de recharge doit être un entier entre 100 et 50 000 FCFA.' });
+      }
+      patch.commissionTopupMinFCFA = minV;
+    }
+    if (body.commissionTopupMaxFCFA !== undefined) {
+      const maxV = Number(body.commissionTopupMaxFCFA);
+      if (!Number.isFinite(maxV) || !Number.isInteger(maxV) || maxV < 1000 || maxV > 2000000) {
+        return res.status(400).json({ success: false, error: 'Le montant maximum de recharge doit être un entier entre 1 000 et 2 000 000 FCFA.' });
+      }
+      patch.commissionTopupMaxFCFA = maxV;
+    }
+
+    const effectiveMin = patch.commissionTopupMinFCFA ?? before.commissionTopupMinFCFA ?? 500;
+    const effectiveMax = patch.commissionTopupMaxFCFA ?? before.commissionTopupMaxFCFA ?? 500000;
+    if (effectiveMin > effectiveMax) {
+      return res.status(400).json({ success: false, error: 'Le montant minimum ne peut pas dépasser le montant maximum.' });
+    }
+
+    const saved = await savePlatformConfigSection(
+      activeDb,
+      { commissions: { ...before, ...patch } },
+      ctx.email || ctx.uid
+    );
+    await recordAdminAuditLog(activeDb, {
+      adminUid: ctx.uid,
+      adminEmail: ctx.email,
+      adminRole: ctx.roleId || 'admin',
+      category: 'finance',
+      action:
+        patch.commissionEnabled !== undefined && patch.commissionEnabled !== before.commissionEnabled
+          ? patch.commissionEnabled
+            ? 'COURIER_COMMISSIONS_ENABLED'
+            : 'COURIER_COMMISSIONS_DISABLED'
+          : 'COURIER_COMMISSIONS_UPDATED',
+      targetType: 'platform_config',
+      targetId: 'platform_settings',
+      oldValue: {
+        commissionEnabled: before.commissionEnabled,
+        platformCommissionPercent: before.platformCommissionPercent,
+        commissionCollectionMode: before.commissionCollectionMode,
+        commissionTopupMinFCFA: before.commissionTopupMinFCFA,
+        commissionTopupMaxFCFA: before.commissionTopupMaxFCFA,
+      },
+      newValue: {
+        commissionEnabled: saved.commissions.commissionEnabled,
+        platformCommissionPercent: saved.commissions.platformCommissionPercent,
+        commissionCollectionMode: saved.commissions.commissionCollectionMode,
+        commissionTopupMinFCFA: saved.commissions.commissionTopupMinFCFA,
+        commissionTopupMaxFCFA: saved.commissions.commissionTopupMaxFCFA,
+        commissionsActivatedAt: saved.commissions.commissionsActivatedAt,
+      },
+    });
+    return res.json({ success: true, commissions: saved.commissions });
+  } catch (err: any) {
+    console.error('[ADMIN COMMISSIONS SETTINGS ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Impossible de sauvegarder les paramètres de commission.' });
   }
 });
 
@@ -7658,12 +8074,45 @@ app.post('/api/platform/config', requireAdminAuthorization as any, async (req: A
           return res.status(400).json({ success: false, error: 'Les frais de retrait doivent être compris entre 0 et 15%.' });
         }
       }
+      if (commissions.commissionTopupMinFCFA !== undefined) {
+        const val = Number(commissions.commissionTopupMinFCFA);
+        if (!Number.isFinite(val) || !Number.isInteger(val) || val < 100 || val > 50000) {
+          return res.status(400).json({ success: false, error: 'Le montant minimum de recharge doit être compris entre 100 et 50 000 FCFA.' });
+        }
+      }
+      if (commissions.commissionTopupMaxFCFA !== undefined) {
+        const val = Number(commissions.commissionTopupMaxFCFA);
+        if (!Number.isFinite(val) || !Number.isInteger(val) || val < 1000 || val > 2000000) {
+          return res.status(400).json({ success: false, error: 'Le montant maximum de recharge doit être compris entre 1 000 et 2 000 000 FCFA.' });
+        }
+      }
+      if (
+        commissions.commissionCollectionMode !== undefined &&
+        commissions.commissionCollectionMode !== 'prepaid_wallet' &&
+        commissions.commissionCollectionMode !== 'earnings_deduction'
+      ) {
+        return res.status(400).json({ success: false, error: 'Mode de collecte des commissions invalide.' });
+      }
     }
 
     const before = (await loadPlatformConfigBundle(activeDb)).bundle;
+    let effectiveCommissionsPatch = commissions;
+    if (commissions && typeof commissions === 'object' && commissions.commissionCollectionMode === undefined) {
+      const existingRawSnap = await activeDb.collection('system_config').doc('platform_settings').get();
+      const existingMode = existingRawSnap.exists
+        ? existingRawSnap.data()?.commissions?.commissionCollectionMode
+        : undefined;
+      effectiveCommissionsPatch = {
+        ...commissions,
+        commissionCollectionMode:
+          existingMode === 'prepaid_wallet' || existingMode === 'earnings_deduction'
+            ? existingMode
+            : 'earnings_deduction',
+      };
+    }
     const saved = await savePlatformConfigSection(
       activeDb,
-      { pricingRules, featureFlags, general, contacts, emails, pricing, courierRemuneration, commissions },
+      { pricingRules, featureFlags, general, contacts, emails, pricing, courierRemuneration, commissions: effectiveCommissionsPatch },
       req.user?.email || req.user?.uid || 'admin'
     );
 
@@ -7935,6 +8384,13 @@ app.post('/api/deliveries', requireVerifiedUser as any, async (req: Authenticate
               : 'Ce livreur est actuellement hors-ligne. Sélectionnez un livreur en ligne ou passez en attribution automatique.',
         });
       }
+      if (!isAdmin && isCourierBlockedByCommissionDebt(cData)) {
+        return res.status(403).json({
+          success: false,
+          code: 'COMMISSION_DEBT_BLOCKED',
+          error: COMMISSION_DEBT_BLOCK_MESSAGE,
+        });
+      }
       validatedCourierData = cData;
     }
 
@@ -8060,6 +8516,7 @@ app.post('/api/deliveries', requireVerifiedUser as any, async (req: Authenticate
       itemValueCOD: rawCod,
       deliveryFee: finalFee,
       totalCustomerPayable,
+      customerPaymentMode: body.customerPaymentMode === 'online' ? 'online' : 'cash_on_delivery',
       distanceKm: validatedRoute.distanceKm,
       deliveryType,
       vehicleCategory,

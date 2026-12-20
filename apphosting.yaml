@@ -81,5 +81,32 @@ env:
 # - GMAIL_SMTP_PASS : mot de passe d'application Gmail (16 caractères) du compte livralink.benin@gmail.com
 # - VITE_GOOGLE_MAPS_API_KEY : secret obligatoire (clé Google Maps navigateur restreinte par référents HTTP, BUILD + RUNTIME)
 # - VITE_GOOGLE_MAPS_MAP_ID : optionnel, valeur par défaut DEMO_MAP_ID (remplacer par votre identifiant de style Google Cloud Maps si personnalisé)
-# - PAYOUT_PROVIDER_MODE : fedapay | wave | kkiapay | mtn_momo (mode simulator strictement interdit en production)
+# - PAYOUT_PROVIDER_MODE : saspay (PAYIN uniquement ; PAYOUT isolé) | fedapay (legacy) | wave | kkiapay | mtn_momo (mode simulator strictement interdit en production)
 # - MOBILE_MONEY_API_BASE_URL / MOBILE_MONEY_API_KEY / MOBILE_MONEY_WEBHOOK_SECRET : obligatoires pour les paiements/retraits réels en production
+#
+# Intégration SasPay (paiements en ligne clients & recharges portefeuille prépayé commissions livreurs) :
+# Provisionner dans Secret Manager avant de décommenter :
+#   firebase apphosting:secrets:set SASPAY_API_KEY
+#   firebase apphosting:secrets:set SASPAY_WEBHOOK_SECRET
+#   firebase apphosting:secrets:grantaccess SASPAY_API_KEY --backend livralink
+#   firebase apphosting:secrets:grantaccess SASPAY_WEBHOOK_SECRET --backend livralink
+#  - variable: SASPAY_ENVIRONMENT
+#    value: sandbox # passer à "live" uniquement après validation complète en production
+#    availability:
+#      - RUNTIME
+#  - variable: SASPAY_API_BASE_URL
+#    value: https://sandbox-api.saspay.me/api/v1 # live : https://api.saspay.me/api/v1
+#    availability:
+#      - RUNTIME
+#  - variable: SASPAY_ENABLED_NETWORKS
+#    value: mtn_bj # ajouter d'autres réseaux uniquement après confirmation dans le compte marchand SasPay
+#    availability:
+#      - RUNTIME
+#  - variable: SASPAY_API_KEY
+#    secret: SASPAY_API_KEY
+#    availability:
+#      - RUNTIME
+#  - variable: SASPAY_WEBHOOK_SECRET
+#    secret: SASPAY_WEBHOOK_SECRET
+#    availability:
+#      - RUNTIME

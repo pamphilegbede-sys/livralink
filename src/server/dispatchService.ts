@@ -3,7 +3,11 @@ import { getAssignedCourierIdFromOrder } from './p0Security';
 import { loadPlatformConfigBundle } from './platformConfigService';
 import type { PlatformConfigBundle } from '../types';
 import { computeAssignedCourierSnapshotsFromBundle } from './pricingEngine';
-import { calculateCourierRemuneration } from '../utils/pricingCalculator';
+import {
+  calculateCourierRemuneration,
+  COMMISSION_DEBT_BLOCK_MESSAGE,
+  isCourierBlockedByCommissionDebt,
+} from '../utils/pricingCalculator';
 import {
   clampOfferTimeoutSeconds,
   computeHaversineDistanceKm,
@@ -702,6 +706,9 @@ export async function respondToDeliveryOffer(
     const nowIso = new Date(nowMs).toISOString();
 
     if (action === 'accept') {
+      if (isCourierBlockedByCommissionDebt(courierData)) {
+        throw makeDispatchError(403, 'COMMISSION_DEBT_BLOCKED', COMMISSION_DEBT_BLOCK_MESSAGE);
+      }
       if (courierData.status === 'hors_ligne') {
         throw makeDispatchError(409, 'COURIER_OFFLINE', 'Passez en ligne et disponible pour accepter cette livraison.');
       }

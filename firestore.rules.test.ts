@@ -2303,6 +2303,158 @@ describe('LivraLink Complete Security Rules Test Suite', () => {
     await assertFails(userDb.doc('notifications/notif_43').update({ isRead: false }));
     await assertFails(userDb.doc('kyc/user_43').update({ status: 'en_attente', phone: '+22997000431' }));
   });
+
+  // 44. Commission prepaid wallet collections and user commission fields are strictly server-controlled
+  test('44. Courier cannot tamper commission wallet collections or self-unblock commission fields', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await db.doc('users/courier_cw_44').set({
+        uid: 'courier_cw_44',
+        email: 'cw44@test.com',
+        fullName: 'Courier CW 44',
+        phone: '+22997000440',
+        role: 'livreur',
+        isKycVerified: true,
+        commissionWalletBalanceFCFA: 0,
+        commissionDebtFCFA: 500,
+        commissionBlocked: true,
+      });
+      await db.doc('users/courier_other_44').set({
+        uid: 'courier_other_44',
+        email: 'cwother44@test.com',
+        fullName: 'Other Courier 44',
+        phone: '+22997000441',
+        role: 'livreur',
+      });
+      await db.doc('commission_wallet_transactions/tx_44').set({
+        txId: 'tx_44',
+        uid: 'courier_cw_44',
+        type: 'debt_recorded',
+        amountFCFA: 500,
+      });
+      await db.doc('commission_debts/debt_44').set({
+        debtId: 'debt_44',
+        courierId: 'courier_cw_44',
+        orderId: 'deliv_44',
+        remainingAmountFCFA: 500,
+        status: 'open',
+      });
+      await db.doc('commission_topups/topup_44').set({
+        topupId: 'topup_44',
+        uid: 'courier_cw_44',
+        amountFCFA: 1000,
+        status: 'pending',
+      });
+      await db.doc('commission_payment_refs/ref_44').set({
+        provider: 'fedapay',
+        providerTransactionId: '99944',
+        topupId: 'topup_44',
+      });
+    });
+
+    const ownerDb = testEnv.authenticatedContext('courier_cw_44', {
+      email: 'cw44@test.com',
+      email_verified: true,
+    }).firestore();
+    const otherDb = testEnv.authenticatedContext('courier_other_44', {
+      email: 'cwother44@test.com',
+      email_verified: true,
+    }).firestore();
+
+    // Owner can read own commission docs
+    await assertSucceeds(ownerDb.doc('commission_wallet_transactions/tx_44').get());
+    await assertSucceeds(ownerDb.doc('commission_debts/debt_44').get());
+    await assertSucceeds(ownerDb.doc('commission_topups/topup_44').get());
+
+    // Owner CANNOT read payment ref lock table or write any commission docs
+    await assertFails(ownerDb.doc('commission_payment_refs/ref_44').get());
+    await assertFails(ownerDb.doc('commission_wallet_transactions/tx_fake').set({ uid: 'courier_cw_44', amountFCFA: 50000 }));
+    await assertFails(ownerDb.doc('commission_debts/debt_44').update({ status: 'settled', remainingAmountFCFA: 0 }));
+    await assertFails(ownerDb.doc('commission_topups/topup_44').update({ status: 'confirmed' }));
+    await assertFails(ownerDb.doc('commission_payment_refs/ref_44').delete());
+
+    // Owner CANNOT spoof commission balance/debt/block flags on own user profile
+    await assertFails(ownerDb.doc('users/courier_cw_44').update({ commissionWalletBalanceFCFA: 99999 }));
+    await assertFails(ownerDb.doc('users/courier_cw_44').update({ commissionDebtFCFA: 0 }));
+    await assertFails(ownerDb.doc('users/courier_cw_44').update({ commissionBlocked: false }));
+
+    // Other users CANNOT read owner's commission docs
+    await assertFails(otherDb.doc('commission_wallet_transactions/tx_44').get());
+    await assertFails(otherDb.doc('commission_debts/debt_44').get());
+    await assertFails(otherDb.doc('commission_topups/topup_44').get());
+  });
+
+  // 45. Debt-blocked courier cannot claim new missions/deliveries, but can still complete active ones
+  test('45. Debt-blocked courier is denied claiming new deliveries/missions but can advance already-assigned delivery', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await db.doc('users/courier_debt_45').set({
+        uid: 'courier_debt_45',
+        email: 'debt45@test.com',
+        fullName: 'Courier Debt 45',
+        phone: '+22997000450',
+        role: 'livreur',
+        isKycVerified: true,
+        commissionDebtFCFA: 200,
+        commissionBlocked: true,
+      });
+      await db.doc('deliveries/deliv_new_45').set({
+        id: 'deliv_new_45',
+        merchantId: 'vendor_45',
+        deliveryFee: 1500,
+        status: 'en_attente',
+        dispatchState: 'offered',
+        targetCourierId: 'courier_debt_45',
+      });
+      await db.doc('priority_missions/mission_new_45').set({
+        id: 'mission_new_45',
+        orderId: 'deliv_new_45',
+        merchantId: 'vendor_45',
+        fee: 1500,
+        status: 'en_attente',
+        dispatchState: 'offered',
+        targetCourierId: 'courier_debt_45',
+      });
+      await db.doc('deliveries/deliv_active_45').set({
+        id: 'deliv_active_45',
+        merchantId: 'vendor_45',
+        courierId: 'courier_debt_45',
+        deliveryFee: 1500,
+        status: 'assignee',
+      });
+    });
+
+    const debtCourierDb = testEnv.authenticatedContext('courier_debt_45', {
+      email: 'debt45@test.com',
+      email_verified: true,
+    }).firestore();
+
+    // New mission / delivery claim MUST fail
+    await assertFails(
+      debtCourierDb.doc('deliveries/deliv_new_45').update({
+        status: 'assignee',
+        courierId: 'courier_debt_45',
+        dispatchState: 'assigned',
+        targetCourierId: null,
+      })
+    );
+    await assertFails(
+      debtCourierDb.doc('priority_missions/mission_new_45').update({
+        status: 'assignee',
+        courierId: 'courier_debt_45',
+        dispatchState: 'assigned',
+        targetCourierId: null,
+      })
+    );
+
+    // Already-assigned active delivery CAN still progress
+    await assertSucceeds(
+      debtCourierDb.doc('deliveries/deliv_active_45').update({
+        status: 'colis_recupere',
+        updatedAt: Date.now(),
+      })
+    );
+  });
 });
 
 

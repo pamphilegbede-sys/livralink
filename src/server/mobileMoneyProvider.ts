@@ -6,18 +6,27 @@ import type {
 } from './p0Security';
 import {
   buildFedaPayPayoutPlan,
+  buildFedaPayTransactionCreatePlan,
+  buildFedaPayTransactionTokenPlan,
   buildMtnMomoDisbursementPlan,
   buildProviderVerifyRequestPlan,
+  buildSasPayCheckoutSessionPlan,
+  buildSasPayPricingRatesPlan,
+  buildSasPayVerifyPaymentPlan,
   buildWavePayoutPlan,
   extractProviderTransactionPayload,
+  getSasPayEnabledNetworks,
   isBeninPhoneNumber,
   MOBILE_MONEY_PROVIDER_CAPABILITIES,
+  resolveFedaPayBaseUrl,
+  resolveSasPayBaseUrl,
 } from './mobileMoneyAdapters';
 
-export type PayoutProviderMode = 'simulator' | 'fedapay' | 'kkiapay' | 'mtn_momo' | 'wave';
+export type PayoutProviderMode = 'simulator' | 'saspay' | 'fedapay' | 'kkiapay' | 'mtn_momo' | 'wave';
 export { MOBILE_MONEY_PROVIDER_CAPABILITIES } from './mobileMoneyAdapters';
 
 export const LIVE_MOBILE_MONEY_MODES: readonly PayoutProviderMode[] = [
+  'saspay',
   'fedapay',
   'kkiapay',
   'mtn_momo',
@@ -26,6 +35,7 @@ export const LIVE_MOBILE_MONEY_MODES: readonly PayoutProviderMode[] = [
 
 const SUPPORTED_MODES = new Set<PayoutProviderMode>([
   'simulator',
+  'saspay',
   'fedapay',
   'kkiapay',
   'mtn_momo',
@@ -63,7 +73,7 @@ export function evaluatePayoutProviderConfig(
       ready: false,
       simulatorForbiddenInProduction: isProduction,
       missingEnvVars: [],
-      invalidReason: `PAYOUT_PROVIDER_MODE non reconnu ("${rawMode}"). Valeurs autorisées : fedapay, kkiapay, mtn_momo, wave (ou simulator hors production).`,
+      invalidReason: `PAYOUT_PROVIDER_MODE non reconnu ("${rawMode}"). Valeurs autorisées : saspay, fedapay, kkiapay, mtn_momo, wave (ou simulator hors production).`,
     };
   }
 
@@ -78,7 +88,7 @@ export function evaluatePayoutProviderConfig(
         ready: false,
         simulatorForbiddenInProduction: true,
         missingEnvVars: [
-          'PAYOUT_PROVIDER_MODE (fedapay | kkiapay | mtn_momo | wave)',
+          'PAYOUT_PROVIDER_MODE (saspay | fedapay | kkiapay | mtn_momo | wave)',
           'MOBILE_MONEY_API_BASE_URL',
           'MOBILE_MONEY_API_KEY',
           'MOBILE_MONEY_WEBHOOK_SECRET',
@@ -207,13 +217,23 @@ export function resolvePayoutProviderAdapter(
   return async (req: PayoutProviderRequest): Promise<PayoutProviderResult> => {
     const mode = readiness.mode;
 
+    // SasPay : PAYOUT isolé du PAYIN (liste blanche IP marchand obligatoire -> fail-closed)
+    if (mode === 'saspay') {
+      return {
+        outcome: 'failed',
+        isSimulatedProvider: false,
+        error:
+          'PAYOUT_REQUIRES_IP_WHITELIST: Les paiements sortants (PAYOUT) SasPay nécessitent une liste blanche IP marchand et ne sont pas activés automatiquement avec l’intégration PAYIN.',
+      };
+    }
+
     // Kkiapay : retrait direct non exposé dans le contrat REST public vérifié -> fail-closed
     if (mode === 'kkiapay') {
       return {
         outcome: 'failed',
         isSimulatedProvider: false,
         error:
-          'PAYOUT_UNSUPPORTED_KKIAPAY: Les retraits directs automatisés Kkiapay ne sont pas activés (contrat public non confirmé). Utilisez FedaPay ou MTN MoMo Bénin.',
+          'PAYOUT_UNSUPPORTED_KKIAPAY: Les retraits directs automatisés Kkiapay ne sont pas activés (contrat public non confirmé).',
       };
     }
 
@@ -299,6 +319,22 @@ export function resolvePayoutProviderAdapter(
             outcome: 'uncertain',
             isSimulatedProvider: false,
             error: `Réponse HTTP ${response.status} du PSP ${mode} sans référence transactionnelle réelle valide.`,
+          };
+        }
+        if (parsed.status === 'failed') {
+          return {
+            outcome: 'failed',
+            providerReference: providerRef,
+            isSimulatedProvider: false,
+            error: `Le PSP ${mode} a renvoyé un statut d'échec (${parsed.rawStatus || 'failed'}).`,
+          };
+        }
+        if (parsed.status !== 'paid') {
+          return {
+            outcome: 'uncertain',
+            providerReference: providerRef,
+            isSimulatedProvider: false,
+            error: `Paiement/retrait ${mode} en cours de traitement (${parsed.rawStatus || 'pending'}). Confirmation attendue via webhook ou vérification S2S.`,
           };
         }
         return {
@@ -500,8 +536,49 @@ export function verifyOfficialMobileMoneyWebhook(params: {
     };
   };
 
+  const saspayEventHeader = readHeader(headers, 'x-webhook-event');
+  const saspaySigHeader = readHeader(headers, 'x-webhook-signature');
+  const saspayTimestampHeader = readHeader(headers, 'x-webhook-timestamp');
+
+  const verifySasPayHmac = (): OfficialWebhookVerificationResult => {
+    if (!saspaySigHeader) {
+      return { valid: false, provider: 'saspay', reason: 'En-tête X-Webhook-Signature manquant.' };
+    }
+    if (!saspayTimestampHeader) {
+      return { valid: false, provider: 'saspay', reason: 'En-tête X-Webhook-Timestamp manquant.' };
+    }
+    if (!isTimestampWithinTolerance(saspayTimestampHeader, nowSeconds, toleranceSeconds)) {
+      return {
+        valid: false,
+        provider: 'saspay',
+        reason: 'Horodatage webhook SasPay expiré ou hors fenêtre anti-rejeu (5 minutes).',
+      };
+    }
+    const cleanSig = saspaySigHeader.trim().replace(/^sha256=/i, '').toLowerCase();
+    const expectedHex = crypto
+      .createHmac('sha256', secret)
+      .update(`${saspayTimestampHeader.trim()}.${rawStr}`, 'utf8')
+      .digest('hex');
+    if (!timingSafeHexEqual(cleanSig, expectedHex)) {
+      return {
+        valid: false,
+        provider: 'saspay',
+        reason: 'Signature cryptographique SasPay invalide.',
+      };
+    }
+    return {
+      valid: true,
+      provider: 'saspay',
+      timestampSeconds: Number(saspayTimestampHeader),
+      requiresServerLookup: true,
+    };
+  };
+
   const normalizedMode = String(configuredMode || '').trim().toLowerCase();
 
+  if (normalizedMode === 'saspay') {
+    return verifySasPayHmac();
+  }
   if (normalizedMode === 'fedapay') {
     return verifyTimestampedHmac('fedapay', fedaHeader, 's');
   }
@@ -534,6 +611,9 @@ export function verifyOfficialMobileMoneyWebhook(params: {
   }
 
   // Hors mode spécifique (test/dev uniquement), détecte l'en-tête officiel présent tout en exigeant une signature stricte
+  if (saspayEventHeader || (saspaySigHeader && saspayTimestampHeader)) {
+    return verifySasPayHmac();
+  }
   if (fedaHeader) return verifyTimestampedHmac('fedapay', fedaHeader, 's');
   if (waveHeader) return verifyTimestampedHmac('wave', waveHeader, 'v1');
   if (kkiaHeader) {
@@ -684,6 +764,652 @@ export async function verifyTransactionWithMobileMoneyApi(params: {
     return {
       verified: false,
       error: err?.message || 'Erreur réseau lors de la vérification serveur auprès du PSP.',
+    };
+  }
+}
+
+export interface FedaPayCollectionConfig {
+  ready: boolean;
+  environment: 'sandbox' | 'live';
+  baseUrl: string;
+  secretKey: string;
+  webhookSecret: string;
+  missingEnvVars: string[];
+  invalidReason?: string;
+}
+
+export function evaluateFedaPayCollectionConfig(
+  env: NodeJS.ProcessEnv = process.env
+): FedaPayCollectionConfig {
+  const { baseUrl, environment } = resolveFedaPayBaseUrl(env);
+  const secretKey = (env.FEDAPAY_SECRET_KEY || env.MOBILE_MONEY_API_KEY || '').trim();
+  const webhookSecret = (env.FEDAPAY_WEBHOOK_SECRET || env.MOBILE_MONEY_WEBHOOK_SECRET || '').trim();
+  const missingEnvVars: string[] = [];
+
+  if (!baseUrl || !/^https:\/\//i.test(baseUrl)) {
+    missingEnvVars.push('FEDAPAY_ENVIRONMENT / FEDAPAY_API_BASE_URL (HTTPS)');
+  }
+  if (!secretKey) {
+    missingEnvVars.push('FEDAPAY_SECRET_KEY');
+  }
+  if (!webhookSecret || webhookSecret.length < 16) {
+    missingEnvVars.push('FEDAPAY_WEBHOOK_SECRET (>= 16 caractères)');
+  }
+
+  const ready = missingEnvVars.length === 0;
+  return {
+    ready,
+    environment,
+    baseUrl,
+    secretKey,
+    webhookSecret,
+    missingEnvVars,
+    ...(ready
+      ? {}
+      : {
+          invalidReason: `Intégration FedaPay non configurée (${missingEnvVars.join(', ')}).`,
+        }),
+  };
+}
+
+export interface FedaPayTransactionCreateResult {
+  ok: boolean;
+  status: number;
+  code?: string;
+  providerTransactionId?: string;
+  providerReference?: string;
+  checkoutUrl?: string;
+  checkoutToken?: string;
+  environment?: 'sandbox' | 'live';
+  error?: string;
+}
+
+export async function createFedaPayTransactionOnServer(params: {
+  amountFCFA: number;
+  description: string;
+  callbackUrl?: string;
+  customerEmail?: string;
+  customerName?: string;
+  customerPhone?: string;
+  customMetadata: Record<string, string | number | boolean>;
+  idempotencyKey?: string;
+  env?: NodeJS.ProcessEnv;
+  httpPost?: MobileMoneyHttpPoster;
+}): Promise<FedaPayTransactionCreateResult> {
+  const env = params.env || process.env;
+  const cfg = evaluateFedaPayCollectionConfig(env);
+  if (!cfg.ready) {
+    return {
+      ok: false,
+      status: 503,
+      code: 'FEDAPAY_NOT_CONFIGURED',
+      error: cfg.invalidReason || 'FedaPay non configuré côté serveur.',
+    };
+  }
+
+  const amountInt = Math.round(Number(params.amountFCFA) || 0);
+  if (!Number.isFinite(amountInt) || amountInt <= 0) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'INVALID_AMOUNT',
+      error: 'Montant XOF invalide pour FedaPay.',
+    };
+  }
+
+  const poster: MobileMoneyHttpPoster = params.httpPost || ((url, init) => fetch(url, init));
+  const createPlan = buildFedaPayTransactionCreatePlan({
+    baseUrl: cfg.baseUrl,
+    apiKey: cfg.secretKey,
+    amountFCFA: amountInt,
+    description: params.description,
+    callbackUrl: params.callbackUrl,
+    customerEmail: params.customerEmail,
+    customerName: params.customerName,
+    customerPhone: params.customerPhone,
+    customMetadata: params.customMetadata,
+    idempotencyKey: params.idempotencyKey,
+  });
+
+  try {
+    const createRes = await poster(createPlan.url, {
+      method: 'POST',
+      headers: createPlan.headers,
+      body: createPlan.body || '{}',
+      signal: AbortSignal.timeout(15_000),
+    });
+    const createBody = await createRes.json().catch(() => ({}));
+    if (!createRes.ok) {
+      return {
+        ok: false,
+        status: createRes.status >= 400 && createRes.status < 500 ? 400 : 502,
+        code: 'FEDAPAY_CREATE_FAILED',
+        error:
+          typeof createBody?.message === 'string' && createBody.message.trim()
+            ? createBody.message.trim().slice(0, 200)
+            : `Création de transaction FedaPay refusée (HTTP ${createRes.status}).`,
+      };
+    }
+
+    const parsedTx = extractProviderTransactionPayload('fedapay', createBody);
+    const txId = parsedTx.providerTransactionId;
+    if (!txId || isSimulatedProviderReference(txId)) {
+      return {
+        ok: false,
+        status: 502,
+        code: 'FEDAPAY_MISSING_TX_ID',
+        error: 'FedaPay n’a pas retourné d’identifiant de transaction valide.',
+      };
+    }
+
+    const tokenPlan = buildFedaPayTransactionTokenPlan({
+      baseUrl: cfg.baseUrl,
+      apiKey: cfg.secretKey,
+      transactionId: txId,
+    });
+    const tokenRes = await poster(tokenPlan.url, {
+      method: 'POST',
+      headers: tokenPlan.headers,
+      body: tokenPlan.body || '{}',
+      signal: AbortSignal.timeout(12_000),
+    });
+    const tokenBody = await tokenRes.json().catch(() => ({}));
+    if (!tokenRes.ok) {
+      return {
+        ok: false,
+        status: 502,
+        code: 'FEDAPAY_TOKEN_FAILED',
+        providerTransactionId: txId,
+        error: `Impossible de générer le lien de paiement FedaPay (HTTP ${tokenRes.status}).`,
+      };
+    }
+
+    const checkoutToken =
+      typeof tokenBody?.token === 'string' && tokenBody.token.trim()
+        ? tokenBody.token.trim()
+        : undefined;
+    const checkoutUrl =
+      typeof tokenBody?.url === 'string' && /^https:\/\//i.test(tokenBody.url.trim())
+        ? tokenBody.url.trim()
+        : undefined;
+
+    if (!checkoutUrl) {
+      return {
+        ok: false,
+        status: 502,
+        code: 'FEDAPAY_MISSING_CHECKOUT_URL',
+        providerTransactionId: txId,
+        error: 'Lien de paiement FedaPay absent ou non HTTPS.',
+      };
+    }
+
+    return {
+      ok: true,
+      status: 201,
+      providerTransactionId: txId,
+      providerReference: parsedTx.providerReference || txId,
+      checkoutUrl,
+      checkoutToken,
+      environment: cfg.environment,
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      status: 502,
+      code: 'FEDAPAY_NETWORK_ERROR',
+      error: err?.message || 'Erreur réseau lors de la communication avec FedaPay.',
+    };
+  }
+}
+
+export interface FedaPayS2sVerifyResult {
+  verified: boolean;
+  status?: 'approved' | 'pending' | 'failed' | 'cancelled';
+  rawStatus?: string;
+  providerTransactionId?: string;
+  providerReference?: string;
+  amountFCFA?: number;
+  currency?: string;
+  internalReference?: string;
+  topupId?: string;
+  courierUid?: string;
+  customMetadata?: Record<string, any>;
+  error?: string;
+}
+
+export async function verifyFedaPayTransactionS2S(params: {
+  providerTransactionId: string;
+  env?: NodeJS.ProcessEnv;
+  httpGet?: MobileMoneyHttpGetter;
+}): Promise<FedaPayS2sVerifyResult> {
+  const env = params.env || process.env;
+  const cfg = evaluateFedaPayCollectionConfig(env);
+  if (!cfg.secretKey || !cfg.baseUrl || !/^https:\/\//i.test(cfg.baseUrl)) {
+    return {
+      verified: false,
+      error: 'Configuration API FedaPay manquante pour la vérification S2S.',
+    };
+  }
+  const cleanTxId = String(params.providerTransactionId || '').trim();
+  if (!cleanTxId || isSimulatedProviderReference(cleanTxId)) {
+    return {
+      verified: false,
+      error: 'Identifiant de transaction FedaPay invalide ou simulé.',
+    };
+  }
+
+  const plan = buildProviderVerifyRequestPlan({
+    mode: 'fedapay',
+    baseUrl: cfg.baseUrl,
+    apiKey: cfg.secretKey,
+    providerReference: cleanTxId,
+    resourceType: 'transaction',
+    env,
+  });
+
+  try {
+    const getter: MobileMoneyHttpGetter = params.httpGet || ((url, init) => fetch(url, init));
+    const res = await getter(plan.url, {
+      method: 'GET',
+      headers: plan.headers,
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (!res.ok) {
+      return {
+        verified: false,
+        error: `Vérification S2S FedaPay refusée (HTTP ${res.status}).`,
+      };
+    }
+    const body = await res.json().catch(() => ({}));
+    const parsed = extractProviderTransactionPayload('fedapay', body);
+    const raw = (parsed.rawStatus || '').toLowerCase();
+    const mappedStatus: 'approved' | 'pending' | 'failed' | 'cancelled' =
+      raw === 'approved' || raw === 'transferred'
+        ? 'approved'
+        : raw === 'canceled' || raw === 'cancelled'
+          ? 'cancelled'
+          : raw === 'declined' || raw === 'failed' || raw === 'expired' || raw === 'reversed' || raw === 'rejected'
+            ? 'failed'
+            : 'pending';
+
+    return {
+      verified: true,
+      status: mappedStatus,
+      rawStatus: raw || undefined,
+      providerTransactionId: parsed.providerTransactionId || cleanTxId,
+      providerReference: parsed.providerReference || cleanTxId,
+      amountFCFA: parsed.amountFCFA,
+      currency: parsed.currency,
+      internalReference: parsed.internalReference,
+      topupId: parsed.topupId,
+      courierUid: parsed.courierUid,
+      customMetadata: parsed.customMetadata,
+    };
+  } catch (err: any) {
+    return {
+      verified: false,
+      error: err?.message || 'Erreur réseau lors de la vérification S2S FedaPay.',
+    };
+  }
+}
+
+// =========================================================================
+// SASPAY — INTÉGRATION OFFICIELLE PAYIN / VERIFY / MY-RATES (Bénin BJ / XOF)
+// Documentation : https://docs.saspay.me/
+// PAYOUT volontairement isolé (liste blanche IP marchand requise).
+// =========================================================================
+
+export interface SasPayConfig {
+  ready: boolean;
+  environment: 'sandbox' | 'live';
+  baseUrl: string;
+  apiKey: string;
+  webhookSecret: string;
+  enabledNetworks: string[];
+  payoutSupported: false;
+  missingEnvVars: string[];
+  invalidReason?: string;
+}
+
+export function evaluateSasPayConfig(
+  env: NodeJS.ProcessEnv = process.env
+): SasPayConfig {
+  const { baseUrl, environment } = resolveSasPayBaseUrl(env);
+  const apiKey = (env.SASPAY_API_KEY || '').trim();
+  const webhookSecret = (env.SASPAY_WEBHOOK_SECRET || '').trim();
+  const enabledNetworks = getSasPayEnabledNetworks(env);
+  const missingEnvVars: string[] = [];
+
+  if (!baseUrl || !/^https:\/\//i.test(baseUrl)) {
+    missingEnvVars.push('SASPAY_API_BASE_URL (HTTPS requis)');
+  }
+  if (!apiKey) {
+    missingEnvVars.push('SASPAY_API_KEY');
+  }
+  if (!webhookSecret || webhookSecret.length < 16) {
+    missingEnvVars.push('SASPAY_WEBHOOK_SECRET (>= 16 caractères)');
+  }
+
+  const ready = missingEnvVars.length === 0;
+  return {
+    ready,
+    environment,
+    baseUrl,
+    apiKey,
+    webhookSecret,
+    enabledNetworks,
+    payoutSupported: false,
+    missingEnvVars,
+    ...(ready
+      ? {}
+      : {
+          invalidReason: `Intégration SasPay non configurée (${missingEnvVars.join(', ')}).`,
+        }),
+  };
+}
+
+export interface SasPayCheckoutCreateResult {
+  ok: boolean;
+  status: number;
+  code?: string;
+  sessionId?: string;
+  providerTransactionId?: string;
+  providerReference?: string;
+  checkoutUrl?: string;
+  environment?: 'sandbox' | 'live';
+  error?: string;
+}
+
+export async function createSasPayCheckoutSessionOnServer(params: {
+  amountFCFA: number;
+  description: string;
+  returnUrl?: string;
+  customerEmail?: string;
+  customerName?: string;
+  metadata: Record<string, string | number | boolean>;
+  env?: NodeJS.ProcessEnv;
+  httpPost?: MobileMoneyHttpPoster;
+}): Promise<SasPayCheckoutCreateResult> {
+  const env = params.env || process.env;
+  const cfg = evaluateSasPayConfig(env);
+  if (!cfg.ready) {
+    return {
+      ok: false,
+      status: 503,
+      code: 'SASPAY_NOT_CONFIGURED',
+      error: cfg.invalidReason || 'SasPay n’est pas encore configuré côté serveur.',
+    };
+  }
+
+  const amountInt = Math.round(Number(params.amountFCFA) || 0);
+  if (!Number.isFinite(amountInt) || amountInt <= 0) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'INVALID_AMOUNT',
+      error: 'Montant XOF invalide pour SasPay.',
+    };
+  }
+
+  const poster: MobileMoneyHttpPoster = params.httpPost || ((url, init) => fetch(url, init));
+  const plan = buildSasPayCheckoutSessionPlan({
+    baseUrl: cfg.baseUrl,
+    apiKey: cfg.apiKey,
+    amountFCFA: amountInt,
+    description: params.description,
+    country: 'BJ',
+    customerEmail: params.customerEmail,
+    customerName: params.customerName,
+    returnUrl: params.returnUrl,
+    metadata: params.metadata,
+  });
+
+  try {
+    const res = await poster(plan.url, {
+      method: 'POST',
+      headers: plan.headers,
+      body: plan.body || '{}',
+      signal: AbortSignal.timeout(15_000),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403) {
+        return {
+          ok: false,
+          status: 502,
+          code: 'SASPAY_AUTH_FAILED',
+          error: 'Authentification SasPay refusée. Vérifiez SASPAY_API_KEY côté serveur.',
+        };
+      }
+      return {
+        ok: false,
+        status: res.status >= 400 && res.status < 500 ? 400 : 502,
+        code: 'SASPAY_CREATE_FAILED',
+        error:
+          typeof body?.message === 'string' && body.message.trim()
+            ? body.message.trim().slice(0, 200)
+            : typeof body?.error === 'string' && body.error.trim()
+              ? body.error.trim().slice(0, 200)
+              : `Création de session SasPay refusée (HTTP ${res.status}).`,
+      };
+    }
+
+    const data = body?.data && typeof body.data === 'object' ? body.data : body;
+    const sessionId =
+      typeof data?.id === 'string' && data.id.trim()
+        ? data.id.trim().slice(0, 128)
+        : undefined;
+    const txId =
+      typeof data?.transaction === 'string' && data.transaction.trim()
+        ? data.transaction.trim().slice(0, 128)
+        : sessionId;
+    const checkoutUrl =
+      typeof data?.checkout_url === 'string' && /^https:\/\//i.test(data.checkout_url.trim())
+        ? data.checkout_url.trim()
+        : undefined;
+
+    if (!sessionId || isSimulatedProviderReference(sessionId)) {
+      return {
+        ok: false,
+        status: 502,
+        code: 'SASPAY_MISSING_SESSION_ID',
+        error: 'SasPay n’a pas retourné d’identifiant de session valide.',
+      };
+    }
+    if (!checkoutUrl) {
+      return {
+        ok: false,
+        status: 502,
+        code: 'SASPAY_MISSING_CHECKOUT_URL',
+        providerTransactionId: txId,
+        error: 'URL de paiement hébergée SasPay (checkout_url) absente ou non HTTPS.',
+      };
+    }
+
+    return {
+      ok: true,
+      status: 201,
+      sessionId,
+      providerTransactionId: txId,
+      providerReference: sessionId,
+      checkoutUrl,
+      environment: cfg.environment,
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      status: 502,
+      code: 'SASPAY_NETWORK_ERROR',
+      error: err?.message || 'Erreur réseau lors de la communication avec SasPay.',
+    };
+  }
+}
+
+export interface SasPayS2sVerifyResult {
+  verified: boolean;
+  status?: 'approved' | 'pending' | 'failed' | 'cancelled';
+  rawStatus?: string;
+  providerTransactionId?: string;
+  providerReference?: string;
+  amountFCFA?: number;
+  currency?: string;
+  internalReference?: string;
+  topupId?: string;
+  orderDocId?: string;
+  courierUid?: string;
+  customMetadata?: Record<string, any>;
+  error?: string;
+}
+
+export async function verifySasPayPaymentS2S(params: {
+  paymentId: string;
+  env?: NodeJS.ProcessEnv;
+  httpGet?: MobileMoneyHttpGetter;
+}): Promise<SasPayS2sVerifyResult> {
+  const env = params.env || process.env;
+  const cfg = evaluateSasPayConfig(env);
+  if (!cfg.apiKey || !cfg.baseUrl || !/^https:\/\//i.test(cfg.baseUrl)) {
+    return {
+      verified: false,
+      error: 'Configuration API SasPay manquante pour la vérification serveur.',
+    };
+  }
+  const cleanId = String(params.paymentId || '').trim();
+  if (!cleanId || isSimulatedProviderReference(cleanId)) {
+    return {
+      verified: false,
+      error: 'Identifiant de paiement SasPay invalide ou simulé.',
+    };
+  }
+
+  const plan = buildSasPayVerifyPaymentPlan({
+    baseUrl: cfg.baseUrl,
+    apiKey: cfg.apiKey,
+    paymentId: cleanId,
+  });
+
+  try {
+    const getter: MobileMoneyHttpGetter = params.httpGet || ((url, init) => fetch(url, init));
+    const res = await getter(plan.url, {
+      method: 'GET',
+      headers: plan.headers,
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (!res.ok) {
+      return {
+        verified: false,
+        error:
+          res.status === 401 || res.status === 403
+            ? 'Authentification SasPay refusée lors de la vérification serveur.'
+            : `Vérification serveur SasPay refusée (HTTP ${res.status}).`,
+      };
+    }
+    const body = await res.json().catch(() => ({}));
+    const parsed = extractProviderTransactionPayload('saspay', body);
+    const raw = (parsed.rawStatus || '').toLowerCase();
+    const mappedStatus: 'approved' | 'pending' | 'failed' | 'cancelled' =
+      raw === 'success' || raw === 'successful' || raw === 'paid' || raw === 'completed' || raw === 'approved'
+        ? 'approved'
+        : raw === 'cancelled' || raw === 'canceled'
+          ? 'cancelled'
+          : raw === 'failed' || raw === 'declined' || raw === 'expired' || raw === 'reversed' || raw === 'rejected'
+            ? 'failed'
+            : 'pending';
+
+    return {
+      verified: true,
+      status: mappedStatus,
+      rawStatus: raw || undefined,
+      providerTransactionId: parsed.providerTransactionId || cleanId,
+      providerReference: parsed.providerReference || cleanId,
+      amountFCFA: parsed.amountFCFA,
+      currency: parsed.currency,
+      internalReference: parsed.internalReference,
+      topupId: parsed.topupId,
+      orderDocId: parsed.orderDocId,
+      courierUid: parsed.courierUid,
+      customMetadata: parsed.customMetadata,
+    };
+  } catch (err: any) {
+    return {
+      verified: false,
+      error: err?.message || 'Erreur réseau lors de la vérification serveur SasPay.',
+    };
+  }
+}
+
+export interface SasPayMerchantRatesResult {
+  ok: boolean;
+  status: number;
+  code?: string;
+  environment?: 'sandbox' | 'live';
+  rates?: Array<Record<string, any>>;
+  error?: string;
+}
+
+/**
+ * Récupère dynamiquement les tarifs personnalisés du compte marchand réel via
+ * GET /api/v1/pricing/my-rates/ (ne fixe jamais de tarif arbitraire).
+ */
+export async function fetchSasPayMerchantRates(params?: {
+  env?: NodeJS.ProcessEnv;
+  httpGet?: MobileMoneyHttpGetter;
+}): Promise<SasPayMerchantRatesResult> {
+  const env = params?.env || process.env;
+  const cfg = evaluateSasPayConfig(env);
+  if (!cfg.apiKey || !cfg.baseUrl || !/^https:\/\//i.test(cfg.baseUrl)) {
+    return {
+      ok: false,
+      status: 503,
+      code: 'SASPAY_NOT_CONFIGURED',
+      error: 'SasPay n’est pas encore configuré côté serveur.',
+    };
+  }
+
+  const plan = buildSasPayPricingRatesPlan({
+    baseUrl: cfg.baseUrl,
+    apiKey: cfg.apiKey,
+  });
+
+  try {
+    const getter: MobileMoneyHttpGetter = params?.httpGet || ((url, init) => fetch(url, init));
+    const res = await getter(plan.url, {
+      method: 'GET',
+      headers: plan.headers,
+      signal: AbortSignal.timeout(12_000),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status === 401 || res.status === 403 ? 502 : res.status,
+        code: res.status === 401 || res.status === 403 ? 'SASPAY_AUTH_FAILED' : 'SASPAY_RATES_FAILED',
+        error:
+          res.status === 401 || res.status === 403
+            ? 'Authentification SasPay refusée lors de la lecture des tarifs.'
+            : `Impossible de récupérer les tarifs SasPay (HTTP ${res.status}).`,
+      };
+    }
+
+    const rawData = body?.data !== undefined ? body.data : body;
+    const list: Array<Record<string, any>> = Array.isArray(rawData)
+      ? rawData
+      : rawData && typeof rawData === 'object'
+        ? [rawData]
+        : [];
+
+    return {
+      ok: true,
+      status: 200,
+      environment: cfg.environment,
+      rates: list,
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      status: 502,
+      code: 'SASPAY_NETWORK_ERROR',
+      error: err?.message || 'Erreur réseau lors de la lecture des tarifs SasPay.',
     };
   }
 }

@@ -10,7 +10,11 @@ import { GoogleMapDelivery } from '../maps/GoogleMapDelivery';
 import { GoogleMapsGroundingAssistant } from '../maps/GoogleMapsGroundingAssistant';
 import { getLiveOrderCourierPosition, isValidGpsCoordinate } from '../../utils/dispatchEngine';
 import { buildOrderedTourStops, evaluateParcelCorridorCompatibility, extractOrderCorridorGeometry, type CorridorOrderGeometry } from '../../utils/corridorBatchEngine';
-import { calculatePostDeliveryCommission } from '../../utils/pricingCalculator';
+import {
+  calculatePostDeliveryCommission,
+  COMMISSION_DEBT_BLOCK_MESSAGE,
+  isCourierBlockedByCommissionDebt,
+} from '../../utils/pricingCalculator';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import {
   calculateDistanceKm,
@@ -474,6 +478,28 @@ export const LivreurMissions: React.FC = () => {
               </div>
             );
           })()}
+
+          {/* Prepaid Commission Debt Block Banner (new missions blocked, active ones remain workable) */}
+          {isCourierBlockedByCommissionDebt(userProfile) && (
+            <div className="p-4 sm:p-5 rounded-3xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-950 dark:text-red-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1 min-w-0">
+                <h3 className="font-extrabold text-sm">Solde de commissions insuffisant</h3>
+                <p className="text-xs leading-relaxed text-red-900 dark:text-red-200">
+                  {COMMISSION_DEBT_BLOCK_MESSAGE}
+                </p>
+                <p className="text-[11px] font-bold font-mono text-red-700 dark:text-red-300">
+                  Commissions dues : {(userProfile?.commissionDebtFCFA ?? 0).toLocaleString('fr-FR')} FCFA
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCurrentView('livreur_wallet')}
+                className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs shrink-0 cursor-pointer"
+              >
+                Recharger mon portefeuille
+              </button>
+            </div>
+          )}
 
           {/* Active Multi-Parcel Tour Summary Bar */}
           {activeCourierOrders.length > 1 && activeTourStops && (
