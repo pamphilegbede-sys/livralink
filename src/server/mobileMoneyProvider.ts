@@ -5,9 +5,6 @@ import type {
   PayoutProviderResult,
 } from './p0Security';
 import {
-  buildFedaPayPayoutPlan,
-  buildFedaPayTransactionCreatePlan,
-  buildFedaPayTransactionTokenPlan,
   buildMtnMomoDisbursementPlan,
   buildProviderVerifyRequestPlan,
   buildSasPayCheckoutSessionPlan,
@@ -18,16 +15,14 @@ import {
   getSasPayEnabledNetworks,
   isBeninPhoneNumber,
   MOBILE_MONEY_PROVIDER_CAPABILITIES,
-  resolveFedaPayBaseUrl,
   resolveSasPayBaseUrl,
 } from './mobileMoneyAdapters';
 
-export type PayoutProviderMode = 'simulator' | 'saspay' | 'fedapay' | 'kkiapay' | 'mtn_momo' | 'wave';
+export type PayoutProviderMode = 'simulator' | 'saspay' | 'kkiapay' | 'mtn_momo' | 'wave';
 export { MOBILE_MONEY_PROVIDER_CAPABILITIES } from './mobileMoneyAdapters';
 
 export const LIVE_MOBILE_MONEY_MODES: readonly PayoutProviderMode[] = [
   'saspay',
-  'fedapay',
   'kkiapay',
   'mtn_momo',
   'wave',
@@ -36,7 +31,6 @@ export const LIVE_MOBILE_MONEY_MODES: readonly PayoutProviderMode[] = [
 const SUPPORTED_MODES = new Set<PayoutProviderMode>([
   'simulator',
   'saspay',
-  'fedapay',
   'kkiapay',
   'mtn_momo',
   'wave',
@@ -73,7 +67,7 @@ export function evaluatePayoutProviderConfig(
       ready: false,
       simulatorForbiddenInProduction: isProduction,
       missingEnvVars: [],
-      invalidReason: `PAYOUT_PROVIDER_MODE non reconnu ("${rawMode}"). Valeurs autorisées : saspay, fedapay, kkiapay, mtn_momo, wave (ou simulator hors production).`,
+      invalidReason: `PAYOUT_PROVIDER_MODE non reconnu ("${rawMode}"). Valeurs autorisées : saspay, kkiapay, mtn_momo, wave (ou simulator hors production).`,
     };
   }
 
@@ -88,7 +82,7 @@ export function evaluatePayoutProviderConfig(
         ready: false,
         simulatorForbiddenInProduction: true,
         missingEnvVars: [
-          'PAYOUT_PROVIDER_MODE (saspay | fedapay | kkiapay | mtn_momo | wave)',
+          'PAYOUT_PROVIDER_MODE (saspay | kkiapay | mtn_momo | wave)',
           'MOBILE_MONEY_API_BASE_URL',
           'MOBILE_MONEY_API_KEY',
           'MOBILE_MONEY_WEBHOOK_SECRET',
@@ -172,7 +166,7 @@ export type MobileMoneyHttpGetter = (
 /**
  * Résout l'adaptateur Mobile Money à utiliser pour les retraits portefeuille.
  * - `simulator` : uniquement autorisé hors production (`test` / `development`). En production, échoue toujours (`outcome: 'failed'`).
- * - Mode PSP réel (`fedapay`, `kkiapay`, `mtn_momo`, `wave`) : échoue de manière fermée (`outcome: 'failed'`)
+ * - Mode PSP réel (`saspay`, `kkiapay`, `mtn_momo`, `wave`) : échoue de manière fermée (`outcome: 'failed'`)
  *   si les variables serveur HTTPS + clé API + secret webhook manquent ; ne simule JAMAIS un paiement réel.
  */
 export function resolvePayoutProviderAdapter(
@@ -252,17 +246,7 @@ export function resolvePayoutProviderAdapter(
     }
 
     let plan;
-    if (mode === 'fedapay') {
-      plan = buildFedaPayPayoutPlan({
-        baseUrl,
-        apiKey,
-        uid: req.uid,
-        amount: req.amount,
-        idempotencyKey: req.idempotencyKey,
-        operator: req.operator,
-        payoutPhone: req.payoutPhone,
-      });
-    } else if (mode === 'mtn_momo') {
+    if (mode === 'mtn_momo') {
       const subKey = (env.MTN_MOMO_SUBSCRIPTION_KEY || '').trim();
       const targetEnv = (env.MTN_MOMO_TARGET_ENVIRONMENT || (String(env.NODE_ENV || '').toLowerCase() === 'production' ? 'mtnbenin' : 'sandbox')).trim();
       if (!subKey) {
@@ -467,7 +451,7 @@ export interface OfficialWebhookVerificationResult {
 /**
  * Vérifie de manière cryptographique (temps constant) et anti-rejeu temporel les webhooks
  * officiels des agrégateurs Mobile Money supportés :
- * - FedaPay (`X-FEDAPAY-SIGNATURE: t=...,s=...`, payload signé `${t}.${rawBody}`)
+ * - SasPay (`X-Webhook-Signature` + `X-Webhook-Timestamp` + `X-Webhook-Event`, payload signé `${t}.${rawBody}`)
  * - Wave (`Wave-Signature: t=...,v1=...`, payload signé `${t}.${rawBody}`)
  * - Kkiapay (`x-kkiapay-secret` + cross-check S2S API recommandé)
  * - MTN MoMo (`x-callback-token` / `x-momo-callback-token` + cross-check S2S API obligatoire)
@@ -495,7 +479,6 @@ export function verifyOfficialMobileMoneyWebhook(params: {
   }
 
   const rawStr = Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : String(rawBody || '');
-  const fedaHeader = readHeader(headers, 'x-fedapay-signature');
   const waveHeader = readHeader(headers, 'wave-signature') || readHeader(headers, 'x-wave-signature');
   const kkiaHeader = readHeader(headers, 'x-kkiapay-secret');
   const momoHeader = readHeader(headers, 'x-momo-callback-token') || readHeader(headers, 'x-callback-token');
@@ -579,9 +562,6 @@ export function verifyOfficialMobileMoneyWebhook(params: {
   if (normalizedMode === 'saspay') {
     return verifySasPayHmac();
   }
-  if (normalizedMode === 'fedapay') {
-    return verifyTimestampedHmac('fedapay', fedaHeader, 's');
-  }
   if (normalizedMode === 'wave') {
     return verifyTimestampedHmac('wave', waveHeader, 'v1');
   }
@@ -614,7 +594,6 @@ export function verifyOfficialMobileMoneyWebhook(params: {
   if (saspayEventHeader || (saspaySigHeader && saspayTimestampHeader)) {
     return verifySasPayHmac();
   }
-  if (fedaHeader) return verifyTimestampedHmac('fedapay', fedaHeader, 's');
   if (waveHeader) return verifyTimestampedHmac('wave', waveHeader, 'v1');
   if (kkiaHeader) {
     if (genericTimestampHeader && !isTimestampWithinTolerance(genericTimestampHeader, nowSeconds, toleranceSeconds)) {
@@ -764,291 +743,6 @@ export async function verifyTransactionWithMobileMoneyApi(params: {
     return {
       verified: false,
       error: err?.message || 'Erreur réseau lors de la vérification serveur auprès du PSP.',
-    };
-  }
-}
-
-export interface FedaPayCollectionConfig {
-  ready: boolean;
-  environment: 'sandbox' | 'live';
-  baseUrl: string;
-  secretKey: string;
-  webhookSecret: string;
-  missingEnvVars: string[];
-  invalidReason?: string;
-}
-
-export function evaluateFedaPayCollectionConfig(
-  env: NodeJS.ProcessEnv = process.env
-): FedaPayCollectionConfig {
-  const { baseUrl, environment } = resolveFedaPayBaseUrl(env);
-  const secretKey = (env.FEDAPAY_SECRET_KEY || env.MOBILE_MONEY_API_KEY || '').trim();
-  const webhookSecret = (env.FEDAPAY_WEBHOOK_SECRET || env.MOBILE_MONEY_WEBHOOK_SECRET || '').trim();
-  const missingEnvVars: string[] = [];
-
-  if (!baseUrl || !/^https:\/\//i.test(baseUrl)) {
-    missingEnvVars.push('FEDAPAY_ENVIRONMENT / FEDAPAY_API_BASE_URL (HTTPS)');
-  }
-  if (!secretKey) {
-    missingEnvVars.push('FEDAPAY_SECRET_KEY');
-  }
-  if (!webhookSecret || webhookSecret.length < 16) {
-    missingEnvVars.push('FEDAPAY_WEBHOOK_SECRET (>= 16 caractères)');
-  }
-
-  const ready = missingEnvVars.length === 0;
-  return {
-    ready,
-    environment,
-    baseUrl,
-    secretKey,
-    webhookSecret,
-    missingEnvVars,
-    ...(ready
-      ? {}
-      : {
-          invalidReason: `Intégration FedaPay non configurée (${missingEnvVars.join(', ')}).`,
-        }),
-  };
-}
-
-export interface FedaPayTransactionCreateResult {
-  ok: boolean;
-  status: number;
-  code?: string;
-  providerTransactionId?: string;
-  providerReference?: string;
-  checkoutUrl?: string;
-  checkoutToken?: string;
-  environment?: 'sandbox' | 'live';
-  error?: string;
-}
-
-export async function createFedaPayTransactionOnServer(params: {
-  amountFCFA: number;
-  description: string;
-  callbackUrl?: string;
-  customerEmail?: string;
-  customerName?: string;
-  customerPhone?: string;
-  customMetadata: Record<string, string | number | boolean>;
-  idempotencyKey?: string;
-  env?: NodeJS.ProcessEnv;
-  httpPost?: MobileMoneyHttpPoster;
-}): Promise<FedaPayTransactionCreateResult> {
-  const env = params.env || process.env;
-  const cfg = evaluateFedaPayCollectionConfig(env);
-  if (!cfg.ready) {
-    return {
-      ok: false,
-      status: 503,
-      code: 'FEDAPAY_NOT_CONFIGURED',
-      error: cfg.invalidReason || 'FedaPay non configuré côté serveur.',
-    };
-  }
-
-  const amountInt = Math.round(Number(params.amountFCFA) || 0);
-  if (!Number.isFinite(amountInt) || amountInt <= 0) {
-    return {
-      ok: false,
-      status: 400,
-      code: 'INVALID_AMOUNT',
-      error: 'Montant XOF invalide pour FedaPay.',
-    };
-  }
-
-  const poster: MobileMoneyHttpPoster = params.httpPost || ((url, init) => fetch(url, init));
-  const createPlan = buildFedaPayTransactionCreatePlan({
-    baseUrl: cfg.baseUrl,
-    apiKey: cfg.secretKey,
-    amountFCFA: amountInt,
-    description: params.description,
-    callbackUrl: params.callbackUrl,
-    customerEmail: params.customerEmail,
-    customerName: params.customerName,
-    customerPhone: params.customerPhone,
-    customMetadata: params.customMetadata,
-    idempotencyKey: params.idempotencyKey,
-  });
-
-  try {
-    const createRes = await poster(createPlan.url, {
-      method: 'POST',
-      headers: createPlan.headers,
-      body: createPlan.body || '{}',
-      signal: AbortSignal.timeout(15_000),
-    });
-    const createBody = await createRes.json().catch(() => ({}));
-    if (!createRes.ok) {
-      return {
-        ok: false,
-        status: createRes.status >= 400 && createRes.status < 500 ? 400 : 502,
-        code: 'FEDAPAY_CREATE_FAILED',
-        error:
-          typeof createBody?.message === 'string' && createBody.message.trim()
-            ? createBody.message.trim().slice(0, 200)
-            : `Création de transaction FedaPay refusée (HTTP ${createRes.status}).`,
-      };
-    }
-
-    const parsedTx = extractProviderTransactionPayload('fedapay', createBody);
-    const txId = parsedTx.providerTransactionId;
-    if (!txId || isSimulatedProviderReference(txId)) {
-      return {
-        ok: false,
-        status: 502,
-        code: 'FEDAPAY_MISSING_TX_ID',
-        error: 'FedaPay n’a pas retourné d’identifiant de transaction valide.',
-      };
-    }
-
-    const tokenPlan = buildFedaPayTransactionTokenPlan({
-      baseUrl: cfg.baseUrl,
-      apiKey: cfg.secretKey,
-      transactionId: txId,
-    });
-    const tokenRes = await poster(tokenPlan.url, {
-      method: 'POST',
-      headers: tokenPlan.headers,
-      body: tokenPlan.body || '{}',
-      signal: AbortSignal.timeout(12_000),
-    });
-    const tokenBody = await tokenRes.json().catch(() => ({}));
-    if (!tokenRes.ok) {
-      return {
-        ok: false,
-        status: 502,
-        code: 'FEDAPAY_TOKEN_FAILED',
-        providerTransactionId: txId,
-        error: `Impossible de générer le lien de paiement FedaPay (HTTP ${tokenRes.status}).`,
-      };
-    }
-
-    const checkoutToken =
-      typeof tokenBody?.token === 'string' && tokenBody.token.trim()
-        ? tokenBody.token.trim()
-        : undefined;
-    const checkoutUrl =
-      typeof tokenBody?.url === 'string' && /^https:\/\//i.test(tokenBody.url.trim())
-        ? tokenBody.url.trim()
-        : undefined;
-
-    if (!checkoutUrl) {
-      return {
-        ok: false,
-        status: 502,
-        code: 'FEDAPAY_MISSING_CHECKOUT_URL',
-        providerTransactionId: txId,
-        error: 'Lien de paiement FedaPay absent ou non HTTPS.',
-      };
-    }
-
-    return {
-      ok: true,
-      status: 201,
-      providerTransactionId: txId,
-      providerReference: parsedTx.providerReference || txId,
-      checkoutUrl,
-      checkoutToken,
-      environment: cfg.environment,
-    };
-  } catch (err: any) {
-    return {
-      ok: false,
-      status: 502,
-      code: 'FEDAPAY_NETWORK_ERROR',
-      error: err?.message || 'Erreur réseau lors de la communication avec FedaPay.',
-    };
-  }
-}
-
-export interface FedaPayS2sVerifyResult {
-  verified: boolean;
-  status?: 'approved' | 'pending' | 'failed' | 'cancelled';
-  rawStatus?: string;
-  providerTransactionId?: string;
-  providerReference?: string;
-  amountFCFA?: number;
-  currency?: string;
-  internalReference?: string;
-  topupId?: string;
-  courierUid?: string;
-  customMetadata?: Record<string, any>;
-  error?: string;
-}
-
-export async function verifyFedaPayTransactionS2S(params: {
-  providerTransactionId: string;
-  env?: NodeJS.ProcessEnv;
-  httpGet?: MobileMoneyHttpGetter;
-}): Promise<FedaPayS2sVerifyResult> {
-  const env = params.env || process.env;
-  const cfg = evaluateFedaPayCollectionConfig(env);
-  if (!cfg.secretKey || !cfg.baseUrl || !/^https:\/\//i.test(cfg.baseUrl)) {
-    return {
-      verified: false,
-      error: 'Configuration API FedaPay manquante pour la vérification S2S.',
-    };
-  }
-  const cleanTxId = String(params.providerTransactionId || '').trim();
-  if (!cleanTxId || isSimulatedProviderReference(cleanTxId)) {
-    return {
-      verified: false,
-      error: 'Identifiant de transaction FedaPay invalide ou simulé.',
-    };
-  }
-
-  const plan = buildProviderVerifyRequestPlan({
-    mode: 'fedapay',
-    baseUrl: cfg.baseUrl,
-    apiKey: cfg.secretKey,
-    providerReference: cleanTxId,
-    resourceType: 'transaction',
-    env,
-  });
-
-  try {
-    const getter: MobileMoneyHttpGetter = params.httpGet || ((url, init) => fetch(url, init));
-    const res = await getter(plan.url, {
-      method: 'GET',
-      headers: plan.headers,
-      signal: AbortSignal.timeout(12_000),
-    });
-    if (!res.ok) {
-      return {
-        verified: false,
-        error: `Vérification S2S FedaPay refusée (HTTP ${res.status}).`,
-      };
-    }
-    const body = await res.json().catch(() => ({}));
-    const parsed = extractProviderTransactionPayload('fedapay', body);
-    const raw = (parsed.rawStatus || '').toLowerCase();
-    const mappedStatus: 'approved' | 'pending' | 'failed' | 'cancelled' =
-      raw === 'approved' || raw === 'transferred'
-        ? 'approved'
-        : raw === 'canceled' || raw === 'cancelled'
-          ? 'cancelled'
-          : raw === 'declined' || raw === 'failed' || raw === 'expired' || raw === 'reversed' || raw === 'rejected'
-            ? 'failed'
-            : 'pending';
-
-    return {
-      verified: true,
-      status: mappedStatus,
-      rawStatus: raw || undefined,
-      providerTransactionId: parsed.providerTransactionId || cleanTxId,
-      providerReference: parsed.providerReference || cleanTxId,
-      amountFCFA: parsed.amountFCFA,
-      currency: parsed.currency,
-      internalReference: parsed.internalReference,
-      topupId: parsed.topupId,
-      courierUid: parsed.courierUid,
-      customMetadata: parsed.customMetadata,
-    };
-  } catch (err: any) {
-    return {
-      verified: false,
-      error: err?.message || 'Erreur réseau lors de la vérification S2S FedaPay.',
     };
   }
 }

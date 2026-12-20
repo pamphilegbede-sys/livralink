@@ -185,9 +185,9 @@ function readRepoFile(relPath: string): string {
   return fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf8');
 }
 
-function signFedapayPayload(secret: string, rawBody: string, tsSec: number): string {
+function signWavePayload(secret: string, rawBody: string, tsSec: number): string {
   const sig = crypto.createHmac('sha256', secret).update(`${tsSec}.${rawBody}`, 'utf8').digest('hex');
-  return `t=${tsSec},s=${sig}`;
+  return `t=${tsSec},v1=${sig}`;
 }
 
 test('P0-3 & P0-4: firestore.rules blocks deactivated admins and enforces strictly guarded KYC/target courier claiming', () => {
@@ -395,28 +395,45 @@ test('P0-5 & P0-8: atomic admin assign/reassign/cancel, RBAC, tour cleanup, and 
   }
 });
 
-test('P0-6: payout webhook enforces currency XOF, mandatory amount, valid state transition, and S2S lookup', async () => {
+test('P0-6: payout webhook enforces currency XOF, mandatory amount, valid state transition, S2S lookup, and rejects retired FedaPay', async () => {
   const db = createMockDb();
-  const secret = 'test-fedapay-secret-p06';
+  const secret = 'test-wave-secret-p06-secure';
   const nowSec = Math.floor(Date.now() / 1000);
   const idemId = 'idem_p06_locked';
   db.docs.set(`payout_idempotency/${idemId}`, {
     uid: 'courier_p06',
     reservedAmount: 5000,
     status: 'locked',
-    providerReference: 'FDP_REF_LOCKED',
+    providerReference: 'WAVE_REF_LOCKED',
   });
+
+  // Retired FedaPay webhook MUST be rejected even with a matching HMAC signature
+  const retiredRaw = JSON.stringify({
+    event: 'payout.succeeded',
+    id: 'evt_retired_feda',
+    data: { reference: 'WAVE_REF_LOCKED', currency: 'XOF', amount: 5000, status: 'succeeded' },
+  });
+  const retiredSig = `t=${nowSec},s=${crypto.createHmac('sha256', secret).update(`${nowSec}.${retiredRaw}`, 'utf8').digest('hex')}`;
+  const retiredRes = await handleMobileMoneyWebhook(db as any, {
+    rawBody: Buffer.from(retiredRaw),
+    headers: { 'x-fedapay-signature': retiredSig },
+    env: { NODE_ENV: 'production', PAYOUT_PROVIDER_MODE: 'wave', MOBILE_MONEY_WEBHOOK_SECRET: secret },
+    nowMs: nowSec * 1000,
+  });
+  assert.equal(retiredRes.ok, false);
+  assert.equal(retiredRes.status, 401);
+  assert.equal(retiredRes.code, 'INVALID_WEBHOOK_SIGNATURE');
 
   // Missing currency -> 422
   const noCurrencyRaw = JSON.stringify({
     event: 'payout.succeeded',
     id: 'evt_no_cur',
-    data: { reference: 'FDP_REF_LOCKED', amount: 5000, status: 'succeeded' },
+    data: { reference: 'WAVE_REF_LOCKED', amount: 5000, status: 'succeeded' },
   });
   const noCurRes = await handleMobileMoneyWebhook(db as any, {
     rawBody: Buffer.from(noCurrencyRaw),
-    headers: { 'x-fedapay-signature': signFedapayPayload(secret, noCurrencyRaw, nowSec) },
-    env: { NODE_ENV: 'production', PAYOUT_PROVIDER_MODE: 'fedapay', MOBILE_MONEY_WEBHOOK_SECRET: secret },
+    headers: { 'wave-signature': signWavePayload(secret, noCurrencyRaw, nowSec) },
+    env: { NODE_ENV: 'production', PAYOUT_PROVIDER_MODE: 'wave', MOBILE_MONEY_WEBHOOK_SECRET: secret },
     nowMs: nowSec * 1000,
   });
   assert.equal(noCurRes.ok, false);
@@ -427,12 +444,12 @@ test('P0-6: payout webhook enforces currency XOF, mandatory amount, valid state 
   const noAmountRaw = JSON.stringify({
     event: 'payout.succeeded',
     id: 'evt_no_amt',
-    data: { reference: 'FDP_REF_LOCKED', currency: 'XOF', status: 'succeeded' },
+    data: { reference: 'WAVE_REF_LOCKED', currency: 'XOF', status: 'succeeded' },
   });
   const noAmtRes = await handleMobileMoneyWebhook(db as any, {
     rawBody: Buffer.from(noAmountRaw),
-    headers: { 'x-fedapay-signature': signFedapayPayload(secret, noAmountRaw, nowSec) },
-    env: { NODE_ENV: 'production', PAYOUT_PROVIDER_MODE: 'fedapay', MOBILE_MONEY_WEBHOOK_SECRET: secret },
+    headers: { 'wave-signature': signWavePayload(secret, noAmountRaw, nowSec) },
+    env: { NODE_ENV: 'production', PAYOUT_PROVIDER_MODE: 'wave', MOBILE_MONEY_WEBHOOK_SECRET: secret },
     nowMs: nowSec * 1000,
   });
   assert.equal(noAmtRes.ok, false);
@@ -443,12 +460,12 @@ test('P0-6: payout webhook enforces currency XOF, mandatory amount, valid state 
   const lockedRaw = JSON.stringify({
     event: 'payout.succeeded',
     id: 'evt_locked',
-    data: { reference: 'FDP_REF_LOCKED', currency: 'XOF', amount: 5000, status: 'succeeded' },
+    data: { reference: 'WAVE_REF_LOCKED', currency: 'XOF', amount: 5000, status: 'succeeded' },
   });
   const lockedRes = await handleMobileMoneyWebhook(db as any, {
     rawBody: Buffer.from(lockedRaw),
-    headers: { 'x-fedapay-signature': signFedapayPayload(secret, lockedRaw, nowSec) },
-    env: { NODE_ENV: 'production', PAYOUT_PROVIDER_MODE: 'fedapay', MOBILE_MONEY_WEBHOOK_SECRET: secret },
+    headers: { 'wave-signature': signWavePayload(secret, lockedRaw, nowSec) },
+    env: { NODE_ENV: 'production', PAYOUT_PROVIDER_MODE: 'wave', MOBILE_MONEY_WEBHOOK_SECRET: secret },
     nowMs: nowSec * 1000,
   });
   assert.equal(lockedRes.ok, false);

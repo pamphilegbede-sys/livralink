@@ -42,8 +42,6 @@ import {
 
 process.env.NODE_ENV = 'test';
 
-const FEDAPAY_TEST_SECRET = 'sk_sandbox_test_key_0123456789abcdef';
-const FEDAPAY_WEBHOOK_SECRET = 'whsec_test_fedapay_secret_0123456789';
 const TEST_HMAC_SECRET = 'livralink-commission-test-hmac-secret-0123456789abcdef';
 
 const SASPAY_TEST_API_KEY = 'sp_test_key_0123456789abcdef';
@@ -55,13 +53,6 @@ const SASPAY_ENV: NodeJS.ProcessEnv = {
   SASPAY_API_BASE_URL: 'https://sandbox-api.saspay.me/api/v1',
   SASPAY_API_KEY: SASPAY_TEST_API_KEY,
   SASPAY_WEBHOOK_SECRET: SASPAY_WEBHOOK_SECRET,
-};
-
-const FEDAPAY_ENV: NodeJS.ProcessEnv = {
-  NODE_ENV: 'test',
-  FEDAPAY_ENVIRONMENT: 'sandbox',
-  FEDAPAY_SECRET_KEY: FEDAPAY_TEST_SECRET,
-  FEDAPAY_WEBHOOK_SECRET: FEDAPAY_WEBHOOK_SECRET,
 };
 
 /**
@@ -727,8 +718,8 @@ test('Top-up validation, SasPay initiation, idempotency, S2S verification, FIFO 
   assert.equal(overview.saspay.payoutSupported, false);
 });
 
-test('FedaPay webhook signature verification, anti-replay, real payload extraction, and reconciliation', async () => {
-  const realWebhookPayload = {
+test('FedaPay permanent removal: webhooks rejected, zero HTTP calls, historical records read-only, no auto-credit', async () => {
+  const retiredPayload = {
     name: 'transaction.approved',
     entity: {
       id: 555001,
@@ -738,86 +729,208 @@ test('FedaPay webhook signature verification, anti-replay, real payload extracti
       currency: { iso: 'XOF' },
       custom_metadata: {
         operationType: 'commission_topup',
-        topupId: 'cwtop_test_1',
-        internalReference: 'CW-TEST-1',
-        courierUid: 'courier_rec',
+        topupId: 'cwtop_legacy_pending',
+        internalReference: 'CW-LEG-PEND',
+        courierUid: 'courier_legacy',
       },
     },
   };
-  const rawBody = JSON.stringify(realWebhookPayload);
-  const validSig = signFedaPayHeader(rawBody, FEDAPAY_WEBHOOK_SECRET);
-  const validCheck = verifyOfficialMobileMoneyWebhook({
-    configuredMode: 'fedapay',
-    rawBody,
-    headers: { 'x-fedapay-signature': validSig },
-    secret: FEDAPAY_WEBHOOK_SECRET,
-  });
-  assert.equal(validCheck.valid, true);
+  const rawBody = JSON.stringify(retiredPayload);
+  const forgedFedaSig = signFedaPayHeader(rawBody, SASPAY_WEBHOOK_SECRET);
 
-  // Tampered signature MUST be rejected
-  const badCheck = verifyOfficialMobileMoneyWebhook({
-    configuredMode: 'fedapay',
-    rawBody,
-    headers: { 'x-fedapay-signature': 't=9999999999,s=deadbeef' },
-    secret: FEDAPAY_WEBHOOK_SECRET,
-  });
-  assert.equal(badCheck.valid, false);
+  // 1. Even with matching HMAC secret, FedaPay webhook header/mode MUST be rejected
+  for (const mode of ['fedapay', 'saspay', 'simulator']) {
+    const check = verifyOfficialMobileMoneyWebhook({
+      configuredMode: mode,
+      rawBody,
+      headers: { 'x-fedapay-signature': forgedFedaSig },
+      secret: SASPAY_WEBHOOK_SECRET,
+    });
+    assert.equal(check.valid, false);
+  }
 
-  // Replayed old timestamp MUST be rejected
-  const staleSig = signFedaPayHeader(rawBody, FEDAPAY_WEBHOOK_SECRET, Math.floor(Date.now() / 1000) - 3600);
-  const staleCheck = verifyOfficialMobileMoneyWebhook({
-    configuredMode: 'fedapay',
-    rawBody,
-    headers: { 'x-fedapay-signature': staleSig },
-    secret: FEDAPAY_WEBHOOK_SECRET,
-  });
-  assert.equal(staleCheck.valid, false);
+  // 2. Payload extraction does not recognize legacy FedaPay v1/transaction envelopes
+  const extracted = extractProviderTransactionPayload('fedapay', retiredPayload);
+  assert.equal(extracted.providerTransactionId, undefined);
+  assert.equal(extracted.topupId, undefined);
 
-  // Payload extraction parses real FedaPay shape
-  const extracted = extractProviderTransactionPayload('fedapay', realWebhookPayload);
-  assert.equal(extracted.providerTransactionId, '555001');
-  assert.equal(extracted.currency, 'XOF');
-  assert.equal(extracted.amountFCFA, 2000);
-  assert.equal(extracted.customMetadata?.operationType, 'commission_topup');
-  assert.equal(extracted.topupId, 'cwtop_test_1');
-  assert.equal(extracted.courierUid, 'courier_rec');
-
-  // Reconciliation confirms stuck pending topup strictly via S2S
+  // 3. New commission top-up ALWAYS uses SasPay even if caller passes extra provider field
   const db = new InMemoryFirestore();
-  await db.doc('users/courier_rec').set({
-    uid: 'courier_rec',
+  await db.doc('users/courier_legacy').set({
+    uid: 'courier_legacy',
     role: 'livreur',
-    commissionWalletBalanceFCFA: 0,
+    email: 'legacy-courier@livralink.bj',
+    commissionWalletBalanceFCFA: 500,
     commissionDebtFCFA: 0,
     commissionBlocked: false,
   });
-  await db.doc(`${COMMISSION_COLLECTIONS.TOPUPS}/cwtop_test_1`).set({
-    id: 'cwtop_test_1',
-    uid: 'courier_rec',
-    amountFCFA: 2000,
-    currency: 'XOF',
-    provider: 'fedapay',
-    status: 'pending',
-    internalReference: 'CW-TEST-1',
-    providerTransactionId: '555001',
-    createdAt: Date.now() - 10_000,
-    updatedAt: Date.now() - 10_000,
-  });
 
-  const rec = await reconcilePendingCommissionTopups(db, {
-    env: FEDAPAY_ENV,
-    httpGet: async () => new Response(JSON.stringify({ 'v1/transaction': realWebhookPayload.entity }), { status: 200 }),
+  const newTopup = await initiateCommissionTopup(db, {
+    courierUid: 'courier_legacy',
+    amountFCFA: 1000,
+    idempotencyKey: 'idem_must_use_saspay',
+    env: SASPAY_ENV,
+    httpPost: async (url: string) => {
+      assert.equal(url.includes('fedapay'), false);
+      assert.equal(url, 'https://sandbox-api.saspay.me/api/v1/checkout-sessions/');
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            id: 'cs_sp_only',
+            transaction: 'tx_sp_only',
+            status: 'PENDING',
+            checkout_url: 'https://pay.saspay.me/checkout/cs_sp_only',
+          },
+        }),
+        { status: 201 }
+      );
+    },
+    ...( { provider: 'fedapay' } as Record<string, unknown> ),
+  } as any);
+  assert.equal(newTopup.ok, true);
+  assert.equal(newTopup.topup?.provider, 'saspay');
+
+  // 4. Historical approved FedaPay record stays readable with 0 external calls & unchanged fields
+  const approvedLegacyDoc = {
+    id: 'cwtop_legacy_approved',
+    uid: 'courier_legacy',
+    amountFCFA: 3000,
+    currency: 'XOF' as const,
+    provider: 'fedapay' as const,
+    status: 'approved' as const,
+    internalReference: 'CW-LEG-APP',
+    providerTransactionId: '555000',
+    creditedWalletAmountFCFA: 3000,
+    settledDebtAmountFCFA: 0,
+    settledDebtIds: [],
+    createdAt: Date.now() - 86_400_000,
+    updatedAt: Date.now() - 86_400_000,
+  };
+  await db.doc(`${COMMISSION_COLLECTIONS.TOPUPS}/cwtop_legacy_approved`).set(approvedLegacyDoc);
+
+  // 5. Historical unreconciled pending FedaPay record triggers 0 HTTP calls, 0 auto-credits, stays unchanged
+  const pendingLegacyDoc = {
+    id: 'cwtop_legacy_pending',
+    uid: 'courier_legacy',
+    amountFCFA: 2000,
+    currency: 'XOF' as const,
+    provider: 'fedapay' as const,
+    status: 'pending' as const,
+    internalReference: 'CW-LEG-PEND',
+    providerTransactionId: '555001',
+    createdAt: Date.now() - 40_000,
+    updatedAt: Date.now() - 40_000,
+  };
+  await db.doc(`${COMMISSION_COLLECTIONS.TOPUPS}/cwtop_legacy_pending`).set(pendingLegacyDoc);
+
+  let httpCallCount = 0;
+  const forbidHttp = async () => {
+    httpCallCount += 1;
+    throw new Error('Zero HTTP requests allowed for retired FedaPay archives');
+  };
+
+  const approvedRead = await verifyAndCreditCommissionTopup(db, {
+    topupId: 'cwtop_legacy_approved',
+    callerUid: 'courier_legacy',
+    env: SASPAY_ENV,
+    httpGet: forbidHttp,
   });
-  assert.equal(rec.checked, 1);
-  assert.equal(rec.approved, 1);
-  assert.equal((await db.doc('users/courier_rec').get()).data()!.commissionWalletBalanceFCFA, 2000);
+  assert.equal(approvedRead.ok, true);
+  assert.equal(approvedRead.duplicate, true);
+  assert.equal(approvedRead.topup?.provider, 'fedapay');
+  assert.equal(approvedRead.topup?.amountFCFA, 3000);
+  assert.equal(httpCallCount, 0);
+
+  const pendingAttempt = await verifyAndCreditCommissionTopup(db, {
+    topupId: 'cwtop_legacy_pending',
+    callerUid: 'courier_legacy',
+    env: SASPAY_ENV,
+    httpGet: forbidHttp,
+  });
+  assert.equal(pendingAttempt.ok, false);
+  assert.equal(pendingAttempt.status, 409);
+  assert.equal(pendingAttempt.code, 'LEGACY_PROVIDER_RECONCILIATION_REQUIRED');
+  assert.equal(httpCallCount, 0);
+
+  // Reconciliation skips retired FedaPay record cleanly without external calls or auto-credit
+  const legacyOnlyDb = new InMemoryFirestore();
+  await legacyOnlyDb.doc('users/courier_legacy').set({
+    uid: 'courier_legacy',
+    role: 'livreur',
+    email: 'legacy-courier@livralink.bj',
+    commissionWalletBalanceFCFA: 500,
+    commissionDebtFCFA: 0,
+    commissionBlocked: false,
+  });
+  await legacyOnlyDb.doc(`${COMMISSION_COLLECTIONS.TOPUPS}/cwtop_legacy_pending`).set(pendingLegacyDoc);
+
+  const rec = await reconcilePendingCommissionTopups(legacyOnlyDb, {
+    env: SASPAY_ENV,
+    httpGet: forbidHttp,
+  });
+  assert.equal(rec.checked, 0);
+  assert.equal(rec.approved, 0);
+  assert.equal(rec.legacySkipped.length, 1);
+  assert.equal(rec.legacySkipped[0].topupId, 'cwtop_legacy_pending');
+  assert.equal(rec.legacySkipped[0].provider, 'fedapay');
+  assert.equal(httpCallCount, 0);
+
+  // Courier balance and persisted historical records remain completely untouched
+  assert.equal((await db.doc('users/courier_legacy').get()).data()!.commissionWalletBalanceFCFA, 500);
+  assert.equal((await legacyOnlyDb.doc('users/courier_legacy').get()).data()!.commissionWalletBalanceFCFA, 500);
+  assert.deepEqual(
+    (await db.doc(`${COMMISSION_COLLECTIONS.TOPUPS}/cwtop_legacy_approved`).get()).data(),
+    approvedLegacyDoc
+  );
+  assert.deepEqual(
+    (await db.doc(`${COMMISSION_COLLECTIONS.TOPUPS}/cwtop_legacy_pending`).get()).data(),
+    pendingLegacyDoc
+  );
+  assert.deepEqual(
+    (await legacyOnlyDb.doc(`${COMMISSION_COLLECTIONS.TOPUPS}/cwtop_legacy_pending`).get()).data(),
+    pendingLegacyDoc
+  );
+
+  // Summary & Admin overview expose read-only historical archive flags without mutating DB docs
+  const summary = await getCourierCommissionWalletSummary(db, 'courier_legacy', SASPAY_ENV);
+  const legacyInSummary = summary.topups.find((t: any) => t.id === 'cwtop_legacy_pending');
+  assert.equal(legacyInSummary?.provider, 'fedapay');
+  assert.equal(legacyInSummary?.legacyHistorical, true);
+  assert.equal(legacyInSummary?.requiresManualReconciliation, true);
+
+  const overview = await getAdminCommissionOverview(db, SASPAY_ENV);
+  const legacyInAdmin = overview.recentTopups.find((t: any) => t.id === 'cwtop_legacy_pending');
+  assert.equal(legacyInAdmin?.provider, 'fedapay');
+  assert.equal(legacyInAdmin?.legacyHistorical, true);
+  assert.equal(legacyInAdmin?.requiresManualReconciliation, true);
 });
 
-test('resolvePayoutProviderAdapter never treats HTTP 2xx pending/failed as succeeded', async () => {
-  const liveEnv: NodeJS.ProcessEnv = {
+test('resolvePayoutProviderAdapter never treats HTTP 2xx pending/failed as succeeded and blocks retired FedaPay', async () => {
+  const retiredEnv: NodeJS.ProcessEnv = {
     NODE_ENV: 'production',
     PAYOUT_PROVIDER_MODE: 'fedapay',
-    MOBILE_MONEY_API_BASE_URL: 'https://api.example-psp.test/v1',
+    MOBILE_MONEY_API_BASE_URL: 'https://api.fedapay.com/v1',
+    MOBILE_MONEY_API_KEY: 'live_key_123',
+    MOBILE_MONEY_WEBHOOK_SECRET: 'webhook_hmac_secret_123456',
+  };
+  const retiredAdapter = resolvePayoutProviderAdapter(retiredEnv, async () => {
+    throw new Error('Must never call HTTP for retired FedaPay');
+  });
+  const retiredRes = await retiredAdapter({
+    uid: 'u1',
+    amount: 1000,
+    operator: 'mtn',
+    payoutPhone: '+22997001122',
+    idempotencyKey: 'k0',
+  });
+  assert.equal(retiredRes.outcome, 'failed');
+  assert.equal(retiredRes.isSimulatedProvider, false);
+
+  const liveEnv: NodeJS.ProcessEnv = {
+    NODE_ENV: 'production',
+    PAYOUT_PROVIDER_MODE: 'wave',
+    MOBILE_MONEY_API_BASE_URL: 'https://api.example-psp.test',
     MOBILE_MONEY_API_KEY: 'live_key_123',
     MOBILE_MONEY_WEBHOOK_SECRET: 'webhook_hmac_secret_123456',
   };
@@ -828,8 +941,8 @@ test('resolvePayoutProviderAdapter never treats HTTP 2xx pending/failed as succe
   const pendingRes = await pendingAdapter({
     uid: 'u1',
     amount: 1000,
-    operator: 'mtn',
-    payoutPhone: '+22997001122',
+    operator: 'wave',
+    payoutPhone: '+221770001122',
     idempotencyKey: 'k1',
   });
   assert.equal(pendingRes.outcome, 'uncertain');
@@ -840,8 +953,8 @@ test('resolvePayoutProviderAdapter never treats HTTP 2xx pending/failed as succe
   const failedRes = await failedAdapter({
     uid: 'u1',
     amount: 1000,
-    operator: 'mtn',
-    payoutPhone: '+22997001122',
+    operator: 'wave',
+    payoutPhone: '+221770001122',
     idempotencyKey: 'k2',
   });
   assert.equal(failedRes.outcome, 'failed');
@@ -852,8 +965,8 @@ test('resolvePayoutProviderAdapter never treats HTTP 2xx pending/failed as succe
   const paidRes = await paidAdapter({
     uid: 'u1',
     amount: 1000,
-    operator: 'mtn',
-    payoutPhone: '+22997001122',
+    operator: 'wave',
+    payoutPhone: '+221770001122',
     idempotencyKey: 'k3',
   });
   assert.equal(paidRes.outcome, 'succeeded');

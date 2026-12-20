@@ -3,13 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  buildFedaPayPayoutPlan,
   buildMtnMomoDisbursementPlan,
   buildProviderVerifyRequestPlan,
   buildWavePayoutPlan,
   deriveDeterministicUuidV4,
   extractProviderTransactionPayload,
-  mapOperatorToFedaPayMode,
   MOBILE_MONEY_PROVIDER_CAPABILITIES,
   normalizeBeninE164Phone,
   normalizeBeninPhoneDigits,
@@ -38,103 +36,79 @@ function readPngDimensions(filePath: string): { validMagic: boolean; width: numb
 }
 
 describe('Mobile Money Provider-Specific Adapters (Benin XOF)', () => {
-  it('exposes official capability matrix for all 4 PSP adapters', () => {
-    assert.equal(MOBILE_MONEY_PROVIDER_CAPABILITIES.fedapay.availableInBenin, true);
-    assert.equal(MOBILE_MONEY_PROVIDER_CAPABILITIES.fedapay.supportsDirectPayout, true);
+  it('exposes official capability matrix for active PSP adapters only (FedaPay permanently removed)', () => {
+    assert.equal(MOBILE_MONEY_PROVIDER_CAPABILITIES.saspay.availableInBenin, true);
+    assert.equal(MOBILE_MONEY_PROVIDER_CAPABILITIES.saspay.supportsCollection, true);
+    assert.equal(MOBILE_MONEY_PROVIDER_CAPABILITIES.saspay.supportsDirectPayout, false);
+    assert.equal(MOBILE_MONEY_PROVIDER_CAPABILITIES.saspay.currency, 'XOF');
     assert.equal(MOBILE_MONEY_PROVIDER_CAPABILITIES.kkiapay.availableInBenin, true);
     assert.equal(MOBILE_MONEY_PROVIDER_CAPABILITIES.kkiapay.supportsDirectPayout, false);
     assert.equal(MOBILE_MONEY_PROVIDER_CAPABILITIES.mtn_momo.availableInBenin, true);
     assert.equal(MOBILE_MONEY_PROVIDER_CAPABILITIES.mtn_momo.supportsDirectPayout, true);
     assert.equal(MOBILE_MONEY_PROVIDER_CAPABILITIES.wave.availableInBenin, false);
-    assert.equal(MOBILE_MONEY_PROVIDER_CAPABILITIES.fedapay.currency, 'XOF');
+    assert.equal('fedapay' in (MOBILE_MONEY_PROVIDER_CAPABILITIES as Record<string, unknown>), false);
   });
 
-  it('normalizes Benin phone numbers and maps operators to FedaPay modes', () => {
+  it('normalizes Benin phone numbers and permanently rejects retired FedaPay mode', async () => {
     assert.equal(normalizeBeninPhoneDigits('97 00 11 22'), '22997001122');
     assert.equal(normalizeBeninE164Phone('0197001122'), '+2290197001122');
-    assert.equal(mapOperatorToFedaPayMode('MTN MoMo'), 'mtn_open');
-    assert.equal(mapOperatorToFedaPayMode('Moov Flooz'), 'moov');
-    assert.equal(mapOperatorToFedaPayMode('Celtiis Cash'), 'sbin');
-  });
 
-  it('builds FedaPay payout & S2S verify plans matching official contract', async () => {
-    const plan = buildFedaPayPayoutPlan({
-      baseUrl: 'https://api.fedapay.com/v1/',
-      apiKey: 'sk_live_test',
-      uid: 'courier_1',
-      amount: 12500.4,
-      idempotencyKey: 'wd_feda_001',
-      operator: 'Moov Money',
-      payoutPhone: '97001122',
+    const fedaEval = evaluatePayoutProviderConfig({
+      ...BASE_LIVE_ENV,
+      PAYOUT_PROVIDER_MODE: 'fedapay',
+      MOBILE_MONEY_API_BASE_URL: 'https://api.fedapay.com/v1',
     });
-    assert.equal(plan.url, 'https://api.fedapay.com/v1/payouts');
-    assert.equal(plan.method, 'POST');
-    assert.equal(plan.headers['Authorization'], 'Bearer sk_live_test');
-    const parsedBody = JSON.parse(plan.body || '{}');
-    assert.equal(parsedBody.amount, 12500);
-    assert.equal(parsedBody.currency.iso, 'XOF');
-    assert.equal(parsedBody.mode, 'moov');
-    assert.equal(parsedBody.customer.phone_number.number, '+22997001122');
+    assert.equal(fedaEval.ready, false);
+    assert.equal(fedaEval.liveConfigured, false);
+    assert.match(fedaEval.invalidReason || '', /non reconnu/i);
 
-    const extracted = extractProviderTransactionPayload('fedapay', {
-      'v1/payout': {
-        id: '987654',
-        status: 'sent',
-        amount: 12500,
-        currency: { iso: 'XOF' },
-      },
-    });
-    assert.equal(extracted.status, 'paid');
-    assert.equal(extracted.providerReference, '987654');
-    assert.equal(extracted.amountFCFA, 12500);
-    assert.equal(extracted.currency, 'XOF');
-
-    const verifyTx = buildProviderVerifyRequestPlan({
-      mode: 'fedapay',
-      baseUrl: 'https://api.fedapay.com/v1',
-      apiKey: 'sk_live_test',
-      providerReference: 'tx_123',
-      resourceType: 'transaction',
-    });
-    assert.equal(verifyTx.url, 'https://api.fedapay.com/v1/transactions/tx_123');
-    assert.equal(verifyTx.method, 'GET');
-
-    const verifyPayout = buildProviderVerifyRequestPlan({
-      mode: 'fedapay',
-      baseUrl: 'https://api.fedapay.com/v1',
-      apiKey: 'sk_live_test',
-      providerReference: 'po_456',
-      resourceType: 'payout',
-    });
-    assert.equal(verifyPayout.url, 'https://api.fedapay.com/v1/payouts/po_456');
-    assert.equal(verifyPayout.method, 'GET');
-
-    const adapter = resolvePayoutProviderAdapter(
+    let fetchCalled = false;
+    const fedaAdapter = resolvePayoutProviderAdapter(
       {
         ...BASE_LIVE_ENV,
         PAYOUT_PROVIDER_MODE: 'fedapay',
-        MOBILE_MONEY_API_BASE_URL: 'https://sandbox-api.fedapay.com/v1',
+        MOBILE_MONEY_API_BASE_URL: 'https://api.fedapay.com/v1',
       },
-      async (url, init) => {
-        assert.equal(url, 'https://sandbox-api.fedapay.com/v1/payouts');
-        assert.equal(init.method, 'POST');
-        return {
-          ok: true,
-          status: 201,
-          json: async () => ({ 'v1/payout': { id: 'feda_po_77', status: 'sent', amount: 5000 } }),
-        };
+      async () => {
+        fetchCalled = true;
+        throw new Error('FedaPay HTTP call must never happen');
       }
     );
-    const res = await adapter({
+    const res = await fedaAdapter({
       uid: 'courier_1',
       amount: 5000,
-      idempotencyKey: 'wd_feda_77',
+      idempotencyKey: 'wd_feda_blocked',
       operator: 'MTN MoMo',
       payoutPhone: '+22997001122',
     });
-    assert.equal(res.outcome, 'succeeded');
-    assert.equal(res.providerReference, 'feda_po_77');
+    assert.equal(res.outcome, 'failed');
     assert.equal(res.isSimulatedProvider, false);
+    assert.equal(fetchCalled, false);
+  });
+
+  it('parses generic PSP payloads and builds Wave verify plans without FedaPay shapes', async () => {
+    const extracted = extractProviderTransactionPayload('wave', {
+      data: {
+        id: 'wave_po_987654',
+        status: 'succeeded',
+        amount: 12500,
+        currency: 'XOF',
+      },
+    });
+    assert.equal(extracted.status, 'paid');
+    assert.equal(extracted.providerReference, 'wave_po_987654');
+    assert.equal(extracted.amountFCFA, 12500);
+    assert.equal(extracted.currency, 'XOF');
+
+    const verifyWave = buildProviderVerifyRequestPlan({
+      mode: 'wave',
+      baseUrl: 'https://api.wave.com',
+      apiKey: 'wave_live_test',
+      providerReference: 'po_456',
+      resourceType: 'payout',
+    });
+    assert.equal(verifyWave.url, 'https://api.wave.com/v1/payout/po_456');
+    assert.equal(verifyWave.method, 'GET');
   });
 
   it('fails closed on Kkiapay direct payout and uses official POST verify contract', async () => {

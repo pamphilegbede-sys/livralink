@@ -232,11 +232,6 @@ async function startTestServer(): Promise<{ baseUrl: string; close: () => Promis
   };
 }
 
-function signFedaPay(rawBody: string, secret: string, tsSeconds = Math.floor(Date.now() / 1000)): string {
-  const sig = crypto.createHmac('sha256', secret).update(`${tsSeconds}.${rawBody}`, 'utf8').digest('hex');
-  return `t=${tsSeconds},s=${sig}`;
-}
-
 function signWave(rawBody: string, secret: string, tsSeconds = Math.floor(Date.now() / 1000)): string {
   const sig = crypto.createHmac('sha256', secret).update(`${tsSeconds}.${rawBody}`, 'utf8').digest('hex');
   return `t=${tsSeconds},v1=${sig}`;
@@ -262,9 +257,9 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
   };
 
   const WEBHOOK_SECRET = 'livralink_webhook_secret_2026_test_key_64chars_secure';
-  process.env.PAYOUT_PROVIDER_MODE = 'fedapay';
-  process.env.MOBILE_MONEY_API_BASE_URL = 'https://api.fedapay.example/v1';
-  process.env.MOBILE_MONEY_API_KEY = 'feda_live_test_key';
+  process.env.PAYOUT_PROVIDER_MODE = 'wave';
+  process.env.MOBILE_MONEY_API_BASE_URL = 'https://api.wave.example';
+  process.env.MOBILE_MONEY_API_KEY = 'wave_live_test_key';
   process.env.MOBILE_MONEY_WEBHOOK_SECRET = WEBHOOK_SECRET;
 
   // Baseline fixtures
@@ -457,14 +452,14 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
     await close();
   });
 
-  // 1. Webhook avec signature invalide
-  await t.test('1. Rejette (HTTP 401) tout webhook avec une signature cryptographique invalide', async () => {
+  // 1. Webhook avec signature invalide ou ancien en-tête FedaPay retiré
+  await t.test('1. Rejette (HTTP 401) tout webhook avec une signature cryptographique invalide ou en-tête FedaPay retiré', async () => {
     const payload = JSON.stringify({
       eventId: 'evt_bad_sig_1',
       event: 'transaction.approved',
       data: {
         orderDocId: 'ORDER_PAY_A',
-        providerReference: 'FEDA_TX_BAD_SIG',
+        providerReference: 'WAVE_TX_BAD_SIG',
         amountFCFA: 6500,
         currency: 'XOF',
         status: 'approved',
@@ -474,13 +469,27 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-FEDAPAY-SIGNATURE': `t=${Math.floor(Date.now() / 1000)},s=${'a'.repeat(64)}`,
+        'Wave-Signature': `t=${Math.floor(Date.now() / 1000)},v1=${'a'.repeat(64)}`,
       },
       body: payload,
     });
     assert.equal(res.status, 401);
     const body = await res.json();
     assert.equal(body.code, 'INVALID_WEBHOOK_SIGNATURE');
+
+    // Même signé HMAC avec le bon secret, l'ancien en-tête X-FEDAPAY-SIGNATURE est rejeté
+    const ts = Math.floor(Date.now() / 1000);
+    const fedaSig = `t=${ts},s=${crypto.createHmac('sha256', WEBHOOK_SECRET).update(`${ts}.${payload}`, 'utf8').digest('hex')}`;
+    const fedaRes = await fetch(`${baseUrl}/api/webhooks/mobile-money`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-FEDAPAY-SIGNATURE': fedaSig,
+      },
+      body: payload,
+    });
+    assert.equal(fedaRes.status, 401);
+    assert.equal((await fedaRes.json()).code, 'INVALID_WEBHOOK_SIGNATURE');
     assert.equal(db.docs.get('deliveries/ORDER_PAY_A')?.paymentStatus, 'unpaid');
   });
 
@@ -525,7 +534,7 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-FEDAPAY-SIGNATURE': signFedaPay(payloadTampered, WEBHOOK_SECRET),
+        'Wave-Signature': signWave(payloadTampered, WEBHOOK_SECRET),
       },
       body: payloadTampered,
     });
@@ -548,7 +557,7 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-FEDAPAY-SIGNATURE': signFedaPay(payloadS2SMismatch, WEBHOOK_SECRET),
+        'Wave-Signature': signWave(payloadS2SMismatch, WEBHOOK_SECRET),
       },
       body: payloadS2SMismatch,
     });
@@ -564,7 +573,7 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
       event: 'transaction.approved',
       data: {
         orderDocId: 'ORDER_DOES_NOT_EXIST_999',
-        providerReference: 'FEDA_TX_UNKNOWN_999',
+        providerReference: 'WAVE_TX_UNKNOWN_999',
         amountFCFA: 6500,
         currency: 'XOF',
         status: 'approved',
@@ -574,7 +583,7 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-FEDAPAY-SIGNATURE': signFedaPay(payload, WEBHOOK_SECRET),
+        'Wave-Signature': signWave(payload, WEBHOOK_SECRET),
       },
       body: payload,
     });
@@ -600,7 +609,7 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-FEDAPAY-SIGNATURE': signFedaPay(rawBody, WEBHOOK_SECRET),
+        'Wave-Signature': signWave(rawBody, WEBHOOK_SECRET),
       },
       body: rawBody,
     });
@@ -619,7 +628,7 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-FEDAPAY-SIGNATURE': signFedaPay(rawBody, WEBHOOK_SECRET),
+        'Wave-Signature': signWave(rawBody, WEBHOOK_SECRET),
       },
       body: rawBody,
     });
@@ -635,7 +644,7 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-FEDAPAY-SIGNATURE': signFedaPay(rawBody, WEBHOOK_SECRET, expiredTs),
+        'Wave-Signature': signWave(rawBody, WEBHOOK_SECRET, expiredTs),
       },
       body: rawBody,
     });
@@ -718,7 +727,7 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-FEDAPAY-SIGNATURE': signFedaPay(simWebhookBody, WEBHOOK_SECRET),
+        'Wave-Signature': signWave(simWebhookBody, WEBHOOK_SECRET),
       },
       body: simWebhookBody,
     });
@@ -1110,7 +1119,7 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-FEDAPAY-SIGNATURE': signFedaPay(failWhPayload, WEBHOOK_SECRET),
+        'Wave-Signature': signWave(failWhPayload, WEBHOOK_SECRET),
       },
       body: failWhPayload,
     });
@@ -1124,7 +1133,7 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-FEDAPAY-SIGNATURE': signFedaPay(failWhPayload, WEBHOOK_SECRET),
+        'Wave-Signature': signWave(failWhPayload, WEBHOOK_SECRET),
       },
       body: failWhPayload,
     });
@@ -1183,7 +1192,7 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-FEDAPAY-SIGNATURE': signFedaPay(crossOrderPayload, WEBHOOK_SECRET),
+        'Wave-Signature': signWave(crossOrderPayload, WEBHOOK_SECRET),
       },
       body: crossOrderPayload,
     });
@@ -1195,10 +1204,10 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
     // Même sans appel S2S configuré, /payments bloque la réutilisation inter-commande (PAYMENT_CROSS_ORDER_REPLAY)
     const crossDirect = await handleMobileMoneyWebhook(db as any, {
       rawBody: crossOrderPayload,
-      headers: { 'x-fedapay-signature': signFedaPay(crossOrderPayload, WEBHOOK_SECRET) },
+      headers: { 'wave-signature': signWave(crossOrderPayload, WEBHOOK_SECRET) },
       env: {
         NODE_ENV: 'test',
-        PAYOUT_PROVIDER_MODE: 'fedapay',
+        PAYOUT_PROVIDER_MODE: 'wave',
         MOBILE_MONEY_WEBHOOK_SECRET: WEBHOOK_SECRET,
       } as any,
     });

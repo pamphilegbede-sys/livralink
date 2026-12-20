@@ -81,7 +81,7 @@ env:
 # - GMAIL_SMTP_PASS : mot de passe d'application Gmail (16 caractères) du compte livralink.benin@gmail.com
 # - VITE_GOOGLE_MAPS_API_KEY : secret obligatoire (clé Google Maps navigateur restreinte par référents HTTP, BUILD + RUNTIME)
 # - VITE_GOOGLE_MAPS_MAP_ID : optionnel, valeur par défaut DEMO_MAP_ID (remplacer par votre identifiant de style Google Cloud Maps si personnalisé)
-# - PAYOUT_PROVIDER_MODE : saspay (PAYIN uniquement ; PAYOUT isolé) | fedapay (legacy) | wave | kkiapay | mtn_momo (mode simulator strictement interdit en production)
+# - PAYOUT_PROVIDER_MODE : saspay (PAYIN uniquement ; PAYOUT isolé) | wave | kkiapay | mtn_momo (mode simulator strictement interdit en production)
 # - MOBILE_MONEY_API_BASE_URL / MOBILE_MONEY_API_KEY / MOBILE_MONEY_WEBHOOK_SECRET : obligatoires pour les paiements/retraits réels en production
 #
 # Intégration SasPay (paiements en ligne clients & recharges portefeuille prépayé commissions livreurs) :

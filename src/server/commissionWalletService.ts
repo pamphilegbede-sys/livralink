@@ -15,7 +15,6 @@ import {
   evaluateSasPayConfig,
   MobileMoneyHttpGetter,
   MobileMoneyHttpPoster,
-  verifyFedaPayTransactionS2S,
   verifySasPayPaymentS2S,
 } from './mobileMoneyProvider';
 import type { P0FirestoreLike } from './p0Security';
@@ -612,8 +611,28 @@ export async function verifyAndCreditCommissionTopup(
     };
   }
 
-  const topupProvider = topup.provider === 'fedapay' ? 'fedapay' : 'saspay';
-  const providerLabel = topupProvider === 'fedapay' ? 'FedaPay' : 'SasPay';
+  // Historical legacy provider records (e.g., retired FedaPay) are strictly read-only:
+  // never call the retired provider API and never auto-credit the wallet.
+  if (topup.provider && topup.provider !== 'saspay') {
+    onAnomaly?.(
+      'LEGACY_PROVIDER_RECONCILIATION_REQUIRED',
+      `Recharge historique ${cleanTopupId} (prestataire retiré: ${topup.provider}) bloquée — réconciliation administrative manuelle requise.`
+    );
+    return {
+      ok: false,
+      status: 409,
+      code: 'LEGACY_PROVIDER_RECONCILIATION_REQUIRED',
+      topupStatus: topup.status,
+      topup,
+      error:
+        topup.provider === 'fedapay'
+          ? 'Transaction historique FedaPay (prestataire définitivement retiré) : aucune vérification automatique ni crédit automatique possible. Réconciliation administrative manuelle requise.'
+          : `Prestataire historique non actif (${topup.provider}) : réconciliation administrative manuelle requise.`,
+    };
+  }
+
+  const topupProvider = 'saspay' as const;
+  const providerLabel = 'SasPay';
 
   const txIdToVerify = String(
     topup.providerTransactionId || providerTransactionIdOverride || ''
@@ -624,7 +643,7 @@ export async function verifyAndCreditCommissionTopup(
       status: 409,
       code: 'MISSING_PROVIDER_TX_ID',
       topupStatus: topup.status,
-      error: `Aucune transaction ${providerLabel} associée à cette recharge.`,
+      error: 'Aucune transaction SasPay associée à cette recharge.',
     };
   }
 
@@ -641,23 +660,16 @@ export async function verifyAndCreditCommissionTopup(
       ok: false,
       status: 400,
       code: 'PROVIDER_TX_ID_MISMATCH',
-      error: `L’identifiant de transaction ${providerLabel} ne correspond pas à cette recharge.`,
+      error: 'L’identifiant de transaction SasPay ne correspond pas à cette recharge.',
     };
   }
 
-  // Mandatory S2S verification against SasPay API (fallback to legacy FedaPay only for historical docs)
-  const s2s =
-    topupProvider === 'fedapay'
-      ? await verifyFedaPayTransactionS2S({
-          providerTransactionId: txIdToVerify,
-          env,
-          httpGet,
-        })
-      : await verifySasPayPaymentS2S({
-          paymentId: txIdToVerify,
-          env,
-          httpGet,
-        });
+  // Mandatory S2S verification against SasPay API (sole active provider)
+  const s2s = await verifySasPayPaymentS2S({
+    paymentId: txIdToVerify,
+    env,
+    httpGet,
+  });
 
   if (!s2s.verified) {
     return {
@@ -665,7 +677,7 @@ export async function verifyAndCreditCommissionTopup(
       status: 502,
       code: 'S2S_VERIFICATION_FAILED',
       topupStatus: topup.status,
-      error: s2s.error || `Impossible de vérifier la transaction auprès de ${providerLabel}.`,
+      error: s2s.error || 'Impossible de vérifier la transaction auprès de SasPay.',
     };
   }
 
@@ -1003,6 +1015,7 @@ export async function reconcilePendingCommissionTopups(
   cancelled: number;
   stillPending: number;
   errors: Array<{ topupId: string; error: string }>;
+  legacySkipped: Array<{ topupId: string; provider: string; reason: string }>;
 }> {
   const maxItems = Math.min(100, Math.max(1, Number(params?.limit || 50)));
   const col = db.collection(COMMISSION_COLLECTIONS.TOPUPS);
@@ -1031,8 +1044,21 @@ export async function reconcilePendingCommissionTopups(
   let cancelled = 0;
   let stillPending = 0;
   const errors: Array<{ topupId: string; error: string }> = [];
+  const legacySkipped: Array<{ topupId: string; provider: string; reason: string }> = [];
 
   for (const item of candidates.slice(0, maxItems)) {
+    if (item.provider && item.provider !== 'saspay') {
+      stillPending += 1;
+      legacySkipped.push({
+        topupId: item.id,
+        provider: item.provider,
+        reason:
+          item.provider === 'fedapay'
+            ? 'Archive historique FedaPay (prestataire retiré) : réconciliation administrative manuelle requise.'
+            : `Prestataire historique non actif (${item.provider}) : réconciliation manuelle requise.`,
+      });
+      continue;
+    }
     if (!item.providerTransactionId) {
       stillPending += 1;
       continue;
@@ -1060,7 +1086,7 @@ export async function reconcilePendingCommissionTopups(
     }
   }
 
-  return { checked, approved, failed, cancelled, stillPending, errors };
+  return { checked, approved, failed, cancelled, stillPending, errors, legacySkipped };
 }
 
 export async function getCourierCommissionWalletSummary(
@@ -1102,7 +1128,17 @@ export async function getCourierCommissionWalletSummary(
     .sort((a: CommissionWalletTransaction, b: CommissionWalletTransaction) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
 
   const topups = topupSnap
-    .map((d: any) => (typeof d.data === 'function' ? d.data() : d.data) as CommissionTopupRecord)
+    .map((d: any) => {
+      const rec = (typeof d.data === 'function' ? d.data() : d.data) as CommissionTopupRecord;
+      const isHistoricalLegacy = rec.provider === 'fedapay';
+      return isHistoricalLegacy
+        ? {
+            ...rec,
+            legacyHistorical: true,
+            requiresManualReconciliation: rec.status === 'pending' || rec.status === 'verifying',
+          }
+        : rec;
+    })
     .sort((a: CommissionTopupRecord, b: CommissionTopupRecord) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
 
   return {
@@ -1166,7 +1202,17 @@ export async function getAdminCommissionOverview(
     .sort((a: CommissionWalletTransaction, b: CommissionWalletTransaction) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
 
   const topups = (topupsSnap?.docs || [])
-    .map((d: any) => d.data() as CommissionTopupRecord)
+    .map((d: any) => {
+      const rec = d.data() as CommissionTopupRecord;
+      const isHistoricalLegacy = rec.provider === 'fedapay';
+      return isHistoricalLegacy
+        ? {
+            ...rec,
+            legacyHistorical: true,
+            requiresManualReconciliation: rec.status === 'pending' || rec.status === 'verifying',
+          }
+        : rec;
+    })
     .sort((a: CommissionTopupRecord, b: CommissionTopupRecord) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
 
   const debts = (debtsSnap?.docs || []).map((d: any) => d.data() as CommissionDebtRecord);

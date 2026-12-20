@@ -50,27 +50,6 @@ export const MOBILE_MONEY_PROVIDER_CAPABILITIES: Record<
     notes:
       'Prestataire principal PAYIN Bénin (BJ / XOF). Réseau actif confirmé : mtn_bj (configurable via SASPAY_ENABLED_NETWORKS). Les tarifs réels doivent être consultés via GET /api/v1/pricing/my-rates/. Les retraits sortants (PAYOUT) nécessitent une liste blanche IP marchand et restent isolés/désactivés par défaut.',
   },
-  /** @deprecated Conservé uniquement pour compatibilité historique et tests existants. Utiliser saspay. */
-  fedapay: {
-    mode: 'fedapay',
-    displayName: 'FedaPay (Legacy)',
-    availableInBenin: true,
-    currency: 'XOF',
-    supportsCollection: true,
-    supportsDirectPayout: true,
-    webhookHeader: 'X-FEDAPAY-SIGNATURE',
-    signatureScheme: 'hmac_timestamp_dot_body',
-    requiresS2sVerification: false,
-    defaultProductionBaseUrl: 'https://api.fedapay.com/v1',
-    defaultSandboxBaseUrl: 'https://sandbox-api.fedapay.com/v1',
-    requiredEnvVars: [
-      'MOBILE_MONEY_API_BASE_URL',
-      'MOBILE_MONEY_API_KEY',
-      'MOBILE_MONEY_WEBHOOK_SECRET',
-    ],
-    notes:
-      'Legacy (remplacé par SasPay). Conservé temporairement pour ne pas casser les tests historiques.',
-  },
   kkiapay: {
     mode: 'kkiapay',
     displayName: 'Kkiapay',
@@ -135,15 +114,6 @@ export const MOBILE_MONEY_PROVIDER_CAPABILITIES: Record<
       'Wave n’opère pas de portefeuilles grand public locaux natifs au Bénin (+229). Les retraits vers +229 sont bloqués par défaut sauf WAVE_ALLOW_BENIN_CORRIDOR=true (accord transfrontalier spécifique).',
   },
 };
-
-export type FedaPayBeninMode = 'mtn_open' | 'moov' | 'sbin';
-
-export function mapOperatorToFedaPayMode(operator?: string): FedaPayBeninMode {
-  const norm = String(operator || '').trim().toLowerCase();
-  if (norm.includes('moov') || norm.includes('flooz')) return 'moov';
-  if (norm.includes('celtiis') || norm.includes('sbin')) return 'sbin';
-  return 'mtn_open';
-}
 
 export function normalizeBeninPhoneDigits(rawPhone?: string): string {
   const digits = String(rawPhone || '').replace(/\D/g, '');
@@ -331,196 +301,6 @@ export function buildSasPayPricingRatesPlan(params: {
   };
 }
 
-/** @deprecated Remplacé par resolveSasPayBaseUrl. */
-export function resolveFedaPayBaseUrl(env: NodeJS.ProcessEnv = process.env): {
-  baseUrl: string;
-  environment: 'sandbox' | 'live';
-} {
-  const explicitUrl = (env.FEDAPAY_API_BASE_URL || '').trim().replace(/\/+$/, '');
-  const rawEnv = String(env.FEDAPAY_ENVIRONMENT || '').trim().toLowerCase();
-  const legacyUrl = (env.MOBILE_MONEY_API_BASE_URL || '').trim().replace(/\/+$/, '');
-  if (explicitUrl) {
-    const isSandbox = explicitUrl.includes('sandbox');
-    return { baseUrl: explicitUrl, environment: isSandbox ? 'sandbox' : 'live' };
-  }
-  if (rawEnv === 'live' || rawEnv === 'production') {
-    return {
-      baseUrl: MOBILE_MONEY_PROVIDER_CAPABILITIES.fedapay.defaultProductionBaseUrl,
-      environment: 'live',
-    };
-  }
-  if (rawEnv === 'sandbox' || rawEnv === 'test') {
-    return {
-      baseUrl: MOBILE_MONEY_PROVIDER_CAPABILITIES.fedapay.defaultSandboxBaseUrl || 'https://sandbox-api.fedapay.com/v1',
-      environment: 'sandbox',
-    };
-  }
-  if (legacyUrl && legacyUrl.includes('fedapay.com')) {
-    return { baseUrl: legacyUrl, environment: legacyUrl.includes('sandbox') ? 'sandbox' : 'live' };
-  }
-  return {
-    baseUrl: MOBILE_MONEY_PROVIDER_CAPABILITIES.fedapay.defaultSandboxBaseUrl || 'https://sandbox-api.fedapay.com/v1',
-    environment: 'sandbox',
-  };
-}
-
-export function buildFedaPayTransactionCreatePlan(params: {
-  baseUrl: string;
-  apiKey: string;
-  amountFCFA: number;
-  description: string;
-  callbackUrl?: string;
-  customerEmail?: string;
-  customerName?: string;
-  customerPhone?: string;
-  customMetadata: Record<string, string | number | boolean>;
-  idempotencyKey?: string;
-}): AdapterHttpRequestPlan {
-  const cleanBase = params.baseUrl.trim().replace(/\/+$/, '');
-  const amountInt = Math.round(params.amountFCFA);
-  const nameParts = String(params.customerName || 'Livreur LivraLink')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  const firstname = nameParts[0] || 'Livreur';
-  const lastname = nameParts.slice(1).join(' ') || 'LivraLink';
-  const phoneE164 = normalizeBeninE164Phone(params.customerPhone);
-
-  const payload: Record<string, any> = {
-    description: String(params.description || 'Recharge portefeuille commissions LivraLink').slice(0, 200),
-    amount: amountInt,
-    currency: { iso: 'XOF' },
-    ...(params.callbackUrl && /^https?:\/\//i.test(params.callbackUrl.trim())
-      ? { callback_url: params.callbackUrl.trim() }
-      : {}),
-    customer: {
-      firstname,
-      lastname,
-      ...(params.customerEmail ? { email: params.customerEmail.trim().toLowerCase() } : {}),
-      ...(phoneE164
-        ? {
-            phone_number: {
-              number: phoneE164,
-              country: 'bj',
-            },
-          }
-        : {}),
-    },
-    custom_metadata: params.customMetadata,
-  };
-
-  return {
-    url: `${cleanBase}/transactions`,
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      Authorization: `Bearer ${params.apiKey.trim()}`,
-      ...(params.idempotencyKey ? { 'X-Idempotency-Key': params.idempotencyKey } : {}),
-      'X-LivraLink-Provider': 'fedapay',
-    },
-    body: JSON.stringify(payload),
-  };
-}
-
-export function buildFedaPayTransactionTokenPlan(params: {
-  baseUrl: string;
-  apiKey: string;
-  transactionId: string | number;
-}): AdapterHttpRequestPlan {
-  const cleanBase = params.baseUrl.trim().replace(/\/+$/, '');
-  const cleanId = encodeURIComponent(String(params.transactionId).trim());
-  return {
-    url: `${cleanBase}/transactions/${cleanId}/token`,
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      Authorization: `Bearer ${params.apiKey.trim()}`,
-      'X-LivraLink-Provider': 'fedapay',
-    },
-    body: JSON.stringify({}),
-  };
-}
-
-export function buildFedaPayPayoutStartPlan(params: {
-  baseUrl: string;
-  apiKey: string;
-  payoutId: string | number;
-}): AdapterHttpRequestPlan {
-  const cleanBase = params.baseUrl.trim().replace(/\/+$/, '');
-  const parsedNum = Number(params.payoutId);
-  const payoutRef = Number.isFinite(parsedNum) && /^\d+$/.test(String(params.payoutId).trim())
-    ? parsedNum
-    : String(params.payoutId).trim();
-  return {
-    url: `${cleanBase}/payouts/start`,
-    method: 'PUT',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      Authorization: `Bearer ${params.apiKey.trim()}`,
-      'X-LivraLink-Provider': 'fedapay',
-    },
-    body: JSON.stringify({ payouts: [{ id: payoutRef }] }),
-  };
-}
-
-export function buildFedaPayPayoutPlan(params: {
-  baseUrl: string;
-  apiKey: string;
-  uid: string;
-  amount: number;
-  idempotencyKey: string;
-  operator?: string;
-  payoutPhone?: string;
-  recipientName?: string;
-  recipientEmail?: string;
-}): AdapterHttpRequestPlan {
-  const cleanBase = params.baseUrl.trim().replace(/\/+$/, '');
-  const amountInt = Math.round(params.amount);
-  const mode = mapOperatorToFedaPayMode(params.operator);
-  const phoneE164 = normalizeBeninE164Phone(params.payoutPhone);
-  const nameParts = String(params.recipientName || 'Livreur LivraLink')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  const firstname = nameParts[0] || 'Livreur';
-  const lastname = nameParts.slice(1).join(' ') || 'LivraLink';
-
-  const payload: Record<string, any> = {
-    amount: amountInt,
-    currency: { iso: 'XOF' },
-    mode,
-    description: `Retrait LivraLink (${params.idempotencyKey.slice(0, 24)})`,
-    customer: {
-      firstname,
-      lastname,
-      ...(params.recipientEmail ? { email: params.recipientEmail } : {}),
-      ...(phoneE164
-        ? {
-            phone_number: {
-              number: phoneE164,
-              country: 'bj',
-            },
-          }
-        : {}),
-    },
-  };
-
-  return {
-    url: `${cleanBase}/payouts`,
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${params.apiKey.trim()}`,
-      'X-Idempotency-Key': params.idempotencyKey,
-      'X-LivraLink-Provider': 'fedapay',
-    },
-    body: JSON.stringify(payload),
-  };
-}
-
 export function buildMtnMomoDisbursementPlan(params: {
   baseUrl: string;
   accessToken: string;
@@ -616,19 +396,6 @@ export function buildProviderVerifyRequestPlan(params: {
     });
   }
 
-  if (normalizedMode === 'fedapay') {
-    const pathSegment = isPayout ? 'payouts' : 'transactions';
-    return {
-      url: `${cleanBase}/${pathSegment}/${cleanRef}`,
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${params.apiKey.trim()}`,
-        Accept: 'application/json',
-        'X-LivraLink-Provider': 'fedapay',
-      },
-    };
-  }
-
   if (normalizedMode === 'kkiapay') {
     return {
       url: `${cleanBase}/api/v1/transactions/status`,
@@ -712,16 +479,8 @@ export function extractProviderTransactionPayload(
         body.event.trim().toLowerCase()
       ));
 
-  const isFedaPayShape =
-    !isSasPayShape &&
-    (normalizedMode === 'fedapay' ||
-      Boolean(body?.['v1/transaction'] || body?.['v1/payout'] || (body?.entity && typeof body?.entity === 'object' && typeof body?.name === 'string')));
-
-  const inner = isFedaPayShape
-    ? body?.entity || body?.['v1/transaction'] || body?.['v1/payout'] || body?.transaction || body?.payout || body
-    : body?.data && typeof body.data === 'object'
-      ? body.data
-      : body;
+  const inner =
+    body?.data && typeof body.data === 'object' ? body.data : body;
 
   const eventName =
     typeof body?.name === 'string' && body.name.trim()

@@ -548,12 +548,24 @@ export const AdminCourierCommissionsPanel: React.FC = () => {
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {data.recentTopups.map((t) => {
                     const meta = TOPUP_STATUS_META[t.status] || TOPUP_STATUS_META.pending;
+                    const isLegacyFedaPay = t.provider === 'fedapay' || t.legacyHistorical === true;
+                    const needsManualReconciliation =
+                      isLegacyFedaPay && (t.requiresManualReconciliation || t.status === 'pending' || t.status === 'verifying');
                     return (
                       <tr key={t.id}>
                         <td className="py-2.5 pr-3 font-mono text-[11px]">
                           <div>{t.internalReference}</div>
                           {t.providerTransactionId && (
-                            <div className="text-slate-400">{t.provider === 'fedapay' ? 'FedaPay' : 'SasPay'} #{t.providerTransactionId}</div>
+                            <div className="text-slate-400">
+                              {isLegacyFedaPay
+                                ? `Archive FedaPay (historique) #${t.providerTransactionId}`
+                                : `SasPay #${t.providerTransactionId}`}
+                            </div>
+                          )}
+                          {needsManualReconciliation && (
+                            <div className="text-[11px] font-sans font-semibold text-amber-700 dark:text-amber-400 mt-0.5">
+                              Réconciliation administrative manuelle requise
+                            </div>
                           )}
                         </td>
                         <td className="py-2.5 pr-3 font-mono text-[11px]">{t.uid}</td>

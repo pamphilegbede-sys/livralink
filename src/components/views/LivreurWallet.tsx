@@ -719,7 +719,10 @@ export const LivreurWallet: React.FC = () => {
                         badgeClass: 'bg-slate-100 text-slate-700',
                         icon: 'clock' as const,
                       };
-                      const canVerify = t.status === 'pending' || t.status === 'verifying';
+                      const isLegacyFedaPay = t.provider === 'fedapay' || t.legacyHistorical === true;
+                      const canVerify = !isLegacyFedaPay && (t.status === 'pending' || t.status === 'verifying');
+                      const needsManualReconciliation =
+                        isLegacyFedaPay && (t.requiresManualReconciliation || t.status === 'pending' || t.status === 'verifying');
                       return (
                         <div
                           key={t.id}
@@ -741,10 +744,20 @@ export const LivreurWallet: React.FC = () => {
                                 {meta.icon === 'err' && <XCircle className="w-3 h-3" />}
                                 {meta.label}
                               </span>
+                              {isLegacyFedaPay && (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                                  Archive historique
+                                </span>
+                              )}
                             </div>
                             <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono truncate">
                               Réf : {t.internalReference || t.id} · {formatDateFR(t.createdAt)}
                             </div>
+                            {needsManualReconciliation && (
+                              <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                                Ancien prestataire retiré : vérification manuelle par l’administration requise.
+                              </div>
+                            )}
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -810,10 +823,14 @@ export const LivreurWallet: React.FC = () => {
                 ) : (
                   <div className="space-y-2.5">
                     {commissionData!.transactions.map((tx) => {
-                      const info = LEDGER_TYPE_LABELS[tx.type] || {
+                      const baseInfo = LEDGER_TYPE_LABELS[tx.type] || {
                         label: tx.note || tx.type,
                         positive: tx.amountFCFA >= 0,
                       };
+                      const info =
+                        tx.type === 'topup_credit' && typeof tx.note === 'string' && /fedapay/i.test(tx.note)
+                          ? { label: 'Recharge confirmée (archive FedaPay)', positive: true }
+                          : baseInfo;
                       const isPositive = info.positive;
                       return (
                         <div

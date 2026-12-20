@@ -8,8 +8,7 @@ Ce document décrit les **contrats officiels vérifiés** pour chaque prestatair
 
 | Prestataire | Statut LivraLink | Collectes (PAYIN) | Retraits (PAYOUT) | Signature Webhook | Vérification S2S |
 | --- | :---: | :---: | :---: | --- | --- |
-| **SasPay** | **Prestataire principal** | Oui (`POST /checkout-sessions/`) | Isolé / désactivé par défaut (liste blanche IP marchand requise) | `X-Webhook-Signature` + `X-Webhook-Timestamp` + `X-Webhook-Event` (HMAC-SHA256 `${timestamp}.${rawBody}`, fenêtre 5 min) | **Obligatoire** : `GET /api/v1/payments/{payment_id}/verify/` |
-| **FedaPay** | Legacy (déprécié) | Oui (historique) | Oui (historique) | `X-FEDAPAY-SIGNATURE: t=...,s=...` (HMAC-SHA256 `${t}.${rawBody}`) | `GET /v1/transactions/:id` / `GET /v1/payouts/:id` |
+| **SasPay** | **Prestataire unique actif** | Oui (`POST /checkout-sessions/`) | Isolé / désactivé par défaut (liste blanche IP marchand requise) | `X-Webhook-Signature` + `X-Webhook-Timestamp` + `X-Webhook-Event` (HMAC-SHA256 `${timestamp}.${rawBody}`, fenêtre 5 min) | **Obligatoire** : `GET /api/v1/payments/{payment_id}/verify/` |
 | **Kkiapay** | Secondaire | Oui | Non exposé via API REST publique simple (fail-closed) | `x-kkiapay-secret` (comparaison temps constant) | **Obligatoire** : `POST /api/v1/transactions/status` |
 | **MTN MoMo** | Secondaire | Oui | Oui (asynchrone `202 Accepted`) | `x-callback-token` / `x-momo-callback-token` | **Obligatoire** : `GET /disbursement/v1_0/transfer/:ref` |
 | **Wave Business** | Non natif (`+229`) | Hors Bénin | Hors Bénin (`+229` bloqué par défaut) | `Wave-Signature: t=...,v1=...` (HMAC-SHA256 `${t}.${rawBody}`) | `GET /v1/payout/:id` |
@@ -46,8 +45,8 @@ Ne jamais coder en dur des taux de frais exemples. Utilisez la route admin `GET 
 
 ## 3. Autres prestataires (compatibilité / historique)
 
-### FedaPay (Legacy)
-Conservé uniquement pour ne pas casser les tests historiques et la vérification S2S d'éventuelles anciennes recharges enregistrées avec `provider: 'fedapay'`.
+### FedaPay (définitivement retiré)
+L'intégration exécutable FedaPay (API, création/vérification S2S, webhooks, CSP et variables d'environnement) a été définitivement supprimée. Les éventuels enregistrements historiques `provider: 'fedapay'` déjà présents en base restent **strictement en lecture seule** : aucun appel API sortant ni crédit automatique n'est effectué, et toute ancienne recharge non réconciliée exige une réconciliation administrative manuelle.
 
 ### Kkiapay / MTN MoMo / Wave
 - **Kkiapay** : `PAYOUT_UNSUPPORTED_KKIAPAY` (collectes uniquement).

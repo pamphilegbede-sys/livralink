@@ -640,6 +640,7 @@ export interface CommissionTopupRecord {
   id: string;
   uid: string;
   idempotencyKey: string;
+  /** 'fedapay' uniquement pour la lecture d’archives historiques (prestataire définitivement retiré). */
   provider: 'saspay' | 'fedapay';
   providerTransactionId?: string;
   internalReference: string;
@@ -655,6 +656,9 @@ export interface CommissionTopupRecord {
   settledDebtIds?: string[];
   settledDebtAmountFCFA?: number;
   creditedWalletAmountFCFA?: number;
+  /** Champs dérivés en lecture seule pour signaler une archive FedaPay non réconciliée. */
+  legacyHistorical?: boolean;
+  requiresManualReconciliation?: boolean;
   createdAt: number;
   createdAtIso: string;
   updatedAt: number;

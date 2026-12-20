@@ -105,8 +105,8 @@ export async function handleMobileMoneyWebhook(
   );
   const webhookSecret = (
     hasSasPayWebhookHeaders || readiness.mode === 'saspay'
-      ? env.SASPAY_WEBHOOK_SECRET || env.MOBILE_MONEY_WEBHOOK_SECRET || env.FEDAPAY_WEBHOOK_SECRET || ''
-      : env.FEDAPAY_WEBHOOK_SECRET || env.MOBILE_MONEY_WEBHOOK_SECRET || env.SASPAY_WEBHOOK_SECRET || ''
+      ? env.SASPAY_WEBHOOK_SECRET || env.MOBILE_MONEY_WEBHOOK_SECRET || ''
+      : env.MOBILE_MONEY_WEBHOOK_SECRET || env.SASPAY_WEBHOOK_SECRET || ''
   ).trim();
 
   if (isProduction && readiness.isSimulated) {
@@ -231,7 +231,7 @@ export async function handleMobileMoneyWebhook(
   }
 
   // =========================================================================
-  // BRANCH 0: Courier Prepaid Commission Wallet Top-Up (SasPay S2S verified; legacy FedaPay supported for historical docs)
+  // BRANCH 0: Courier Prepaid Commission Wallet Top-Up (SasPay S2S verified exclusively)
   // =========================================================================
   const isCommissionTopupEvent =
     extracted.customMetadata?.operationType === 'commission_topup' ||

@@ -220,7 +220,7 @@ test('Firestore rules optimization & Mobile Money PSP readiness tests', async (t
     assert.ok(simRes.providerReference.startsWith('SIM_LLP_'));
 
     // Unconfigured live mode MUST fail closed (never silently simulate!)
-    for (const liveMode of ['fedapay', 'kkiapay', 'mtn_momo', 'wave']) {
+    for (const liveMode of ['kkiapay', 'mtn_momo', 'wave']) {
       const liveEval = evaluatePayoutProviderConfig({ PAYOUT_PROVIDER_MODE: liveMode } as NodeJS.ProcessEnv);
       assert.equal(liveEval.liveConfigured, false);
       assert.equal(liveEval.ready, false);
@@ -231,6 +231,11 @@ test('Firestore rules optimization & Mobile Money PSP readiness tests', async (t
       assert.equal(liveRes.outcome, 'failed');
       assert.equal(liveRes.isSimulatedProvider, false);
     }
+
+    // Retired FedaPay mode MUST always fail closed as unsupported
+    const fedaEval = evaluatePayoutProviderConfig({ PAYOUT_PROVIDER_MODE: 'fedapay' } as NodeJS.ProcessEnv);
+    assert.equal(fedaEval.liveConfigured, false);
+    assert.equal(fedaEval.ready, false);
 
     // Simulator mode MUST fail closed in NODE_ENV=production
     const prodSimEval = evaluatePayoutProviderConfig({
@@ -250,8 +255,8 @@ test('Firestore rules optimization & Mobile Money PSP readiness tests', async (t
 
   await t.test('Mobile Money live HTTP adapter maps 200 -> succeeded, 400 -> failed, 503/network -> uncertain & verifies webhook HMAC', async () => {
     const liveEnv = {
-      PAYOUT_PROVIDER_MODE: 'fedapay',
-      MOBILE_MONEY_API_BASE_URL: 'https://api.fedapay.example/v1',
+      PAYOUT_PROVIDER_MODE: 'wave',
+      MOBILE_MONEY_API_BASE_URL: 'https://api.wave.example',
       MOBILE_MONEY_API_KEY: 'live_secret_key_test',
       MOBILE_MONEY_WEBHOOK_SECRET: 'webhook_hmac_secret_123456',
     } as unknown as NodeJS.ProcessEnv;
@@ -259,19 +264,19 @@ test('Firestore rules optimization & Mobile Money PSP readiness tests', async (t
     const okAdapter = resolvePayoutProviderAdapter(liveEnv, async () => ({
       ok: true,
       status: 200,
-      json: async () => ({ providerReference: 'FEDA_TX_999', status: 'paid' }),
+      json: async () => ({ providerReference: 'WAVE_TX_999', status: 'paid' }),
     }));
     const okRes = await okAdapter({ uid: 'u1', amount: 12000, idempotencyKey: 'idem_ok' });
     assert.equal(okRes.outcome, 'succeeded');
     assert.equal(okRes.isSimulatedProvider, false);
     if (okRes.outcome === 'succeeded') {
-      assert.equal(okRes.providerReference, 'FEDA_TX_999');
+      assert.equal(okRes.providerReference, 'WAVE_TX_999');
     }
 
     const ambiguousAdapter = resolvePayoutProviderAdapter(liveEnv, async () => ({
       ok: true,
       status: 200,
-      json: async () => ({ providerReference: 'FEDA_TX_AMBIG' }),
+      json: async () => ({ providerReference: 'WAVE_TX_AMBIG' }),
     }));
     const ambiguousRes = await ambiguousAdapter({ uid: 'u1', amount: 12000, idempotencyKey: 'idem_ambig' });
     assert.equal(ambiguousRes.outcome, 'uncertain');
@@ -294,7 +299,7 @@ test('Firestore rules optimization & Mobile Money PSP readiness tests', async (t
     assert.equal(transientRes.outcome, 'uncertain');
     assert.equal(transientRes.isSimulatedProvider, false);
 
-    const payload = JSON.stringify({ event: 'payout.succeeded', reference: 'FEDA_TX_999' });
+    const payload = JSON.stringify({ event: 'payout.succeeded', reference: 'WAVE_TX_999' });
     const secret = 'webhook_hmac_secret_123456';
     const validSig = crypto.createHmac('sha256', secret).update(payload).digest('hex');
     assert.equal(verifyMobileMoneyWebhookSignature({ rawBody: payload, signatureHeader: `sha256=${validSig}`, secret }), true);
