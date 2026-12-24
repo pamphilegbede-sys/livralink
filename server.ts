@@ -141,6 +141,11 @@ import {
 } from './src/server/financeSummaryHelper';
 import { DEFAULT_PLATFORM_CONFIG_BUNDLE } from './src/utils/pricingCalculator';
 import {
+  buildAssetLinksFromEnv,
+  isValidSafeApkFilename,
+  resolveAndroidApkInfo,
+} from './src/server/mobileAppConfig';
+import {
   AccountLifecycleStatus,
   AdminPermission,
   AdminRoleId,
@@ -11489,6 +11494,8 @@ const isHtmlDocumentRequest = (req: Request): boolean => {
     reqPath.startsWith('/node_modules/') ||
     reqPath.startsWith('/@') ||
     reqPath.startsWith('/__') ||
+    reqPath.startsWith('/.well-known/') ||
+    reqPath.startsWith('/downloads/') ||
     reqPath === '/healthz' ||
     reqPath === '/version.json' ||
     reqPath === '/robots.txt' ||
@@ -11502,6 +11509,48 @@ const isHtmlDocumentRequest = (req: Request): boolean => {
   const accept = req.headers.accept || '';
   return !accept || accept.includes('text/html') || accept.includes('*/*');
 };
+
+app.get('/.well-known/assetlinks.json', (_req: Request, res: Response) => {
+  const entries = buildAssetLinksFromEnv(process.env);
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (entries.length === 0) {
+    return res.status(404).json({
+      error: 'Digital Asset Links non configuré. Définissez ANDROID_SHA256_FINGERPRINTS ou ANDROID_ASSETLINKS_JSON.',
+    });
+  }
+  return res.status(200).send(JSON.stringify(entries, null, 2));
+});
+
+app.get('/api/public/mobile-app', (_req: Request, res: Response) => {
+  const info = resolveAndroidApkInfo(process.env, process.cwd(), 'livralink.apk');
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  return res.status(200).json(info.status);
+});
+
+app.get('/downloads/:filename', (req: Request, res: Response) => {
+  const requested = String(req.params.filename || '').trim();
+  if (!isValidSafeApkFilename(requested)) {
+    return res.status(400).json({ error: 'Nom de fichier APK invalide.' });
+  }
+  const info = resolveAndroidApkInfo(process.env, process.cwd(), requested);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'no-cache, must-revalidate, max-age=0');
+
+  if (info.externalRedirectUrl) {
+    return res.redirect(302, info.externalRedirectUrl);
+  }
+  if (info.localFilePath) {
+    res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+    res.setHeader('Content-Disposition', 'attachment; filename="LivraLink.apk"');
+    return res.sendFile(info.localFilePath);
+  }
+  return res.status(404).json({
+    error: 'Fichier APK non encore publié. Installez LivraLink directement depuis le navigateur (PWA).',
+  });
+});
 
 app.get('/robots.txt', (req: Request, res: Response) => {
   const baseUrl = getCanonicalBaseUrl(req);

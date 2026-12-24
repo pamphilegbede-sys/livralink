@@ -7,6 +7,7 @@ import { BackButton } from '../common/BackButton';
 import { BENIN_DEPARTMENTS, getLocationForCommune } from '../../config/maps';
 import { BeninZoneSelector } from '../common/BeninZoneSelector';
 import { DarkModeToggle } from '../common/DarkModeToggle';
+import { CompactAppInstallBar } from '../common/AndroidInstallSection';
 import { doc, updateDoc } from 'firebase/firestore';
 import { auth, db } from '../../firebase/config';
 import {
@@ -811,6 +812,9 @@ export const VendeurSettings: React.FC = () => {
                 title="Apparence &amp; Thème (Clair / Sombre / Système)"
                 subtitle="Choisissez le mode clair, sombre ou système."
               />
+
+              {/* Mobile App Install / APK */}
+              <CompactAppInstallBar tone="blue" />
 
               {/* Notification Preferences */}
               <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">

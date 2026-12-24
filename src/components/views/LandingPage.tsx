@@ -3,12 +3,14 @@ import { useApp } from '../../context/AppContext';
 import { BackButton } from '../common/BackButton';
 import { LivraLinkLogo } from '../common/LivraLinkLogo';
 import { PrivacyPolicyModal } from '../modals/PrivacyPolicyModal';
+import { MobileAppDownloadSection } from '../common/AndroidInstallSection';
 import { preloadView } from '../../utils/viewPreloader';
 import {
   ArrowRight,
   Bike,
   Camera,
   CheckCircle2,
+  Download,
   MessageCircle,
   Music2,
   Phone,
@@ -66,6 +68,10 @@ export const LandingPage: React.FC = () => {
             </a>
             <a href="#statuts" className="hover:text-blue-600 transition-colors">
               Statuts
+            </a>
+            <a href="#application-mobile" className="hover:text-blue-600 transition-colors text-emerald-700 font-bold flex items-center gap-1">
+              <Download className="w-3.5 h-3.5" />
+              <span>App Mobile</span>
             </a>
           </nav>
 
@@ -156,6 +162,13 @@ export const LandingPage: React.FC = () => {
                 <Bike className="w-4 h-4 text-emerald-600" />
                 <span>Espace Livreur</span>
               </button>
+              <a
+                href="#application-mobile"
+                className="py-3.5 px-5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl font-bold text-sm active:scale-95 transition-all flex items-center justify-center gap-2"
+              >
+                <Download className="w-4 h-4 text-emerald-600" />
+                <span>App Android</span>
+              </a>
             </div>
 
             {/* Trust Markers */}
@@ -603,6 +616,9 @@ export const LandingPage: React.FC = () => {
           </div>
         </div>
       </section>
+
+      {/* 7.5. Application Mobile Android (APK) & Installation Rapide */}
+      <MobileAppDownloadSection />
 
       {/* 8. Grand CTA Final */}
       <section className="py-16 max-w-7xl mx-auto px-6 w-full">

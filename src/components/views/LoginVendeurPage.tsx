@@ -4,6 +4,7 @@ import { loginWithEmailPassword, loginWithGoogle, logoutUser, getFirebaseAuthErr
 import { ForgotPasswordModal } from '../modals/ForgotPasswordModal';
 import { BackButton } from '../common/BackButton';
 import { LivraLinkLogo } from '../common/LivraLinkLogo';
+import { CompactAppInstallBar } from '../common/AndroidInstallSection';
 import { createFreshMerchantSettings } from '../../utils/userIsolation';
 import { isVerifiedMasterAdminEmail } from '../../utils/deliveryIsolation';
 import { preloadViews, shouldSkipBackgroundPreload } from '../../utils/viewPreloader';
@@ -393,6 +394,8 @@ export const LoginVendeurPage: React.FC = () => {
                 </p>
               </div>
             </div>
+
+            <CompactAppInstallBar tone="blue" className="mt-4" />
           </div>
         </div>
       </main>

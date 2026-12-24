@@ -6,6 +6,7 @@ import { MobileBottomNav } from '../common/MobileBottomNav';
 import { BackButton } from '../common/BackButton';
 import { BeninZoneSelector } from '../common/BeninZoneSelector';
 import { DarkModeToggle } from '../common/DarkModeToggle';
+import { CompactAppInstallBar } from '../common/AndroidInstallSection';
 import { WorkingHoursScheduler } from '../common/WorkingHoursScheduler';
 import { doc, updateDoc } from 'firebase/firestore';
 import { auth, db } from '../../firebase/config';
@@ -695,6 +696,9 @@ export const LivreurSettings: React.FC = () => {
                 title="Apparence &amp; Thème (Clair / Sombre / Système)"
                 subtitle="Choisissez le mode clair, sombre ou système."
               />
+
+              {/* Mobile App Install / APK */}
+              <CompactAppInstallBar tone="emerald" />
 
               {/* Notification Toggles */}
               <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">

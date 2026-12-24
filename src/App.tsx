@@ -8,6 +8,7 @@ import { FullViewSkeleton } from './components/common/LoadingSkeleton';
 import { PlatformBroadcastBanner } from './components/common/PlatformBroadcastBanner';
 import { PriorityMissionNotificationBanner } from './components/common/PriorityMissionNotificationBanner';
 import { UpdateNotificationBanner } from './components/common/UpdateNotificationBanner';
+import { OfflineIndicator } from './components/common/OfflineIndicator';
 import { LandingPage } from './components/views/LandingPage';
 import { NotFoundView } from './components/views/NotFoundView';
 import { applySeoMetadata } from './config/seo';
@@ -310,6 +311,9 @@ const MainAppRouter: React.FC = () => {
 
       {/* Discreet Version Update Available Banner */}
       <UpdateNotificationBanner />
+
+      {/* Offline Connectivity Indicator */}
+      <OfflineIndicator />
 
       {/* Platform Emergency / Official Broadcast Banner */}
       <PlatformBroadcastBanner />
