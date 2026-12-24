@@ -1468,21 +1468,21 @@ export const AdminConsole: React.FC = () => {
   // Security Guard: Check if user is authenticated with Google and whitelisted (pamphile.gbede@gmail.com)
   if (!isAdminAuthenticated) {
     return (
-      <div className="min-h-full flex-1 w-full overflow-y-auto custom-scrollbar bg-slate-950 flex flex-col items-center justify-center p-4 py-12 text-white font-['Plus_Jakarta_Sans'] relative">
-        <div className="w-full max-w-md bg-slate-900/90 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl space-y-6 text-center">
+      <div className="min-h-full flex-1 w-full overflow-y-auto custom-scrollbar bg-[#f8fafc] dark:bg-[#0f172a] flex flex-col items-center justify-center p-4 py-12 text-slate-900 dark:text-white font-['Plus_Jakarta_Sans'] relative">
+        <div className="w-full max-w-md bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl space-y-6 text-center">
           <div className="w-20 h-20 mx-auto rounded-3xl bg-red-500/10 border border-red-500/30 flex items-center justify-center">
-            <ShieldAlert className="w-10 h-10 text-red-400" />
+            <ShieldAlert className="w-10 h-10 text-red-500 dark:text-red-400" />
           </div>
 
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-red-500/10 border border-red-500/30 text-red-400 text-xs font-bold">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-xs font-bold">
               <span>ACCÈS RESTREINT (403)</span>
             </div>
-            <h1 className="text-xl sm:text-2xl font-extrabold text-white">
+            <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white">
               Console Administrateur Privée
             </h1>
-            <p className="text-slate-400 text-xs sm:text-sm leading-relaxed">
-              L'accès au tableau de bord administrateur est réservé exclusivement au compte autorisé <strong className="text-amber-300 font-mono">pamphile.gbede@gmail.com</strong>.
+            <p className="text-slate-600 dark:text-slate-400 text-xs sm:text-sm leading-relaxed">
+              L'accès au tableau de bord administrateur est réservé exclusivement au compte autorisé <strong className="text-amber-700 dark:text-amber-300 font-mono">pamphile.gbede@gmail.com</strong>.
             </p>
           </div>
 

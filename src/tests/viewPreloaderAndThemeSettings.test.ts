@@ -173,12 +173,21 @@ test('Système de préchargement des vues prioritaires React.Suspense et commuta
     assert.match(headerSrc, /preloadView\(/);
     assert.match(headerSrc, /preloadViews\(/);
 
-    // App.tsx wires Framer Motion AnimatePresence, MotionConfig, useReducedMotion & motion.div
+    // App.tsx wires Framer Motion AnimatePresence (popLayout overlap), MotionConfig, inner Suspense & motion.div
     assert.match(appSrc, /from 'motion\/react'/);
     assert.match(appSrc, /<MotionConfig reducedMotion="user">/);
-    assert.match(appSrc, /<AnimatePresence mode="wait" initial=\{false\}/);
+    assert.match(appSrc, /<AnimatePresence mode="popLayout" initial=\{false\}/);
     assert.match(appSrc, /MAIN_ROUTER_VIEW_VARIANTS/);
     assert.match(appSrc, /data-router-view=\{activeRouteKey\}/);
+    assert.doesNotMatch(appSrc, /mode="wait"/);
+    assert.doesNotMatch(appSrc, /will-change-\[transform,opacity\]/);
+    // React.Suspense must live inside motion.div so lazy loading never unmounts AnimatePresence
+    assert.ok(
+      appSrc.indexOf('<AnimatePresence') < appSrc.indexOf('<React.Suspense fallback={<FullViewSkeleton'),
+      'React.Suspense doit être placé à l\'intérieur de AnimatePresence / motion.div'
+    );
+    // Admin console preloaded proactively when user has admin access
+    assert.match(appSrc, /preloadViews\(\['admin_console'/);
   });
 
   await t.test('Transitions Framer Motion natives (push/pop/modal/reducedMotion) dans viewTransitions', () => {
@@ -233,6 +242,8 @@ test('Système de préchargement des vues prioritaires React.Suspense et commuta
     for (const ctx of contexts) {
       assert.ok(resolveInitial(ctx).opacity >= NO_BLANK_EXIT_MIN_OPACITY, `initial opacity trop faible pour ${ctx.kind}`);
       assert.ok(resolveExit(ctx).opacity >= NO_BLANK_EXIT_MIN_OPACITY, `exit opacity trop faible pour ${ctx.kind}`);
+      assert.ok((resolveInitial(ctx).zIndex ?? 0) > (resolveExit(ctx).zIndex ?? 0), `initial doit être au-dessus de exit pour ${ctx.kind}`);
+      assert.equal(resolveExit(ctx).pointerEvents, 'none', `exit doit désactiver pointerEvents pour ${ctx.kind}`);
     }
 
     // Pendant un login actif, onAuthStateChanged peut poser firebaseUser avant userProfile

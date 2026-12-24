@@ -18,6 +18,7 @@ export const NATIVE_TRANSITION_EASE = [0.16, 1, 0.3, 1] as const;
 export const VIEW_TRANSITION_DURATION_ENTER = 0.16;
 export const VIEW_TRANSITION_DURATION_EXIT = 0.08;
 export const NO_BLANK_EXIT_MIN_OPACITY = 0.9;
+export const VIEW_TRANSITION_OVERLAP_MODE = 'popLayout' as const;
 
 /**
  * Auth entry views manage their own inline loading indicator during login/signup.
@@ -141,27 +142,31 @@ export function computeViewTransitionContext(
 
 /**
  * Compositor-only Framer Motion variants (`transform` + subtle `opacity` only)
- * keeping opacity >= 0.94 so mode="wait" never fades to a blank black backdrop
- * while keeping `prefers-reduced-motion` instant.
+ * designed for `AnimatePresence mode="popLayout"`: the incoming view mounts
+ * immediately on top (zIndex: 2 -> 1) while the exiting view stays painted
+ * underneath (zIndex: 0, opacity >= 0.98) so no blank white or dark-blue frame
+ * can ever appear between routes.
  */
 export const MAIN_ROUTER_VIEW_VARIANTS: Variants = {
   initial: (ctx?: ViewTransitionContext) => {
     if (!ctx || ctx.reducedMotion) {
-      return { opacity: 1, x: 0, y: 0 };
+      return { opacity: 1, x: 0, y: 0, zIndex: 2 };
     }
     if (ctx.kind === 'modal_up') {
-      return { opacity: 0.94, x: 0, y: 20 };
+      return { opacity: 0.96, x: 0, y: 20, zIndex: 2 };
     }
     if (ctx.kind === 'stack' || ctx.kind === 'tab') {
       const offset = ctx.direction >= 0 ? 18 : -18;
-      return { opacity: 0.94, x: ctx.direction === 0 ? 0 : offset, y: ctx.direction === 0 ? 6 : 0 };
+      return { opacity: 0.96, x: ctx.direction === 0 ? 0 : offset, y: ctx.direction === 0 ? 6 : 0, zIndex: 2 };
     }
-    return { opacity: 0.94, x: 0, y: 6 };
+    return { opacity: 0.96, x: 0, y: 6, zIndex: 2 };
   },
   animate: (ctx?: ViewTransitionContext) => ({
     opacity: 1,
     x: 0,
     y: 0,
+    zIndex: 1,
+    pointerEvents: 'auto',
     transition: ctx?.reducedMotion
       ? { duration: 0.01 }
       : {
@@ -175,30 +180,38 @@ export const MAIN_ROUTER_VIEW_VARIANTS: Variants = {
         opacity: 1,
         x: 0,
         y: 0,
+        zIndex: 0,
+        pointerEvents: 'none',
         transition: { duration: 0.01 },
       };
     }
     if (ctx.kind === 'modal_up') {
       return {
-        opacity: 0.94,
+        opacity: 0.98,
         x: 0,
         y: -10,
+        zIndex: 0,
+        pointerEvents: 'none',
         transition: { duration: VIEW_TRANSITION_DURATION_EXIT, ease: NATIVE_TRANSITION_EASE },
       };
     }
     if (ctx.kind === 'stack' || ctx.kind === 'tab') {
       const offset = ctx.direction >= 0 ? -12 : 12;
       return {
-        opacity: 0.94,
+        opacity: 0.98,
         x: ctx.direction === 0 ? 0 : offset,
         y: 0,
+        zIndex: 0,
+        pointerEvents: 'none',
         transition: { duration: VIEW_TRANSITION_DURATION_EXIT, ease: NATIVE_TRANSITION_EASE },
       };
     }
     return {
-      opacity: 0.94,
+      opacity: 0.98,
       x: 0,
       y: -4,
+      zIndex: 0,
+      pointerEvents: 'none',
       transition: { duration: VIEW_TRANSITION_DURATION_EXIT, ease: NATIVE_TRANSITION_EASE },
     };
   },

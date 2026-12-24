@@ -49,8 +49,19 @@ export class ErrorBoundary extends Component<Props, State> {
     });
   }
 
+  private isChunkLoadError(error: Error | null): boolean {
+    const errMsg = (error?.message || '').toLowerCase();
+    return (
+      errMsg.includes('failed to fetch dynamically imported module') ||
+      errMsg.includes('loading chunk') ||
+      errMsg.includes('error loading dynamically imported module') ||
+      errMsg.includes('outdated optimize dep') ||
+      errMsg.includes('importing a module script failed')
+    );
+  }
+
   private handleReset = () => {
-    const isChunk = (this.state.error?.message || '').toLowerCase().includes('dynamically imported');
+    const isChunk = this.isChunkLoadError(this.state.error);
     this.setState({ hasError: false, error: null, errorInfo: null });
     if (isChunk && 'caches' in window) {
       caches.keys().then((names) => Promise.all(names.map((n) => caches.delete(n)))).finally(() => {
@@ -67,11 +78,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
   public render() {
     if (this.state.hasError) {
-      const errMsg = (this.state.error?.message || '').toLowerCase();
-      const isChunkError =
-        errMsg.includes('failed to fetch dynamically imported module') ||
-        errMsg.includes('loading chunk') ||
-        errMsg.includes('error loading dynamically imported module');
+      const isChunkError = this.isChunkLoadError(this.state.error);
 
       return (
         <div className="min-h-[420px] flex-1 flex items-center justify-center p-6 bg-slate-50 dark:bg-slate-950 font-['Plus_Jakarta_Sans']">

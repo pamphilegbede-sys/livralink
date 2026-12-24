@@ -93,6 +93,9 @@ const MainAppRouter: React.FC = () => {
     refuseDelivery,
     isAuthLoading,
     isEmailVerified,
+    isPODModalOpen,
+    isWhatsAppModalOpen,
+    isUrgentOfferOpen,
     isTestModalOpen,
     closeTestModal,
     isDarkMode,
@@ -202,7 +205,7 @@ const MainAppRouter: React.FC = () => {
     return schedulePriorityViewsForView(effectiveView);
   }, [effectiveView, isAuthLoading]);
 
-  // As soon as role access is active, keep Dashboard & Settings chunks hot in background
+  // As soon as role access is active, keep Dashboard, Settings & Admin chunks hot in background
   useEffect(() => {
     if (isAuthLoading || shouldSkipBackgroundPreload()) return;
     if (canAccessVendeur && (effectiveView === 'vendeur_dashboard' || effectiveView === 'vendeur_settings')) {
@@ -211,7 +214,10 @@ const MainAppRouter: React.FC = () => {
     if (canAccessLivreur && (effectiveView === 'livreur_dashboard' || effectiveView === 'livreur_settings')) {
       void preloadViews(['livreur_dashboard', 'livreur_settings']);
     }
-  }, [isAuthLoading, canAccessVendeur, canAccessLivreur, effectiveView]);
+    if (canAccessAdmin || isUserMasterAdmin) {
+      void preloadViews(['admin_console', 'vendeur_dashboard', 'livreur_dashboard']);
+    }
+  }, [isAuthLoading, canAccessVendeur, canAccessLivreur, canAccessAdmin, isUserMasterAdmin, effectiveView]);
 
   const isCourierActive = Boolean(
     firebaseUser != null &&
@@ -272,8 +278,8 @@ const MainAppRouter: React.FC = () => {
   };
 
   const renderActiveView = () => (
-    <React.Suspense fallback={<FullViewSkeleton label="Chargement instantané..." />}>
-      <AnimatePresence mode="wait" initial={false} custom={transitionContext}>
+    <div className="relative flex-1 flex flex-col min-h-0 w-full overflow-x-clip bg-[#f8fafc] dark:bg-[#0f172a]">
+      <AnimatePresence mode="popLayout" initial={false} custom={transitionContext}>
         <motion.div
           key={activeRouteKey}
           custom={transitionContext}
@@ -282,16 +288,18 @@ const MainAppRouter: React.FC = () => {
           animate="animate"
           exit="exit"
           data-router-view={activeRouteKey}
-          className="flex-1 flex flex-col min-h-0 w-full bg-[#f8fafc] dark:bg-[#0f172a] will-change-[transform,opacity]"
+          className="flex-1 flex flex-col min-h-0 w-full bg-[#f8fafc] dark:bg-[#0f172a]"
         >
-          {isSessionResolving ? (
-            <FullViewSkeleton label="Vérification de session sécurisée..." />
-          ) : (
-            renderSwitchView()
-          )}
+          <React.Suspense fallback={<FullViewSkeleton label="Chargement..." />}>
+            {isSessionResolving ? (
+              <FullViewSkeleton label="Vérification de session sécurisée..." />
+            ) : (
+              renderSwitchView()
+            )}
+          </React.Suspense>
         </motion.div>
       </AnimatePresence>
-    </React.Suspense>
+    </div>
   );
 
   return (
@@ -366,37 +374,39 @@ const MainAppRouter: React.FC = () => {
         />
       )}
 
-      {/* Global Modals (Lazy-loaded with Suspense) */}
-      <React.Suspense fallback={null}>
-        <PODValidationModal />
-        <WhatsAppPreviewModal />
-        <UrgentMissionModal />
-        {isTestModalOpen && <FirebaseTestModal isOpen={isTestModalOpen} onClose={closeTestModal} />}
-        {isEmailCenterOpen && <EmailNotificationCenterModal isOpen={isEmailCenterOpen} onClose={closeEmailCenter} />}
-        {isNotificationCenterOpen && <NotificationCenterModal isOpen={isNotificationCenterOpen} onClose={closeNotificationCenter} />}
-        {isLivreurSearchModalOpen && (
-          <LivreurSearchModal
-            isOpen={isLivreurSearchModalOpen}
-            onClose={closeLivreurSearchModal}
-            preSelectedOrderId={livreurSearchTargetOrderId}
-          />
-        )}
-        {isKYCModalOpen && <KYCSubmissionModal isOpen={isKYCModalOpen} onClose={closeKYCModal} />}
-        {isRateLivreurModalOpen && (
-          <RateLivreurModal
-            isOpen={isRateLivreurModalOpen}
-            onClose={closeRateLivreurModal}
-            order={rateLivreurTargetOrder}
-          />
-        )}
-        {isChatModalOpen && (
-          <ChatModal
-            isOpen={isChatModalOpen}
-            onClose={closeChatModal}
-            order={chatModalOrder}
-          />
-        )}
-      </React.Suspense>
+      {/* Global Modals (Lazy-loaded on demand with isolated ErrorBoundary + Suspense) */}
+      <ErrorBoundary fallbackTitle="Impossible d'ouvrir cette fenêtre">
+        <React.Suspense fallback={null}>
+          {isPODModalOpen && <PODValidationModal />}
+          {isWhatsAppModalOpen && <WhatsAppPreviewModal />}
+          {isUrgentOfferOpen && <UrgentMissionModal />}
+          {isTestModalOpen && <FirebaseTestModal isOpen={isTestModalOpen} onClose={closeTestModal} />}
+          {isEmailCenterOpen && <EmailNotificationCenterModal isOpen={isEmailCenterOpen} onClose={closeEmailCenter} />}
+          {isNotificationCenterOpen && <NotificationCenterModal isOpen={isNotificationCenterOpen} onClose={closeNotificationCenter} />}
+          {isLivreurSearchModalOpen && (
+            <LivreurSearchModal
+              isOpen={isLivreurSearchModalOpen}
+              onClose={closeLivreurSearchModal}
+              preSelectedOrderId={livreurSearchTargetOrderId}
+            />
+          )}
+          {isKYCModalOpen && <KYCSubmissionModal isOpen={isKYCModalOpen} onClose={closeKYCModal} />}
+          {isRateLivreurModalOpen && (
+            <RateLivreurModal
+              isOpen={isRateLivreurModalOpen}
+              onClose={closeRateLivreurModal}
+              order={rateLivreurTargetOrder}
+            />
+          )}
+          {isChatModalOpen && (
+            <ChatModal
+              isOpen={isChatModalOpen}
+              onClose={closeChatModal}
+              order={chatModalOrder}
+            />
+          )}
+        </React.Suspense>
+      </ErrorBoundary>
     </div>
     </MotionConfig>
   );

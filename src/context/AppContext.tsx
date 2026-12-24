@@ -1852,8 +1852,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setDirectorTargetName(merchant.storeName);
     setDeliveries((prev) => prev.filter((d) => isOrderOwnedByVendor(d, merchant.id)));
     setSelectedDelivery((prev) => (prev && isOrderOwnedByVendor(prev, merchant.id) ? prev : null));
-    setCurrentRole('vendeur');
-    setCurrentViewState('vendeur_dashboard');
+    React.startTransition(() => {
+      setCurrentRole('vendeur');
+      setCurrentViewState('vendeur_dashboard');
+    });
+    syncBrowserUrlForView('vendeur_dashboard', false);
     void fetchDeliveries(merchant.id);
     addAuditLog('system', `Prise de contrôle Directeur : ${merchant.storeName}`, `L'administrateur supervise directement l'espace de la boutique ${merchant.storeName} (${merchant.id})`);
     showToast(`Mode Directeur Admin activé : Vous pilotez la boutique "${merchant.storeName}".`, 'success');
@@ -1881,8 +1884,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setIsDirectorModeActive(true);
     setDirectorTargetId(courier.id);
     setDirectorTargetName(courier.name);
-    setCurrentRole('livreur');
-    setCurrentViewState('livreur_dashboard');
+    React.startTransition(() => {
+      setCurrentRole('livreur');
+      setCurrentViewState('livreur_dashboard');
+    });
+    syncBrowserUrlForView('livreur_dashboard', false);
     addAuditLog('system', `Prise de contrôle Directeur : ${courier.name}`, `L'administrateur supervise directement le compte du livreur ${courier.name} (${courier.id})`);
     showToast(`Mode Directeur Admin activé : Vous pilotez le livreur "${courier.name}".`, 'success');
   };
@@ -1891,8 +1897,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setIsDirectorModeActive(false);
     setDirectorTargetId(null);
     setDirectorTargetName(null);
-    setCurrentRole('admin');
-    setCurrentViewState('admin_console');
+    React.startTransition(() => {
+      setCurrentRole('admin');
+      setCurrentViewState('admin_console');
+    });
+    syncBrowserUrlForView('admin_console', false);
     void refreshAdminData(true);
     showToast(`Retour à la Console Administrateur.`, 'info');
   };
@@ -2051,10 +2060,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setChatMessages([]);
     setSelectedDelivery(null);
     setViewHistory([]);
-    setUserProfile(null);
-    setFirebaseUser(null);
-    setCurrentRole('vendeur');
-    setCurrentViewState('landing');
+    React.startTransition(() => {
+      setUserProfile(null);
+      setFirebaseUser(null);
+      setCurrentRole('vendeur');
+      setCurrentViewState('landing');
+    });
+    syncBrowserUrlForView('landing', true);
     await logoutUser();
     addAuditLog('security', 'Déconnexion Admin', `Déconnexion de la session administrateur`);
     showToast('Session administrateur fermée en toute sécurité.', 'info');
@@ -2260,7 +2272,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
 
           if (!user.emailVerified && (isAuthenticatedAppView(currentViewRef.current) || currentViewRef.current === 'verify_email')) {
-            setCurrentViewState('verify_email');
+            React.startTransition(() => {
+              setCurrentViewState('verify_email');
+            });
             syncBrowserUrlForView('verify_email', true);
           } else if (currentViewRef.current === 'landing') {
             try {
@@ -2270,7 +2284,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 const savedView = parsed?.view as AppView | undefined;
                 if (parsed?.uid === user.uid && savedView && isAuthenticatedAppView(savedView)) {
                   if (!user.emailVerified) {
-                    setCurrentViewState('verify_email');
+                    React.startTransition(() => {
+                      setCurrentViewState('verify_email');
+                    });
                     syncBrowserUrlForView('verify_email', true);
                   } else {
                     const canRestoreAdmin = savedView === 'admin_console' && (isMaster || (effectiveProfile.role === 'admin' && user.emailVerified));
@@ -2326,7 +2342,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setChatMessages([]);
         setSelectedDelivery(null);
         if (isAuthenticatedAppView(currentViewRef.current) || currentViewRef.current === 'verify_email') {
-          setCurrentViewState('landing');
+          React.startTransition(() => {
+            setCurrentViewState('landing');
+          });
           syncBrowserUrlForView('landing', true);
         }
       }
@@ -3448,10 +3466,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const logout = async () => {
     const prevRole = currentRole;
+    const targetView: AppView =
+      prevRole === 'admin' ? 'landing' : prevRole === 'livreur' ? 'login_livreur' : 'login_vendeur';
     clearAllSessionCaches();
     lastAuthUidRef.current = null;
-    setFirebaseUser(null);
-    setUserProfile(null);
     setIsEmailVerified(false);
     setIsAdminSessionUnlocked(false);
     setIsDirectorModeActive(false);
@@ -3472,14 +3490,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setMerchantSettings(INITIAL_MERCHANT_SETTINGS);
     setCourierSettings(INITIAL_COURIER_SETTINGS);
     setViewHistory([]);
+    React.startTransition(() => {
+      setFirebaseUser(null);
+      setUserProfile(null);
+      setCurrentViewState(targetView);
+    });
+    syncBrowserUrlForView(targetView, true);
     try {
       await logoutUser();
     } catch (err) {
       console.error('Erreur déconnexion:', err);
     }
-    const targetView: AppView = prevRole === 'livreur' ? 'login_livreur' : 'login_vendeur';
-    setCurrentViewState(targetView);
-    syncBrowserUrlForView(targetView, true);
     showToast('Session déconnectée avec succès.', 'info');
   };
 
