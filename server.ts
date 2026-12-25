@@ -36,6 +36,7 @@ import {
   respondToDeliveryOffer,
   startOrRelaunchDeliveryDispatch,
   updateCourierAvailabilityAndGps,
+  updateCourierDeliveryStatus,
 } from './src/server/dispatchService';
 import {
   acceptBatchTour,
@@ -4907,6 +4908,9 @@ app.post('/api/admin/kyc/decision', requireAdminPermission('kyc.review') as any,
     };
     if (isApproved) {
       userPatch.status = userRole === 'vendeur' ? 'actif' : 'en_ligne';
+      if (userRole === 'livreur') {
+        userPatch.isAvailable = true;
+      }
     }
     batch.set(userRef, userPatch, { merge: true });
 
@@ -7062,6 +7066,56 @@ app.post('/api/deliveries/:orderId/dispatch/respond', requireVerifiedUser as any
   }
 });
 
+app.post('/api/deliveries/:orderId/status', requireVerifiedUser as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = process.env.NODE_ENV === 'test' && testFirestoreOverride ? testFirestoreOverride : firestoreAdmin;
+    if (!activeDb) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_UNAVAILABLE', error: 'Firestore Admin SDK indisponible.' });
+    }
+    const cleanDocId = String(req.params.orderId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const nextStatus = req.body?.status;
+    if (!cleanDocId || (nextStatus !== 'colis_recupere' && nextStatus !== 'en_cours' && nextStatus !== 'echec')) {
+      return res.status(400).json({
+        success: false,
+        code: 'INVALID_STATUS',
+        error: 'Identifiant de course et statut valide (colis_recupere, en_cours, echec) requis.',
+      });
+    }
+    const result = await updateCourierDeliveryStatus(activeDb, {
+      orderDocId: cleanDocId,
+      courierUid: req.user!.uid,
+      status: nextStatus,
+      statusNote: typeof req.body?.statusNote === 'string' ? req.body.statusNote.trim().slice(0, 240) : undefined,
+    });
+    return res.json(result);
+  } catch (err: any) {
+    if (typeof err?.statusCode === 'number') {
+      const dispatchErr = err as DispatchActionError;
+      return res.status(dispatchErr.statusCode).json({
+        success: false,
+        code: dispatchErr.code,
+        error: dispatchErr.message,
+      });
+    }
+    if (isFirestoreQuotaExceededError(err)) {
+      return res.status(503).json({
+        success: false,
+        code: 'FIRESTORE_QUOTA_EXCEEDED',
+        error: FIRESTORE_QUOTA_ERROR_MESSAGE,
+      });
+    }
+    if (isFirestoreIamDeniedError(err)) {
+      return res.status(503).json({
+        success: false,
+        code: 'IAM_PERMISSION_DENIED',
+        error: 'Droits IAM Firestore Admin requis pour mettre à jour le statut.',
+      });
+    }
+    console.error('[COURIER STATUS UPDATE ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Erreur lors de la mise à jour du statut de la livraison.' });
+  }
+});
+
 app.post('/api/deliveries/:orderId/dispatch/advance', requireVerifiedUser as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const activeDb = process.env.NODE_ENV === 'test' && testFirestoreOverride ? testFirestoreOverride : firestoreAdmin;
@@ -7821,6 +7875,9 @@ app.patch('/api/admin/directory/user/:uid', requireAdminAuthorization as any, as
     }
     if (typeof body.isKycVerified === 'boolean') {
       patch.isKycVerified = body.isKycVerified;
+      if (patch.kycStatus === undefined) {
+        patch.kycStatus = body.isKycVerified ? 'valide' : 'non_soumis';
+      }
     }
     if (typeof body.preferredRateDiscountPercent === 'number' && Number.isFinite(body.preferredRateDiscountPercent)) {
       patch.preferredRateDiscountPercent = Math.min(100, Math.max(0, body.preferredRateDiscountPercent));

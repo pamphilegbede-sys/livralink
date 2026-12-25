@@ -85,7 +85,9 @@ export const LivreurDashboard: React.FC = () => {
   const isKycApproved =
     (isSupervisory && selectedCourier?.isKycVerified) ||
     userProfile?.isKycVerified ||
+    userProfile?.kycStatus === 'valide' ||
     courierSettings.isKycVerified ||
+    courierSettings.kycStatus === 'valide' ||
     (kycTargetId
       ? kycRequests.some((k) => k.courierId === kycTargetId && k.status === 'valide')
       : false);
@@ -207,7 +209,6 @@ export const LivreurDashboard: React.FC = () => {
 
   const handleValidatePickup = (orderId: string) => {
     updateDeliveryStatus(orderId, 'colis_recupere', 'Colis récupéré chez le marchand • En route vers le destinataire');
-    showToast(`Colis récupéré pour la course ${orderId}`, 'success');
   };
 
   // Livraisons terminées attribuées spécifiquement à ce livreur

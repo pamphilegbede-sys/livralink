@@ -338,7 +338,6 @@ export const LivreurMissions: React.FC = () => {
     if (processingIds[orderId]) return;
     markOrderProcessing(orderId);
     updateDeliveryStatus(orderId, 'colis_recupere', 'Colis récupéré chez le marchand');
-    showToast('Colis pris en charge. En route vers le destinataire !', 'success');
   };
 
   const handleOpenPOD = (order: DeliveryOrder) => {
@@ -446,7 +445,9 @@ export const LivreurMissions: React.FC = () => {
             const isApproved =
               (isSupervisory && selectedCourier?.isKycVerified) ||
               userProfile?.isKycVerified ||
+              userProfile?.kycStatus === 'valide' ||
               courierSettings.isKycVerified ||
+              courierSettings.kycStatus === 'valide' ||
               (kycTargetId
                 ? kycRequests.some((k) => k.courierId === kycTargetId && k.status === 'valide')
                 : false);

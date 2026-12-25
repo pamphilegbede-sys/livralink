@@ -218,9 +218,13 @@ export async function executeDeliveryStatusSync(
     onNonPodSynced?.();
     return { ok: true };
   } catch (err: any) {
-    const errorMsg = err?.message || 'Impossible de synchroniser le statut avec le serveur.';
+    const rawMsg = typeof err?.message === 'string' ? err.message.trim() : '';
+    const errorMsg = rawMsg || 'Impossible de synchroniser le statut avec le serveur.';
     restorePreviousState();
-    showToast(`Échec de mise à jour (${orderId}) : état précédent restauré.`, 'error');
+    const displayMsg = rawMsg
+      ? `Échec de mise à jour (${orderId}) : ${rawMsg}`
+      : `Échec de mise à jour (${orderId}) : état précédent restauré.`;
+    showToast(displayMsg, 'error');
     return { ok: false, error: errorMsg };
   }
 }

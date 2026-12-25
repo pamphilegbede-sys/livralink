@@ -2549,7 +2549,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isDirectorModeActive && isAdminAuthenticated && currentRole === 'vendeur' && directorTargetId
     );
     const isVendorUser = (!isUserMasterAdmin && userProfile.role === 'vendeur') || isVendorDirectorMode;
-    const isCourierUser = !isVendorDirectorMode && !isUserMasterAdmin && userProfile.role === 'livreur' && userProfile.isKycVerified === true;
+    const isCourierUser =
+      !isVendorDirectorMode &&
+      !isUserMasterAdmin &&
+      userProfile.role === 'livreur' &&
+      (userProfile.isKycVerified === true || userProfile.kycStatus === 'valide');
     if (!isVendorUser && !isCourierUser) return;
 
     const currentUid = firebaseUser.uid;
@@ -2727,7 +2731,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         try { u(); } catch {}
       });
     };
-  }, [firebaseUser?.uid, firebaseUser?.emailVerified, isEmailVerified, userProfile?.role, userProfile?.isKycVerified, isUserMasterAdmin, isDirectorModeActive, isAdminAuthenticated, currentRole, directorTargetId]);
+  }, [firebaseUser?.uid, firebaseUser?.emailVerified, isEmailVerified, userProfile?.role, userProfile?.isKycVerified, userProfile?.kycStatus, isUserMasterAdmin, isDirectorModeActive, isAdminAuthenticated, currentRole, directorTargetId]);
 
   // Real-time Firestore listener for server-issued user notifications (/notifications)
   useEffect(() => {
@@ -2971,7 +2975,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Contextual real-time Firestore listener for targeted priority missions (strictly gated on targeted KYC courier or admin)
   useEffect(() => {
     if (!firebaseUser || !(firebaseUser.emailVerified || isEmailVerified)) return;
-    const isAllowed = isAdminAuthenticated || (userProfile?.role === 'livreur' && userProfile?.isKycVerified === true);
+    const isAllowed =
+      isAdminAuthenticated ||
+      (userProfile?.role === 'livreur' &&
+        (userProfile?.isKycVerified === true || userProfile?.kycStatus === 'valide'));
     if (!isAllowed) return;
 
     try {
@@ -3055,7 +3062,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err) {
       console.warn('Impossible d\'initialiser l\'écouteur priority_missions:', err);
     }
-  }, [firebaseUser?.uid, firebaseUser?.emailVerified, isEmailVerified, userProfile?.role, userProfile?.isKycVerified, isAdminAuthenticated]);
+  }, [firebaseUser?.uid, firebaseUser?.emailVerified, isEmailVerified, userProfile?.role, userProfile?.isKycVerified, userProfile?.kycStatus, isAdminAuthenticated]);
 
   // =========================================================================
   // ADMIN REAL-TIME FIRESTORE + FIREBASE AUTH RECONCILIATION
@@ -4000,8 +4007,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const isKycApproved =
       Boolean(customCourier?.isKycVerified && customCourier.id === activeCourierUid) ||
       Boolean(selectedCourier?.isKycVerified && selectedCourier.id === activeCourierUid) ||
-      Boolean(userProfile?.isKycVerified) ||
-      Boolean(courierSettings.isKycVerified) ||
+      Boolean(userProfile?.isKycVerified || userProfile?.kycStatus === 'valide') ||
+      Boolean(courierSettings.isKycVerified || courierSettings.kycStatus === 'valide') ||
       kycRequests.some(
         (k) => k.courierId === activeCourierUid && k.status === 'valide'
       );
@@ -4090,7 +4097,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
-    const cleanDocId = orderId.replace(/[^a-zA-Z0-9_-]/g, '');
+    const targetOrderForAccept =
+      deliveriesRef.current.find((d) => d.id === orderId) ||
+      deliveries.find((d) => d.id === orderId);
+    const cleanDocId =
+      targetOrderForAccept?.firestoreDocId || orderId.replace(/[^a-zA-Z0-9_-]/g, '');
     const missionDocRef = doc(db, 'priority_missions', cleanDocId);
     const deliveryDocRef = doc(db, 'deliveries', cleanDocId);
     const safeCourierName = (courier.name || userProfile?.fullName || 'Livreur Partenaire').slice(0, 128);
@@ -4122,7 +4133,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             showToast("Cette proposition est actuellement réservée à un autre livreur.", 'error');
             setDeliveries((prev) => prev.filter((d) => d.id !== orderId && d.id.replace(/^#/, '') !== cleanDocId));
           } else if (data?.code === 'COURIER_BUSY') {
-            showToast("Terminez votre course active avant d'en accepter une nouvelle.", 'error');
+            showToast(
+              data?.error ||
+                "Terminez votre course active ou activez l’option « Tournées multi-colis » dans vos paramètres.",
+              'error'
+            );
           } else if (data?.code === 'CAPACITY_EXCEEDED') {
             showToast(data?.error || "Capacité maximale de votre tournée atteinte.", 'error');
           } else {
@@ -4368,7 +4383,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const refuseDelivery = async (orderId: string, reason?: string) => {
-    const cleanDocId = orderId.replace(/[^a-zA-Z0-9_-]/g, '');
+    const targetOrderForRefuse =
+      deliveriesRef.current.find((d) => d.id === orderId) ||
+      deliveries.find((d) => d.id === orderId);
+    const cleanDocId =
+      targetOrderForRefuse?.firestoreDocId || orderId.replace(/[^a-zA-Z0-9_-]/g, '');
     const activeUid = auth.currentUser?.uid || firebaseUser?.uid || userProfile?.uid;
 
     if (priorityMissionAlert && (priorityMissionAlert.orderId === orderId || priorityMissionAlert.id === orderId)) {
@@ -4498,8 +4517,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     };
 
-    // Transitions non terminales : mise à jour optimiste avec rollback si la persistance Firestore échoue
+    // Transitions non terminales : mise à jour optimiste avec rollback si la persistance échoue
+    const shouldConfirmAfterSync = !callerRoleOverride && Boolean(auth.currentUser);
     if (newStatus !== 'livree') {
+      if (orderToUpdate && orderToUpdate.status === newStatus && newStatus !== 'echec') {
+        return { success: true };
+      }
       setDeliveries(prev =>
         prev.map(ord => (ord.id === orderId ? applyStatusPatchToOrder(ord, newStatus, note) : ord))
       );
@@ -4508,12 +4531,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           prev && prev.id === orderId ? applyStatusPatchToOrder(prev, newStatus, note) : prev
         );
       }
-      emitStatusSideEffects();
-      showToast(`Statut de la course ${orderId} mis à jour : ${newStatus}`, 'info');
+      if (!shouldConfirmAfterSync) {
+        emitStatusSideEffects();
+        showToast(`Statut de la course ${orderId} mis à jour : ${newStatus}`, 'info');
+      }
     }
 
-    if (!callerRoleOverride && auth.currentUser) {
-      const cleanDocId = orderId.replace(/[^a-zA-Z0-9_-]/g, '');
+    if (shouldConfirmAfterSync && auth.currentUser) {
+      const cleanDocId =
+        orderToUpdate?.firestoreDocId || orderId.replace(/[^a-zA-Z0-9_-]/g, '');
       void executeDeliveryStatusSync({
         orderId,
         cleanDocId,
@@ -4537,8 +4563,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return { ok: res.ok, status: res.status, data };
         },
         persistNonPodStatus: async (docId, statusToWrite, statusNote) => {
+          const token = await auth.currentUser!.getIdToken();
           if (isSupervisory) {
-            const token = await auth.currentUser!.getIdToken();
             const res = await fetch(`/api/deliveries/${encodeURIComponent(docId)}`, {
               method: 'PATCH',
               headers: {
@@ -4557,17 +4583,57 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             return;
           }
 
-          await setDoc(doc(db, 'deliveries', docId), {
-            status: statusToWrite,
-            statusNote: statusNote || `Statut mis à jour : ${statusToWrite}`,
-            updatedAt: Date.now(),
-          }, { merge: true });
+          let handledByServer = false;
+          try {
+            const res = await fetch(`/api/deliveries/${encodeURIComponent(docId)}/status`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+              },
+              body: JSON.stringify({
+                status: statusToWrite,
+                statusNote: statusNote || `Statut mis à jour : ${statusToWrite}`,
+              }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data?.success) {
+              handledByServer = true;
+              if (data.courierReleasedOnline === true) {
+                const targetCourierId = userProfile?.uid || auth.currentUser?.uid;
+                if (targetCourierId) {
+                  setCouriers((prev) =>
+                    prev.map((c) =>
+                      c.id === targetCourierId
+                        ? { ...c, status: 'en_ligne' as const, isAvailable: true }
+                        : c
+                    )
+                  );
+                  setCourierSettings((prev) => ({ ...prev, isAvailable: true }));
+                }
+              }
+            } else if (res.status !== 503 && data?.code !== 'IAM_PERMISSION_DENIED') {
+              throw new Error(data?.error || 'Mise à jour du statut refusée par le serveur.');
+            }
+          } catch (err: any) {
+            if (err?.message && err.message !== 'Failed to fetch' && !err.message.includes('NetworkError')) {
+              throw err;
+            }
+          }
 
-          if (statusToWrite === 'colis_recupere' || statusToWrite === 'en_cours' || statusToWrite === 'echec') {
-            await setDoc(doc(db, 'priority_missions', docId), {
+          if (!handledByServer) {
+            await setDoc(doc(db, 'deliveries', docId), {
               status: statusToWrite,
-              updatedAt: new Date().toISOString()
-            }, { merge: true }).catch(() => {});
+              statusNote: statusNote || `Statut mis à jour : ${statusToWrite}`,
+              updatedAt: Date.now(),
+            }, { merge: true });
+
+            if (statusToWrite === 'colis_recupere' || statusToWrite === 'en_cours' || statusToWrite === 'echec') {
+              await setDoc(doc(db, 'priority_missions', docId), {
+                status: statusToWrite,
+                updatedAt: new Date().toISOString()
+              }, { merge: true }).catch(() => {});
+            }
           }
         },
         persistMissionDeliveredBestEffort: isSupervisory
@@ -4596,6 +4662,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           showToast(`Livraison ${orderId} certifiée et clôturée avec succès.`, 'success');
         },
         onNonPodSynced: () => {
+          emitStatusSideEffects();
           void dispatchTrustedNotification({
             type: 'order_status',
             title: notifTitle,
@@ -4604,6 +4671,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             actionView: 'vendeur_tracking',
             dedupKey: `status:${cleanDocId}:${newStatus}`,
           });
+          if (newStatus === 'colis_recupere') {
+            showToast(`Colis récupéré pour la course ${orderId}. En route vers le destinataire !`, 'success');
+          } else if (newStatus === 'en_cours') {
+            showToast(`Course ${orderId} en transit vers le client.`, 'success');
+          } else if (newStatus === 'echec') {
+            showToast(`Incident enregistré pour la course ${orderId}.`, 'info');
+          } else {
+            showToast(`Statut de la course ${orderId} mis à jour : ${newStatus}`, 'info');
+          }
         },
         showToast,
       });

@@ -187,6 +187,7 @@ export interface DeliveryCommissionSnapshot {
 
 export interface DeliveryOrder {
   id: string; // e.g. '#LL-4192'
+  firestoreDocId?: string; // Exact Firestore document ID if different from normalized id
   clientId?: string;
   clientName: string;
   clientPhone: string;

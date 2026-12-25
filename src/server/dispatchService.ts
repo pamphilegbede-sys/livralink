@@ -681,10 +681,23 @@ export async function respondToDeliveryOffer(
     if (courierData.role !== 'livreur') {
       throw makeDispatchError(403, 'ROLE_NOT_COURIER', 'Seul un compte livreur peut répondre à une proposition.');
     }
+    let shouldHealCourierKyc = false;
     if (!courierData.isKycVerified && courierData.kycStatus !== 'valide') {
-      throw makeDispatchError(403, 'KYC_REQUIRED', 'Votre dossier KYC doit être validé avant d\'accepter une livraison.');
+      const kycRef = activeDb.collection('kyc').doc(courierUid);
+      const kycSnap = await tx.get(kycRef);
+      const kycData = kycSnap?.exists ? kycSnap.data() || {} : {};
+      const kycDocApproved =
+        kycSnap?.exists &&
+        kycData.status === 'valide' &&
+        kycData.isApproved !== false;
+      if (!kycDocApproved) {
+        throw makeDispatchError(403, 'KYC_REQUIRED', 'Votre dossier KYC doit être validé avant d\'accepter une livraison.');
+      }
+      shouldHealCourierKyc = true;
+    } else if (courierData.isKycVerified !== true || courierData.kycStatus !== 'valide') {
+      shouldHealCourierKyc = true;
     }
-    if (courierData.status === 'suspendu') {
+    if (courierData.status === 'suspendu' || courierData.accountStatus === 'suspendu' || courierData.accountStatus === 'bloque') {
       throw makeDispatchError(403, 'COURIER_SUSPENDED', 'Votre compte livreur est actuellement suspendu.');
     }
 
@@ -721,17 +734,6 @@ export async function respondToDeliveryOffer(
       let isJoiningActiveTour = false;
 
       if (courierData.status === 'en_course') {
-        const acceptsBatch = courierData.acceptsBatchTours === true;
-        if (!acceptsBatch) {
-          throw makeDispatchError(409, 'COURIER_BUSY', 'Vous avez déjà une livraison active en cours.');
-        }
-        if (delivery.allowBatching === false) {
-          throw makeDispatchError(
-            409,
-            'BATCH_NOT_ALLOWED',
-            'Ce colis ne peut pas être regroupé avec votre tournée en cours.'
-          );
-        }
         const delivCol = activeDb.collection('deliveries');
         const activeStatuses = ['assignee', 'acceptee', 'colis_recupere', 'en_cours'];
         let rawActiveDocs: any[] = [];
@@ -775,15 +777,32 @@ export async function respondToDeliveryOffer(
           return getAssignedCourierIdFromOrder(d) === courierUid && isNonTerminalOrderStatus(d.status);
         });
 
-        if (existingActiveOfferDocs.length >= maxParcelsForOffer) {
-          throw makeDispatchError(
-            409,
-            'CAPACITY_EXCEEDED',
-            `Capacité maximale atteinte (${existingActiveOfferDocs.length}/${maxParcelsForOffer} colis actifs).`
-          );
-        }
-
+        // Only enforce busy/batching limits if the courier genuinely has active non-terminal deliveries.
+        // If existingActiveOfferDocs is empty, status === 'en_course' was stale and self-heals on accept.
         if (existingActiveOfferDocs.length > 0) {
+          const acceptsBatch = courierData.acceptsBatchTours === true;
+          if (!acceptsBatch) {
+            throw makeDispatchError(
+              409,
+              'COURIER_BUSY',
+              'Vous avez déjà une livraison active en cours. Terminez-la ou activez l’option « Tournées multi-colis » dans vos paramètres.'
+            );
+          }
+          if (delivery.allowBatching === false) {
+            throw makeDispatchError(
+              409,
+              'BATCH_NOT_ALLOWED',
+              'Ce colis ne peut pas être regroupé avec votre tournée en cours.'
+            );
+          }
+          if (existingActiveOfferDocs.length >= maxParcelsForOffer) {
+            throw makeDispatchError(
+              409,
+              'CAPACITY_EXCEEDED',
+              `Capacité maximale atteinte (${existingActiveOfferDocs.length}/${maxParcelsForOffer} colis actifs).`
+            );
+          }
+
           isJoiningActiveTour = true;
           for (const docSnap of existingActiveOfferDocs) {
             const d = (typeof docSnap.data === 'function' ? docSnap.data() : docSnap.data) || {};
@@ -991,6 +1010,7 @@ export async function respondToDeliveryOffer(
       tx.update(courierRef, {
         status: 'en_course',
         isAvailable: false,
+        ...(shouldHealCourierKyc ? { isKycVerified: true, kycStatus: 'valide' } : {}),
         updatedAt: nowIso,
       });
 
@@ -1553,4 +1573,233 @@ export async function updateCourierAvailabilityAndGps(
     advancedOrders,
     updatedDeliveryIds,
   };
+}
+
+export async function updateCourierDeliveryStatus(
+  activeDb: any,
+  input: {
+    orderDocId: string;
+    courierUid: string;
+    status: 'colis_recupere' | 'en_cours' | 'echec';
+    statusNote?: string;
+    nowMs?: number;
+  }
+) {
+  const { orderDocId, courierUid, status: nextStatus } = input;
+  const nowMs = typeof input.nowMs === 'number' ? input.nowMs : Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  if (!['colis_recupere', 'en_cours', 'echec'].includes(nextStatus)) {
+    throw makeDispatchError(
+      400,
+      'INVALID_STATUS',
+      'Statut non autorisé. La clôture livrée doit passer par la validation OTP / POD.'
+    );
+  }
+
+  const deliveryRef = activeDb.collection('deliveries').doc(orderDocId);
+  const missionRef = activeDb.collection('priority_missions').doc(orderDocId);
+  const courierRef = activeDb.collection('users').doc(courierUid);
+  const kycRef = activeDb.collection('kyc').doc(courierUid);
+
+  return activeDb.runTransaction(async (tx: any) => {
+    const [deliverySnap, missionSnap, courierSnap] = await Promise.all([
+      tx.get(deliveryRef),
+      tx.get(missionRef),
+      tx.get(courierRef),
+    ]);
+
+    if (!deliverySnap?.exists) {
+      throw makeDispatchError(404, 'ORDER_NOT_FOUND', 'Livraison introuvable.');
+    }
+    if (!courierSnap?.exists) {
+      throw makeDispatchError(403, 'COURIER_PROFILE_MISSING', 'Profil livreur introuvable.');
+    }
+
+    const courierData = courierSnap.data() || {};
+    if (courierData.role !== 'livreur') {
+      throw makeDispatchError(403, 'ROLE_NOT_COURIER', 'Action réservée au livreur assigné.');
+    }
+    if (courierData.status === 'suspendu' || courierData.accountStatus === 'suspendu' || courierData.accountStatus === 'bloque') {
+      throw makeDispatchError(403, 'COURIER_SUSPENDED', 'Votre compte livreur est actuellement suspendu.');
+    }
+
+    let shouldHealCourierKyc = false;
+    if (!courierData.isKycVerified && courierData.kycStatus !== 'valide') {
+      const kycSnap = await tx.get(kycRef);
+      const kycData = kycSnap?.exists ? kycSnap.data() || {} : {};
+      if (!(kycSnap?.exists && kycData.status === 'valide' && kycData.isApproved !== false)) {
+        throw makeDispatchError(403, 'KYC_REQUIRED', 'Votre dossier KYC doit être validé avant de mettre à jour une livraison.');
+      }
+      shouldHealCourierKyc = true;
+    } else if (courierData.isKycVerified !== true || courierData.kycStatus !== 'valide') {
+      shouldHealCourierKyc = true;
+    }
+
+    const delivery = deliverySnap.data() || {};
+    const assignedCourierId = getAssignedCourierIdFromOrder(delivery);
+    if (!assignedCourierId || assignedCourierId !== courierUid) {
+      throw makeDispatchError(403, 'NOT_ASSIGNED_COURIER', 'Vous ne pouvez mettre à jour que les livraisons qui vous sont assignées.');
+    }
+
+    const currentStatus = String(delivery.status || '');
+    if (currentStatus === 'livree') {
+      throw makeDispatchError(409, 'ALREADY_TERMINAL', 'Cette livraison est déjà clôturée (livrée).');
+    }
+
+    // Idempotent repeats (double-tap protection)
+    if (
+      currentStatus === nextStatus ||
+      (nextStatus === 'colis_recupere' && currentStatus === 'en_cours')
+    ) {
+      if (shouldHealCourierKyc) {
+        tx.update(courierRef, { isKycVerified: true, kycStatus: 'valide', updatedAt: nowIso });
+      }
+      return {
+        success: true,
+        orderDocId,
+        orderId: String(delivery.id || orderDocId),
+        status: currentStatus,
+        statusNote: delivery.statusNote || '',
+        idempotent: true,
+        courierReleasedOnline: false,
+      };
+    }
+
+    const allowedFrom: Record<'colis_recupere' | 'en_cours' | 'echec', string[]> = {
+      colis_recupere: ['assignee', 'acceptee'],
+      en_cours: ['assignee', 'acceptee', 'colis_recupere'],
+      echec: ['assignee', 'acceptee', 'colis_recupere', 'en_cours'],
+    };
+
+    if (!allowedFrom[nextStatus].includes(currentStatus)) {
+      throw makeDispatchError(
+        409,
+        'INVALID_TRANSITION',
+        `Transition impossible de « ${currentStatus} » vers « ${nextStatus} ».`
+      );
+    }
+
+    // On 'echec', verify whether courier has any other active deliveries BEFORE writes
+    let remainingActiveCount = 0;
+    if (nextStatus === 'echec') {
+      const delivCol = activeDb.collection('deliveries');
+      const activeStatuses = ['assignee', 'acceptee', 'colis_recupere', 'en_cours'];
+      let rawActiveDocs: any[] = [];
+      if (typeof delivCol.where === 'function') {
+        const probe = delivCol.where('courierId', '==', courierUid);
+        if (typeof probe.where === 'function') {
+          const batches = await Promise.all(
+            activeStatuses.map(async (st) => {
+              const q = delivCol.where('courierId', '==', courierUid).where('status', '==', st);
+              const snap =
+                typeof tx.get === 'function'
+                  ? await tx.get(q).catch(() => q.get())
+                  : await q.get();
+              return Array.isArray(snap?.docs) ? snap.docs : [];
+            })
+          );
+          const seen = new Set<string>();
+          for (const b of batches) {
+            for (const docSnap of b) {
+              if (!seen.has(docSnap.id)) {
+                seen.add(docSnap.id);
+                rawActiveDocs.push(docSnap);
+              }
+            }
+          }
+        } else {
+          const snap =
+            typeof tx.get === 'function'
+              ? await tx.get(probe).catch(() => probe.get())
+              : await probe.get();
+          rawActiveDocs = Array.isArray(snap?.docs) ? snap.docs : [];
+        }
+      } else {
+        const snap = await delivCol.get();
+        rawActiveDocs = Array.isArray(snap?.docs) ? snap.docs : [];
+      }
+
+      remainingActiveCount = rawActiveDocs.filter((docSnap: any) => {
+        if (docSnap.id === orderDocId) return false;
+        const d = (typeof docSnap.data === 'function' ? docSnap.data() : docSnap.data) || {};
+        return getAssignedCourierIdFromOrder(d) === courierUid && isNonTerminalOrderStatus(d.status);
+      }).length;
+    }
+
+    const cleanNote =
+      typeof input.statusNote === 'string' && input.statusNote.trim()
+        ? input.statusNote.trim().slice(0, 240)
+        : nextStatus === 'colis_recupere'
+        ? 'Colis récupéré chez le marchand • En route vers le destinataire'
+        : nextStatus === 'en_cours'
+        ? 'Colis en transit vers le client'
+        : 'Incident signalé par le livreur';
+
+    tx.update(deliveryRef, {
+      status: nextStatus,
+      statusNote: cleanNote,
+      ...(nextStatus === 'colis_recupere' ? { pickedUpAt: nowIso } : {}),
+      ...(nextStatus === 'echec' ? { failedAt: nowIso } : {}),
+      updatedAt: nowIso,
+    });
+
+    if (missionSnap?.exists) {
+      tx.update(missionRef, {
+        status: nextStatus,
+        updatedAt: nowIso,
+      });
+    }
+
+    let courierReleasedOnline = false;
+    if (nextStatus === 'echec' && remainingActiveCount === 0) {
+      courierReleasedOnline = true;
+      tx.update(courierRef, {
+        status: 'en_ligne',
+        isAvailable: true,
+        ...(shouldHealCourierKyc ? { isKycVerified: true, kycStatus: 'valide' } : {}),
+        updatedAt: nowIso,
+      });
+    } else if (shouldHealCourierKyc) {
+      tx.update(courierRef, {
+        isKycVerified: true,
+        kycStatus: 'valide',
+        updatedAt: nowIso,
+      });
+    }
+
+    if (delivery.merchantId) {
+      const orderDisplayId = String(delivery.id || orderDocId);
+      const notifId = `notif_status_${orderDocId}_${nextStatus}_${nowMs}`;
+      const titleMap: Record<'colis_recupere' | 'en_cours' | 'echec', string> = {
+        colis_recupere: 'Colis récupéré par le livreur',
+        en_cours: 'Colis en cours de livraison',
+        echec: 'Incident / Échec de livraison',
+      };
+      tx.set(activeDb.collection('notifications').doc(notifId), {
+        id: notifId,
+        senderId: courierUid,
+        recipientId: delivery.merchantId,
+        type: 'order_status',
+        title: titleMap[nextStatus],
+        message: `${orderDisplayId} : ${cleanNote}`,
+        orderId: orderDisplayId,
+        actionView: 'vendeur_tracking',
+        isRead: false,
+        read: false,
+        createdAt: nowMs,
+        timestamp: new Date(nowMs).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
+      });
+    }
+
+    return {
+      success: true,
+      orderDocId,
+      orderId: String(delivery.id || orderDocId),
+      status: nextStatus,
+      statusNote: cleanNote,
+      idempotent: false,
+      courierReleasedOnline,
+    };
+  });
 }

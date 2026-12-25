@@ -108,7 +108,7 @@ service cloud.firestore {
     }
 
     function isVerifiedCourierDoc(uData) {
-      return uData.get('role', '') == 'livreur' && uData.get('isKycVerified', false) == true;
+      return uData.get('role', '') == 'livreur' && (uData.get('isKycVerified', false) == true || uData.get('kycStatus', '') == 'valide');
     }
 
     function isKycVerifiedLivreurFast() {
@@ -276,6 +276,8 @@ service cloud.firestore {
       let tc = data.get('targetCourierId', null);
       let oa = data.get('offerAttempt', 0);
       let ot = data.get('offerTimeoutSeconds', 30);
+      let dm = data.get('dispatchMode', 'auto');
+      let ds = data.get('dispatchState', 'idle');
       return data.keys().hasAll(['id', 'clientName', 'clientPhone', 'status', 'deliveryFee', 'merchantId']) &&
              !('otpCode' in data) &&
              data.id is string && data.id.size() >= 1 && data.id.size() <= 64 &&
@@ -286,11 +288,11 @@ service cloud.firestore {
              data.status in ['en_attente', 'assignee', 'acceptee', 'colis_recupere', 'en_cours', 'livree', 'echec'] &&
              (cid == null || (cid is string && cid.size() >= 1 && cid.size() <= 128)) &&
              (cname == null || (cname is string && cname.size() <= 128)) &&
-             data.get('dispatchMode', 'auto') in ['auto', 'direct'] &&
-             data.get('dispatchState', 'idle') in ['idle', 'searching', 'offered', 'assigned', 'exhausted'] &&
+             (dm == null || dm in ['auto', 'direct']) &&
+             (ds == null || ds in ['idle', 'searching', 'offered', 'assigned', 'exhausted']) &&
              (tc == null || (tc is string && tc.size() <= 128)) &&
-             (oa is number && oa >= 0) &&
-             (ot is number && ot >= 15 && ot <= 180);
+             (oa == null || (oa is number && oa >= 0)) &&
+             (ot == null || (ot is number && ot >= 1 && ot <= 300));
     }
 
     function isCourierStatusTransition(oldStatus, newStatus) {
@@ -540,7 +542,7 @@ service cloud.firestore {
       return u != null && (
         u.get('role', '') == 'vendeur'
           ? canVendorUpdateDelivery(oldData, newData, diffKeys)
-          : (u.get('role', '') == 'livreur' && u.get('isKycVerified', false) == true && canCourierUpdateDelivery(u, oldData, newData, diffKeys))
+          : (u.get('role', '') == 'livreur' && (u.get('isKycVerified', false) == true || u.get('kycStatus', '') == 'valide') && canCourierUpdateDelivery(u, oldData, newData, diffKeys))
       );
     }
 
@@ -851,7 +853,7 @@ service cloud.firestore {
       return u != null && (
         u.get('role', '') == 'vendeur'
           ? canVendorUpdateMission(oldData, newData, diffKeys)
-          : (u.get('role', '') == 'livreur' && u.get('isKycVerified', false) == true && canCourierUpdateMission(u, oldData, newData, diffKeys))
+          : (u.get('role', '') == 'livreur' && (u.get('isKycVerified', false) == true || u.get('kycStatus', '') == 'valide') && canCourierUpdateMission(u, oldData, newData, diffKeys))
       );
     }
 

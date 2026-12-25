@@ -233,7 +233,9 @@ export const LivreurSettings: React.FC = () => {
   const isKycApproved =
     (isSupervisory && selectedCourier?.isKycVerified) ||
     userProfile?.isKycVerified ||
+    userProfile?.kycStatus === 'valide' ||
     courierSettings.isKycVerified ||
+    courierSettings.kycStatus === 'valide' ||
     (kycTargetId
       ? kycRequests.some((k) => k.courierId === kycTargetId && k.status === 'valide')
       : false);

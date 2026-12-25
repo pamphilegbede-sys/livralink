@@ -195,6 +195,7 @@ export const mapFirestoreDeliveryToOrder = (data: any, docId: string): DeliveryO
 
   return {
     id,
+    firestoreDocId: docId || undefined,
     clientName,
     clientPhone: data.clientPhone || '',
     clientNote: data.clientNote || '',
