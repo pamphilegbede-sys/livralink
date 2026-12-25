@@ -316,12 +316,14 @@ export const VendeurTracking: React.FC = () => {
                       <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
                         currentOrder.status === 'livree' ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300' :
                         currentOrder.status === 'en_cours' ? 'bg-blue-100 dark:bg-blue-900/60 text-blue-800 dark:text-blue-300 animate-pulse' :
+                        currentOrder.status === 'retourne_vendeur' ? 'bg-purple-100 dark:bg-purple-950/60 text-purple-800 dark:text-purple-200' :
                         currentOrder.status === 'echec' ? 'bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300' : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
                       }`}>
                         {currentOrder.status === 'livree' ? 'Livrée avec succès' :
                          currentOrder.status === 'en_cours' ? 'En cours d\'acheminement' :
                          currentOrder.status === 'colis_recupere' ? 'Colis récupéré' :
                          currentOrder.status === 'acceptee' ? 'Acceptée par coursier' :
+                         currentOrder.status === 'retourne_vendeur' ? 'Retourné au vendeur' :
                          currentOrder.status === 'echec' ? 'Incident / Échec' : 'En attente coursier'}
                       </span>
                     </div>
@@ -329,6 +331,16 @@ export const VendeurTracking: React.FC = () => {
                       Client : <strong className="text-slate-900 dark:text-white">{currentOrder.clientName}</strong> • Tél : {currentOrder.clientPhone} • Montant COD :{' '}
                       <strong className="text-emerald-700 dark:text-emerald-400 font-bold">{currentOrder.itemValueCOD.toLocaleString('fr-FR')} FCFA</strong> ({currentOrder.itemDescription})
                     </p>
+                    {currentOrder.status === 'retourne_vendeur' && currentOrder.returnProof && (
+                      <div className="mt-2 p-2.5 rounded-xl bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800/60 text-[11px] text-purple-900 dark:text-purple-100">
+                        <span className="font-extrabold">Preuve de retour vendeur : </span>
+                        remis à <strong>{currentOrder.returnProof.receivedByName}</strong> par{' '}
+                        <strong>{currentOrder.returnProof.returnedByCourierName}</strong> le{' '}
+                        {new Date(currentOrder.returnProof.returnedAt).toLocaleString('fr-FR')}
+                        {currentOrder.returnProof.returnReason ? ` • Motif : ${currentOrder.returnProof.returnReason}` : ''}
+                        {currentOrder.returnProof.note ? ` • Note : ${currentOrder.returnProof.note}` : ''}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -1117,10 +1129,12 @@ export const VendeurTracking: React.FC = () => {
                       <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0 ${
                         order.status === 'livree' ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300' :
                         order.status === 'en_cours' ? 'bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 animate-pulse' :
+                        order.status === 'retourne_vendeur' ? 'bg-purple-100 dark:bg-purple-950/60 text-purple-800 dark:text-purple-200' :
                         order.status === 'echec' ? 'bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300' : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
                       }`}>
                         {order.status === 'livree' ? 'Livrée' :
                          order.status === 'en_cours' ? 'En cours' :
+                         order.status === 'retourne_vendeur' ? 'Retourné' :
                          order.status === 'echec' ? 'Échec' : 'En attente'}
                       </span>
                     </div>
@@ -1222,10 +1236,12 @@ export const VendeurTracking: React.FC = () => {
                           <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${
                             order.status === 'livree' ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300' :
                             order.status === 'en_cours' ? 'bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300' :
+                            order.status === 'retourne_vendeur' ? 'bg-purple-100 dark:bg-purple-950/60 text-purple-800 dark:text-purple-200' :
                             order.status === 'echec' ? 'bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300' : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
                           }`}>
                             {order.status === 'livree' ? 'Livrée' :
                              order.status === 'en_cours' ? 'En cours' :
+                             order.status === 'retourne_vendeur' ? 'Retourné' :
                              order.status === 'echec' ? 'Échec' : 'En attente'}
                           </span>
                         </td>

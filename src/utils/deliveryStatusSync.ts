@@ -35,7 +35,8 @@ export function applyStatusPatchToOrder(
   ord: DeliveryOrder,
   newStatus: DeliveryStatus,
   note?: string,
-  serverPodData?: CompletePodResponsePayload
+  serverPodData?: CompletePodResponsePayload,
+  returnProof?: DeliveryOrder['returnProof']
 ): DeliveryOrder {
   const updatedTimeline = buildUpdatedStatusTimeline(ord.timeline, newStatus);
   const serverPatch: Partial<DeliveryOrder> = serverPodData
@@ -71,6 +72,9 @@ export function applyStatusPatchToOrder(
     status: newStatus,
     statusNote: serverPodData?.statusNote || note || `Statut mis à jour : ${newStatus}`,
     timeline: updatedTimeline,
+    ...(newStatus === 'retourne_vendeur' && returnProof
+      ? { returnProof, returnedToVendorAt: returnProof.returnedAt }
+      : {}),
     ...serverPatch,
   };
 }

@@ -24,6 +24,7 @@ import {
   RouteEstimationResult,
 } from '../../config/maps';
 import {
+  AlertTriangle,
   Bike,
   CheckCircle2,
   Clock,
@@ -33,12 +34,14 @@ import {
   MessageCircle,
   MessagesSquare,
   Package,
+  RotateCcw,
   Route,
   Search,
   ShieldCheck,
   Star,
   Store,
 } from 'lucide-react';
+import { ReturnToVendorModal } from '../modals/ReturnToVendorModal';
 
 export const LivreurMissions: React.FC = () => {
   const {
@@ -104,6 +107,11 @@ export const LivreurMissions: React.FC = () => {
   const [isSubmittingBatch, setIsSubmittingBatch] = useState(false);
   const [selectedBatchDocIds, setSelectedBatchDocIds] = useState<string[]>([]);
   const [showActiveTourMap, setShowActiveTourMap] = useState(false);
+  const [returnModalState, setReturnModalState] = useState<{
+    isOpen: boolean;
+    mode: 'echec' | 'retourne_vendeur';
+    order: DeliveryOrder | null;
+  }>({ isOpen: false, mode: 'echec', order: null });
   const itemsPerPage = 5;
 
   const activeCourierOrders = useMemo(
@@ -818,6 +826,7 @@ export const LivreurMissions: React.FC = () => {
                         <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
                           order.status === 'livree' ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300' :
                           order.status === 'en_cours' || order.status === 'colis_recupere' ? 'bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 animate-pulse' :
+                          order.status === 'retourne_vendeur' ? 'bg-purple-100 dark:bg-purple-950/60 text-purple-800 dark:text-purple-300' :
                           order.status === 'echec' ? 'bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300' : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
                         }`}>
                           {order.status === 'livree' ? 'Livrée (Certifiée)' :
@@ -825,7 +834,8 @@ export const LivreurMissions: React.FC = () => {
                            order.status === 'colis_recupere' ? 'Colis récupéré' :
                            order.status === 'assignee' ? 'Assignée' :
                            order.status === 'acceptee' ? 'Acceptée' :
-                           order.status === 'echec' ? 'Échec' : 'Proposition exclusive'}
+                           order.status === 'retourne_vendeur' ? 'Retourné au vendeur' :
+                           order.status === 'echec' ? 'Échec documenté' : 'Proposition exclusive'}
                         </span>
                         {order.tourId && (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/60 text-[11px] font-bold">
@@ -918,9 +928,10 @@ export const LivreurMissions: React.FC = () => {
                                 </>
                               );
                             })()
-                          ) : order.status === 'echec' ? (
+                          ) : order.status === 'echec' || order.status === 'retourne_vendeur' ? (
                             <>
-                              Course échouée : <strong className="text-slate-600 dark:text-slate-300">0 FCFA crédité</strong>
+                              {order.status === 'retourne_vendeur' ? 'Colis retourné' : 'Course échouée'} :{' '}
+                              <strong className="text-slate-600 dark:text-slate-300">0 FCFA crédité</strong>
                             </>
                           ) : platformConfig?.commissions?.commissionEnabled ? (
                             <>
@@ -1036,14 +1047,61 @@ export const LivreurMissions: React.FC = () => {
                       )}
 
                       {(order.status === 'colis_recupere' || order.status === 'en_cours') && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenPOD(order)}
+                            className="min-h-[44px] flex-1 sm:flex-initial px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-sm active:scale-95 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <ShieldCheck className="w-4 h-4" />
+                            <span>Valider la livraison (POD)</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setReturnModalState({ isOpen: true, mode: 'echec', order })
+                            }
+                            className="min-h-[44px] px-3.5 py-2.5 bg-red-50 dark:bg-red-950/60 hover:bg-red-100 dark:hover:bg-red-900/60 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800/60 rounded-xl text-xs font-bold active:scale-95 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <AlertTriangle className="w-4 h-4" />
+                            <span>Signaler échec</span>
+                          </button>
+                        </>
+                      )}
+
+                      {(order.status === 'acceptee' || order.status === 'assignee') && (
                         <button
                           type="button"
-                          onClick={() => handleOpenPOD(order)}
-                          className="min-h-[44px] flex-1 sm:flex-initial px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-sm active:scale-95 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                          onClick={() =>
+                            setReturnModalState({ isOpen: true, mode: 'echec', order })
+                          }
+                          className="min-h-[44px] px-3.5 py-2.5 bg-red-50 dark:bg-red-950/60 hover:bg-red-100 dark:hover:bg-red-900/60 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800/60 rounded-xl text-xs font-bold active:scale-95 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                         >
-                          <ShieldCheck className="w-4 h-4" />
-                          <span>Valider la livraison (POD)</span>
+                          <AlertTriangle className="w-4 h-4" />
+                          <span>Échec</span>
                         </button>
+                      )}
+
+                      {order.status === 'echec' && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setReturnModalState({ isOpen: true, mode: 'retourne_vendeur', order })
+                          }
+                          className="min-h-[44px] flex-1 sm:flex-initial px-4 py-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold shadow-sm active:scale-95 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <RotateCcw className="w-4 h-4" />
+                          <span>Confirmer retour vendeur</span>
+                        </button>
+                      )}
+
+                      {order.status === 'retourne_vendeur' && (
+                        <span className="min-h-[44px] px-3.5 py-2 bg-purple-50 dark:bg-purple-950/60 text-purple-800 dark:text-purple-200 border border-purple-200/70 dark:border-purple-800/60 rounded-xl text-xs font-bold flex items-center gap-1.5">
+                          <RotateCcw className="w-4 h-4" />
+                          <span>
+                            Retourné{order.returnProof?.receivedByName ? ` à ${order.returnProof.receivedByName}` : ' au vendeur'}
+                          </span>
+                        </span>
                       )}
 
                       {order.status === 'livree' && (
@@ -1127,6 +1185,21 @@ export const LivreurMissions: React.FC = () => {
 
       {/* Mobile Bottom Navigation */}
       <MobileBottomNav />
+
+      <ReturnToVendorModal
+        isOpen={returnModalState.isOpen}
+        mode={returnModalState.mode}
+        order={returnModalState.order}
+        onClose={() => setReturnModalState({ isOpen: false, mode: 'echec', order: null })}
+        onConfirmFailure={(orderId, reason, note) => {
+          const fullNote = note ? `${reason} — ${note}` : reason;
+          updateDeliveryStatus(orderId, 'echec', fullNote);
+        }}
+        onConfirmReturn={(orderId, payload) => {
+          const summary = `Colis retourné au vendeur • Remis à ${payload.receivedByName}${payload.returnReason ? ` (${payload.returnReason})` : ''}${payload.note ? ` — ${payload.note}` : ''}`;
+          updateDeliveryStatus(orderId, 'retourne_vendeur', summary, undefined, payload);
+        }}
+      />
     </div>
   );
 };

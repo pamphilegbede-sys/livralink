@@ -87,6 +87,8 @@ function formatStatusLabel(status: DeliveryOrder['status']): string {
       return 'Assignee';
     case 'echec':
       return 'Litige/Echec';
+    case 'retourne_vendeur':
+      return 'Retourne vendeur';
     case 'en_attente':
     default:
       return 'En attente';

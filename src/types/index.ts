@@ -7,7 +7,18 @@ export type DeliveryStatus =
   | 'colis_recupere'    // 4. Colis récupéré (Prise en charge validée)
   | 'en_cours'          // 5. En cours de livraison (En transit vers destination)
   | 'livree'            // 6. Livrée (POD photo/signature/OTP certifiée)
-  | 'echec';            // 7. Échec documenté (Injoignable, refus, adresse)
+  | 'echec'             // 7. Échec documenté (Injoignable, refus, adresse)
+  | 'retourne_vendeur'; // 8. Retourné au vendeur (Preuve de restitution après échec)
+
+export interface DeliveryReturnProof {
+  returnedAt: string;
+  returnedByCourierId: string;
+  returnedByCourierName: string;
+  receivedByName: string;
+  returnReason?: string;
+  note?: string;
+  confirmedByRole: 'livreur' | 'admin';
+}
 
 export type AccountLifecycleStatus = 'actif' | 'inactif' | 'suspendu' | 'bloque';
 
@@ -189,6 +200,9 @@ export interface DeliveryOrder {
   id: string; // e.g. '#LL-4192'
   firestoreDocId?: string; // Exact Firestore document ID if different from normalized id
   clientId?: string;
+  returnProof?: DeliveryReturnProof;
+  returnedToVendorAt?: string;
+  failedAt?: string;
   clientName: string;
   clientPhone: string;
   clientNote?: string;

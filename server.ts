@@ -3318,7 +3318,7 @@ app.post('/api/deliveries/:orderId/otp', requireVerifiedUser as any, async (req:
     if (!isAdmin && deliveryData.merchantId !== callerUid) {
       return res.status(403).json({ success: false, error: 'Seul le vendeur propriétaire ou un administrateur peut générer le code OTP.' });
     }
-    if (deliveryData.status === 'livree' || deliveryData.status === 'echec') {
+    if (deliveryData.status === 'livree' || deliveryData.status === 'echec' || deliveryData.status === 'retourne_vendeur') {
       return res.status(409).json({ success: false, error: 'Cette livraison est déjà clôturée.' });
     }
 
@@ -6091,7 +6091,7 @@ app.post('/api/pod/upload', requireVerifiedUser as any, mediaUploadJsonParser, a
           error: 'Accès refusé. Seul le livreur assigné à cette livraison peut déposer une preuve POD.',
         });
       }
-      if (deliveryData.status === 'livree' || deliveryData.status === 'echec') {
+      if (deliveryData.status === 'livree' || deliveryData.status === 'echec' || deliveryData.status === 'retourne_vendeur') {
         return res.status(409).json({ success: false, error: 'Cette livraison est déjà clôturée.' });
       }
       if (!['colis_recupere', 'en_cours'].includes(deliveryData.status)) {
@@ -6724,7 +6724,7 @@ app.post('/api/admin/deliveries/:orderId/assign', requireVerifiedUser as any, as
       if (!isAdmin && deliveryData.merchantId !== callerUid) {
         return { ok: false as const, status: 403, error: 'Autorisation refusée pour assigner cette livraison.' };
       }
-      if (['livree', 'echec', 'annulee'].includes(String(deliveryData.status || ''))) {
+      if (['livree', 'echec', 'retourne_vendeur', 'annulee'].includes(String(deliveryData.status || ''))) {
         return { ok: false as const, status: 409, error: 'Impossible d\'assigner une course déjà clôturée.' };
       }
       const existingCourierId = getAssignedCourierIdFromOrder(deliveryData);
@@ -7074,18 +7074,42 @@ app.post('/api/deliveries/:orderId/status', requireVerifiedUser as any, async (r
     }
     const cleanDocId = String(req.params.orderId || '').replace(/[^a-zA-Z0-9_-]/g, '');
     const nextStatus = req.body?.status;
-    if (!cleanDocId || (nextStatus !== 'colis_recupere' && nextStatus !== 'en_cours' && nextStatus !== 'echec')) {
+    if (
+      !cleanDocId ||
+      (nextStatus !== 'colis_recupere' &&
+        nextStatus !== 'en_cours' &&
+        nextStatus !== 'echec' &&
+        nextStatus !== 'retourne_vendeur')
+    ) {
       return res.status(400).json({
         success: false,
         code: 'INVALID_STATUS',
-        error: 'Identifiant de course et statut valide (colis_recupere, en_cours, echec) requis.',
+        error: 'Identifiant de course et statut valide (colis_recupere, en_cours, echec, retourne_vendeur) requis.',
       });
     }
+    const rawReturnProof =
+      req.body?.returnProof && typeof req.body.returnProof === 'object'
+        ? {
+            receivedByName:
+              typeof req.body.returnProof.receivedByName === 'string'
+                ? req.body.returnProof.receivedByName.trim().slice(0, 128)
+                : undefined,
+            returnReason:
+              typeof req.body.returnProof.returnReason === 'string'
+                ? req.body.returnProof.returnReason.trim().slice(0, 120)
+                : undefined,
+            note:
+              typeof req.body.returnProof.note === 'string'
+                ? req.body.returnProof.note.trim().slice(0, 240)
+                : undefined,
+          }
+        : undefined;
     const result = await updateCourierDeliveryStatus(activeDb, {
       orderDocId: cleanDocId,
       courierUid: req.user!.uid,
       status: nextStatus,
       statusNote: typeof req.body?.statusNote === 'string' ? req.body.statusNote.trim().slice(0, 240) : undefined,
+      returnProof: rawReturnProof,
     });
     return res.json(result);
   } catch (err: any) {
@@ -8914,7 +8938,7 @@ app.patch('/api/deliveries/:orderId', requireVerifiedUser as any, async (req: Au
     let adminStatusChanged = false;
     let requestedAdminStatus: string | undefined;
     if (isAdmin && typeof body.status === 'string' && body.status !== orderData.status) {
-      if (!['en_attente', 'assignee', 'acceptee', 'colis_recupere', 'en_cours', 'echec'].includes(body.status)) {
+      if (!['en_attente', 'assignee', 'acceptee', 'colis_recupere', 'en_cours', 'echec', 'retourne_vendeur'].includes(body.status)) {
         return res.status(400).json({
           success: false,
           code: 'INVALID_STATUS_TRANSITION',
@@ -9244,7 +9268,7 @@ app.post('/api/deliveries/:orderId/finalize-pricing', requireVerifiedUser as any
     }
 
     const body = req.body || {};
-    if (!isAdmin && ['livree', 'echec'].includes(String(orderData.status || ''))) {
+    if (!isAdmin && ['livree', 'echec', 'retourne_vendeur'].includes(String(orderData.status || ''))) {
       return res.status(409).json({ success: false, error: 'Impossible de recalculer une livraison clôturée.' });
     }
 
@@ -10487,11 +10511,11 @@ app.post('/api/admin/deliveries/:orderId/reassign', requireAdminPermission('deli
 
       const deliveryData = deliverySnap.data() || {};
       const courierData = courierSnap.data() || {};
-      if (['livree', 'echec', 'annulee'].includes(String(deliveryData.status || ''))) {
+      if (['livree', 'echec', 'retourne_vendeur', 'annulee'].includes(String(deliveryData.status || ''))) {
         return {
           ok: false as const,
           status: 409,
-          error: 'Impossible de réattribuer une course déjà clôturée (livrée, échec ou annulée).',
+          error: 'Impossible de réattribuer une course déjà clôturée (livrée, échec, retournée ou annulée).',
         };
       }
       if (courierData.role !== 'livreur' || (!courierData.isKycVerified && courierData.kycStatus !== 'valide')) {
@@ -11523,7 +11547,7 @@ const injectSeoIntoHtml = (rawHtml: string, req: Request): { html: string; seo: 
           },
           featureList: [
             'Création rapide de missions de livraison pour vendeurs social-commerce',
-            'Attribution aux livreurs urbains disponibles et suivi des 7 statuts normalisés',
+            'Attribution aux livreurs urbains disponibles et suivi des 8 statuts normalisés',
             'Preuve de livraison sécurisée (POD) par photo, code secret OTP et signature tactile',
             'Estimation de trajet et itinéraire routier en temps réel',
           ],

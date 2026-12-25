@@ -271,7 +271,7 @@ export const buildPublicStructuredData = (origin: string) => {
         },
         featureList: [
           'Création rapide de missions de livraison pour vendeurs social-commerce',
-          'Attribution aux livreurs urbains disponibles et suivi des 7 statuts normalisés',
+          'Attribution aux livreurs urbains disponibles et suivi des 8 statuts normalisés',
           'Preuve de livraison sécurisée (POD) par photo, code secret OTP et signature tactile',
           'Estimation de trajet et itinéraire routier en temps réel',
         ],

@@ -284,7 +284,13 @@ interface AppContextType {
   } | null;
   fetchCompatibleParcels: () => Promise<CompatibleParcelCandidate[]>;
   acceptBatchTour: (orderDocIds: string[]) => Promise<{ success: boolean; code?: string; error?: string; tourId?: string | null; offendingOrderDocIds?: string[] }>;
-  updateDeliveryStatus: (orderId: string, newStatus: DeliveryStatus, note?: string, callerRoleOverride?: UserRole) => { success: boolean; reason?: string };
+  updateDeliveryStatus: (
+    orderId: string,
+    newStatus: DeliveryStatus,
+    note?: string,
+    callerRoleOverride?: UserRole,
+    returnProofInput?: { receivedByName?: string; returnReason?: string; note?: string }
+  ) => { success: boolean; reason?: string };
   assignCourierToDelivery: (orderId: string, courierId: string) => Promise<boolean>;
   validatePOD: (
     orderId: string,
@@ -4432,7 +4438,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast(`Course ${orderId} déclinée. Proposition transférée au livreur disponible suivant.`, 'info');
   };
 
-  const updateDeliveryStatus = (orderId: string, newStatus: DeliveryStatus, note?: string, callerRoleOverride?: UserRole): { success: boolean; reason?: string } => {
+  const updateDeliveryStatus = (
+    orderId: string,
+    newStatus: DeliveryStatus,
+    note?: string,
+    callerRoleOverride?: UserRole,
+    returnProofInput?: { receivedByName?: string; returnReason?: string; note?: string }
+  ): { success: boolean; reason?: string } => {
     // 0. Strict Role Check: Only assigned delivery couriers (or admin / director mode) can validate delivery steps
     const activeRole = callerRoleOverride || currentRole || userProfile?.role;
     const isSupervisory = isDirectorModeActive || activeRole === 'admin';
@@ -4474,6 +4486,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'en_cours': 'Colis en cours de livraison',
       'livree': 'Colis livré au destinataire',
       'echec': 'Incident / Échec de livraison',
+      'retourne_vendeur': 'Colis retourné au vendeur',
       'en_attente': 'Course en attente de coursier'
     };
 
@@ -4498,7 +4511,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (newStatus === 'colis_recupere') eventType = 'delivery_picked_up';
         else if (newStatus === 'en_cours') eventType = 'delivery_accepted';
         else if (newStatus === 'livree') eventType = 'delivery_completed';
-        else if (newStatus === 'echec') eventType = 'delivery_cancelled';
+        else if (newStatus === 'echec' || newStatus === 'retourne_vendeur') eventType = 'delivery_cancelled';
 
         sendPlatformNotification({
           eventType,
@@ -4519,16 +4532,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     // Transitions non terminales : mise à jour optimiste avec rollback si la persistance échoue
     const shouldConfirmAfterSync = !callerRoleOverride && Boolean(auth.currentUser);
+    const optimisticReturnProof: DeliveryOrder['returnProof'] | undefined =
+      newStatus === 'retourne_vendeur'
+        ? {
+            returnedAt: new Date().toISOString(),
+            returnedByCourierId: userProfile?.uid || auth.currentUser?.uid || selectedCourier?.id || '',
+            returnedByCourierName:
+              userProfile?.fullName || orderToUpdate?.courier?.name || selectedCourier?.name || 'Coursier LivraLink',
+            receivedByName:
+              returnProofInput?.receivedByName?.trim() ||
+              orderToUpdate?.merchantStoreName ||
+              orderToUpdate?.pickupLocation?.name ||
+              'Boutique vendeur',
+            ...(returnProofInput?.returnReason?.trim() ? { returnReason: returnProofInput.returnReason.trim() } : {}),
+            ...(returnProofInput?.note?.trim() ? { note: returnProofInput.note.trim() } : {}),
+            confirmedByRole: isSupervisory ? 'admin' : 'livreur',
+          }
+        : undefined;
+
     if (newStatus !== 'livree') {
-      if (orderToUpdate && orderToUpdate.status === newStatus && newStatus !== 'echec') {
+      if (orderToUpdate && orderToUpdate.status === newStatus && newStatus !== 'echec' && newStatus !== 'retourne_vendeur') {
         return { success: true };
       }
       setDeliveries(prev =>
-        prev.map(ord => (ord.id === orderId ? applyStatusPatchToOrder(ord, newStatus, note) : ord))
+        prev.map(ord =>
+          ord.id === orderId ? applyStatusPatchToOrder(ord, newStatus, note, undefined, optimisticReturnProof) : ord
+        )
       );
       if (previousSelectedSnapshot) {
         setSelectedDelivery(prev =>
-          prev && prev.id === orderId ? applyStatusPatchToOrder(prev, newStatus, note) : prev
+          prev && prev.id === orderId
+            ? applyStatusPatchToOrder(prev, newStatus, note, undefined, optimisticReturnProof)
+            : prev
         );
       }
       if (!shouldConfirmAfterSync) {
@@ -4594,11 +4629,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               body: JSON.stringify({
                 status: statusToWrite,
                 statusNote: statusNote || `Statut mis à jour : ${statusToWrite}`,
+                ...(statusToWrite === 'retourne_vendeur' && returnProofInput ? { returnProof: returnProofInput } : {}),
               }),
             });
             const data = await res.json().catch(() => ({}));
             if (res.ok && data?.success) {
               handledByServer = true;
+              if (statusToWrite === 'retourne_vendeur' && data.returnProof) {
+                setDeliveries((prev) =>
+                  prev.map((ord) =>
+                    ord.id === orderId
+                      ? { ...ord, returnProof: data.returnProof, returnedToVendorAt: data.returnedToVendorAt }
+                      : ord
+                  )
+                );
+              }
               if (data.courierReleasedOnline === true) {
                 const targetCourierId = userProfile?.uid || auth.currentUser?.uid;
                 if (targetCourierId) {
@@ -4625,10 +4670,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             await setDoc(doc(db, 'deliveries', docId), {
               status: statusToWrite,
               statusNote: statusNote || `Statut mis à jour : ${statusToWrite}`,
+              ...(statusToWrite === 'retourne_vendeur' && optimisticReturnProof
+                ? { returnProof: optimisticReturnProof, returnedToVendorAt: optimisticReturnProof.returnedAt }
+                : {}),
               updatedAt: Date.now(),
             }, { merge: true });
 
-            if (statusToWrite === 'colis_recupere' || statusToWrite === 'en_cours' || statusToWrite === 'echec') {
+            if (
+              statusToWrite === 'colis_recupere' ||
+              statusToWrite === 'en_cours' ||
+              statusToWrite === 'echec' ||
+              statusToWrite === 'retourne_vendeur'
+            ) {
               await setDoc(doc(db, 'priority_missions', docId), {
                 status: statusToWrite,
                 updatedAt: new Date().toISOString()
@@ -4676,7 +4729,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           } else if (newStatus === 'en_cours') {
             showToast(`Course ${orderId} en transit vers le client.`, 'success');
           } else if (newStatus === 'echec') {
-            showToast(`Incident enregistré pour la course ${orderId}.`, 'info');
+            showToast(`Incident enregistré pour la course ${orderId}. Pensez à confirmer le retour au vendeur une fois le colis restitué.`, 'info');
+          } else if (newStatus === 'retourne_vendeur') {
+            showToast(`Retour vendeur confirmé et enregistré pour la course ${orderId}.`, 'success');
           } else {
             showToast(`Statut de la course ${orderId} mis à jour : ${newStatus}`, 'info');
           }

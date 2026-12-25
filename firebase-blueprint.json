@@ -44,7 +44,7 @@
         "id": { "type": "string", "maxLength": 64, "description": "Code unique de la course (ex: #LL-4192)" },
         "clientName": { "type": "string", "maxLength": 128, "description": "Nom du destinataire" },
         "clientPhone": { "type": "string", "maxLength": 32, "description": "Téléphone du destinataire" },
-        "status": { "type": "string", "enum": ["en_attente", "assignee", "acceptee", "colis_recupere", "en_cours", "livree", "echec"], "description": "Statut opérationnel" },
+        "status": { "type": "string", "enum": ["en_attente", "assignee", "acceptee", "colis_recupere", "en_cours", "livree", "echec", "retourne_vendeur"], "description": "Statut opérationnel" },
         "deliveryFee": { "type": "number", "description": "Tarif de livraison calculé" },
         "itemValueCOD": { "type": "number", "description": "Montant paiement à la livraison (COD)" },
         "merchantId": { "type": "string", "maxLength": 128, "description": "UID du vendeur propriétaire" },

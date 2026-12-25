@@ -1037,7 +1037,7 @@ export const LivreurWallet: React.FC = () => {
                     myDeliveries.map((d) => {
                       const txId = `TR-${d.id.replace('LL-', '')}`;
                       const isDelivered = d.status === 'livree';
-                      const isFailed = d.status === 'echec';
+                      const isFailed = d.status === 'echec' || d.status === 'retourne_vendeur';
                       const confirmedNet = getConfirmedOrderNetFCFA(d);
                       const confirmedComm = getConfirmedOrderCommissionFCFA(d);
                       const estimatedNet =
@@ -1059,7 +1059,9 @@ export const LivreurWallet: React.FC = () => {
                           ? `Crédité (POD) • Comm. -${confirmedComm.toLocaleString('fr-FR')} F`
                           : 'Crédité (POD)'
                         : isFailed
-                        ? 'Échec • Non créditée'
+                        ? d.status === 'retourne_vendeur'
+                          ? 'Retourné vendeur • Non créditée'
+                          : 'Échec • Non créditée'
                         : 'Estimé (avant POD)';
 
                       return (

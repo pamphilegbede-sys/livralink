@@ -245,7 +245,7 @@ service cloud.firestore {
              data.clientPhone is string && data.clientPhone.size() <= 32 &&
              data.merchantId is string && data.merchantId.size() >= 1 && data.merchantId.size() <= 128 &&
              data.deliveryFee is number && data.deliveryFee >= 0 &&
-             data.status in ['en_attente', 'assignee', 'acceptee', 'colis_recupere', 'en_cours', 'livree', 'echec'] &&
+             data.status in ['en_attente', 'assignee', 'acceptee', 'colis_recupere', 'en_cours', 'livree', 'echec', 'retourne_vendeur'] &&
              (!('itemValueCOD' in data) || (data.itemValueCOD is number && data.itemValueCOD >= 0)) &&
              (!('courierId' in data) || (data.courierId is string && data.courierId.size() >= 1 && data.courierId.size() <= 128)) &&
              (!('courierName' in data) || (data.courierName is string && data.courierName.size() <= 128)) &&
@@ -285,7 +285,7 @@ service cloud.firestore {
              data.clientPhone is string && data.clientPhone.size() <= 32 &&
              data.merchantId is string && data.merchantId.size() >= 1 && data.merchantId.size() <= 128 &&
              data.deliveryFee is number && data.deliveryFee >= 0 &&
-             data.status in ['en_attente', 'assignee', 'acceptee', 'colis_recupere', 'en_cours', 'livree', 'echec'] &&
+             data.status in ['en_attente', 'assignee', 'acceptee', 'colis_recupere', 'en_cours', 'livree', 'echec', 'retourne_vendeur'] &&
              (cid == null || (cid is string && cid.size() >= 1 && cid.size() <= 128)) &&
              (cname == null || (cname is string && cname.size() <= 128)) &&
              (dm == null || dm in ['auto', 'direct']) &&
@@ -296,11 +296,12 @@ service cloud.firestore {
     }
 
     function isCourierStatusTransition(oldStatus, newStatus) {
-      // Couriers advance through pickup and transit, or report failure.
+      // Couriers advance through pickup and transit, report failure, or confirm return to vendor after failure.
       // Transition to 'livree' is strictly performed server-side after OTP & Storage verification (or by Admin).
       return ((oldStatus in ['assignee', 'acceptee']) && newStatus in ['colis_recupere', 'echec']) ||
              (oldStatus == 'colis_recupere' && newStatus in ['en_cours', 'echec']) ||
-             (oldStatus == 'en_cours' && newStatus == 'echec');
+             (oldStatus == 'en_cours' && newStatus == 'echec') ||
+             (oldStatus == 'echec' && newStatus == 'retourne_vendeur');
     }
 
     // -------------------------------------------------------------------------
@@ -514,12 +515,13 @@ service cloud.firestore {
             'targetCourierId', 'targetCourierName', 'assignedAt', 'updatedAt'
           ])
         ) ||
-        // Assigned KYC-verified courier updating live GPS or advancing pickup/transit/failure (NEVER 'livree')
+        // Assigned KYC-verified courier updating live GPS, advancing pickup/transit/failure, or confirming return to vendor (NEVER 'livree')
         (
-          oldStatus in ['assignee', 'acceptee', 'colis_recupere', 'en_cours'] &&
+          oldStatus in ['assignee', 'acceptee', 'colis_recupere', 'en_cours', 'echec'] &&
           getCourierId(oldData) == request.auth.uid &&
           (
             (
+              oldStatus != 'echec' &&
               newData.status == oldStatus &&
               diffKeys.hasOnly([
                 'courierLat', 'courierLng', 'courierLocationUpdatedAt', 'updatedAt'
@@ -528,7 +530,8 @@ service cloud.firestore {
             (
               isCourierStatusTransition(oldStatus, newData.status) &&
               diffKeys.hasOnly([
-                'status', 'statusNote', 'courierLat', 'courierLng', 'courierLocationUpdatedAt', 'updatedAt'
+                'status', 'statusNote', 'failedAt', 'returnProof', 'returnedToVendorAt',
+                'courierLat', 'courierLng', 'courierLocationUpdatedAt', 'updatedAt'
               ])
             )
           )
@@ -559,7 +562,7 @@ service cloud.firestore {
       return isVendeurFast() &&
              parentData != null &&
              parentData.merchantId == request.auth.uid &&
-             !(parentData.status in ['livree', 'echec']) &&
+             !(parentData.status in ['livree', 'echec', 'retourne_vendeur']) &&
              newData.keys().hasAll(['otpCode', 'merchantId']) &&
              newData.keys().hasOnly(['otpCode', 'merchantId', 'generatedAt', 'updatedAt']) &&
              newData.merchantId == request.auth.uid &&
@@ -779,7 +782,7 @@ service cloud.firestore {
              data.id is string && data.id.size() >= 1 && data.id.size() <= 64 &&
              data.orderId is string && data.orderId.size() >= 1 && data.orderId.size() <= 64 &&
              data.merchantId is string && data.merchantId.size() >= 1 && data.merchantId.size() <= 128 &&
-             data.status in ['en_attente', 'assignee', 'acceptee', 'colis_recupere', 'en_cours', 'livree', 'echec'] &&
+             data.status in ['en_attente', 'assignee', 'acceptee', 'colis_recupere', 'en_cours', 'livree', 'echec', 'retourne_vendeur'] &&
              data.fee is number && data.fee >= 0 &&
              cod is number && cod >= 0 &&
              cid is string && cid.size() >= 1 && cid.size() <= 128 &&
@@ -835,9 +838,9 @@ service cloud.firestore {
             'targetCourierId', 'targetCourierName', 'assignedAt', 'updatedAt'
           ])
         ) ||
-        // Assigned KYC-verified courier advancing pickup/transit/failure (NEVER 'livree')
+        // Assigned KYC-verified courier advancing pickup/transit/failure or confirming return to vendor (NEVER 'livree')
         (
-          oldStatus in ['assignee', 'acceptee', 'colis_recupere', 'en_cours'] &&
+          oldStatus in ['assignee', 'acceptee', 'colis_recupere', 'en_cours', 'echec'] &&
           getCourierId(oldData) == request.auth.uid &&
           isCourierStatusTransition(oldStatus, newData.status) &&
           diffKeys.hasOnly([

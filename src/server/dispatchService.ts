@@ -1580,8 +1580,13 @@ export async function updateCourierDeliveryStatus(
   input: {
     orderDocId: string;
     courierUid: string;
-    status: 'colis_recupere' | 'en_cours' | 'echec';
+    status: 'colis_recupere' | 'en_cours' | 'echec' | 'retourne_vendeur';
     statusNote?: string;
+    returnProof?: {
+      receivedByName?: string;
+      returnReason?: string;
+      note?: string;
+    };
     nowMs?: number;
   }
 ) {
@@ -1589,7 +1594,7 @@ export async function updateCourierDeliveryStatus(
   const nowMs = typeof input.nowMs === 'number' ? input.nowMs : Date.now();
   const nowIso = new Date(nowMs).toISOString();
 
-  if (!['colis_recupere', 'en_cours', 'echec'].includes(nextStatus)) {
+  if (!['colis_recupere', 'en_cours', 'echec', 'retourne_vendeur'].includes(nextStatus)) {
     throw makeDispatchError(
       400,
       'INVALID_STATUS',
@@ -1646,6 +1651,9 @@ export async function updateCourierDeliveryStatus(
     if (currentStatus === 'livree') {
       throw makeDispatchError(409, 'ALREADY_TERMINAL', 'Cette livraison est déjà clôturée (livrée).');
     }
+    if (currentStatus === 'retourne_vendeur' && nextStatus !== 'retourne_vendeur') {
+      throw makeDispatchError(409, 'ALREADY_TERMINAL', 'Ce colis a déjà été retourné au vendeur.');
+    }
 
     // Idempotent repeats (double-tap protection)
     if (
@@ -1661,15 +1669,18 @@ export async function updateCourierDeliveryStatus(
         orderId: String(delivery.id || orderDocId),
         status: currentStatus,
         statusNote: delivery.statusNote || '',
+        ...(delivery.returnProof ? { returnProof: delivery.returnProof } : {}),
+        ...(delivery.returnedToVendorAt ? { returnedToVendorAt: delivery.returnedToVendorAt } : {}),
         idempotent: true,
         courierReleasedOnline: false,
       };
     }
 
-    const allowedFrom: Record<'colis_recupere' | 'en_cours' | 'echec', string[]> = {
+    const allowedFrom: Record<'colis_recupere' | 'en_cours' | 'echec' | 'retourne_vendeur', string[]> = {
       colis_recupere: ['assignee', 'acceptee'],
       en_cours: ['assignee', 'acceptee', 'colis_recupere'],
       echec: ['assignee', 'acceptee', 'colis_recupere', 'en_cours'],
+      retourne_vendeur: ['echec'],
     };
 
     if (!allowedFrom[nextStatus].includes(currentStatus)) {
@@ -1680,9 +1691,11 @@ export async function updateCourierDeliveryStatus(
       );
     }
 
-    // On 'echec', verify whether courier has any other active deliveries BEFORE writes
+    // On 'echec' (or 'retourne_vendeur' if courier is still marked en_course), verify remaining active deliveries BEFORE writes
     let remainingActiveCount = 0;
-    if (nextStatus === 'echec') {
+    const shouldCheckRelease =
+      nextStatus === 'echec' || (nextStatus === 'retourne_vendeur' && courierData.status === 'en_course');
+    if (shouldCheckRelease) {
       const delivCol = activeDb.collection('deliveries');
       const activeStatuses = ['assignee', 'acceptee', 'colis_recupere', 'en_cours'];
       let rawActiveDocs: any[] = [];
@@ -1727,6 +1740,52 @@ export async function updateCourierDeliveryStatus(
       }).length;
     }
 
+    let builtReturnProof:
+      | {
+          returnedAt: string;
+          returnedByCourierId: string;
+          returnedByCourierName: string;
+          receivedByName: string;
+          returnReason?: string;
+          note?: string;
+          confirmedByRole: 'livreur';
+        }
+      | undefined;
+
+    if (nextStatus === 'retourne_vendeur') {
+      const courierDisplayName = String(
+        courierData.fullName || courierData.name || delivery.courierName || 'Coursier LivraLink'
+      )
+        .trim()
+        .slice(0, 128);
+      const rawRecipient = String(
+        input.returnProof?.receivedByName ||
+          delivery.merchantStoreName ||
+          delivery.pickupLocation?.name ||
+          'Boutique vendeur'
+      )
+        .trim()
+        .slice(0, 128);
+      const cleanReason =
+        typeof input.returnProof?.returnReason === 'string' && input.returnProof.returnReason.trim()
+          ? input.returnProof.returnReason.trim().slice(0, 120)
+          : undefined;
+      const cleanReturnNote =
+        typeof input.returnProof?.note === 'string' && input.returnProof.note.trim()
+          ? input.returnProof.note.trim().slice(0, 240)
+          : undefined;
+
+      builtReturnProof = {
+        returnedAt: nowIso,
+        returnedByCourierId: courierUid,
+        returnedByCourierName: courierDisplayName,
+        receivedByName: rawRecipient || 'Boutique vendeur',
+        ...(cleanReason ? { returnReason: cleanReason } : {}),
+        ...(cleanReturnNote ? { note: cleanReturnNote } : {}),
+        confirmedByRole: 'livreur',
+      };
+    }
+
     const cleanNote =
       typeof input.statusNote === 'string' && input.statusNote.trim()
         ? input.statusNote.trim().slice(0, 240)
@@ -1734,6 +1793,8 @@ export async function updateCourierDeliveryStatus(
         ? 'Colis récupéré chez le marchand • En route vers le destinataire'
         : nextStatus === 'en_cours'
         ? 'Colis en transit vers le client'
+        : nextStatus === 'retourne_vendeur'
+        ? `Colis retourné au vendeur • Remis à ${builtReturnProof?.receivedByName || 'la boutique'}${builtReturnProof?.returnReason ? ` (${builtReturnProof.returnReason})` : ''}`
         : 'Incident signalé par le livreur';
 
     tx.update(deliveryRef, {
@@ -1741,6 +1802,9 @@ export async function updateCourierDeliveryStatus(
       statusNote: cleanNote,
       ...(nextStatus === 'colis_recupere' ? { pickedUpAt: nowIso } : {}),
       ...(nextStatus === 'echec' ? { failedAt: nowIso } : {}),
+      ...(nextStatus === 'retourne_vendeur' && builtReturnProof
+        ? { returnProof: builtReturnProof, returnedToVendorAt: nowIso }
+        : {}),
       updatedAt: nowIso,
     });
 
@@ -1752,7 +1816,15 @@ export async function updateCourierDeliveryStatus(
     }
 
     let courierReleasedOnline = false;
-    if (nextStatus === 'echec' && remainingActiveCount === 0) {
+    if (shouldCheckRelease && remainingActiveCount === 0 && courierData.status === 'en_course') {
+      courierReleasedOnline = true;
+      tx.update(courierRef, {
+        status: 'en_ligne',
+        isAvailable: true,
+        ...(shouldHealCourierKyc ? { isKycVerified: true, kycStatus: 'valide' } : {}),
+        updatedAt: nowIso,
+      });
+    } else if (nextStatus === 'echec' && remainingActiveCount === 0) {
       courierReleasedOnline = true;
       tx.update(courierRef, {
         status: 'en_ligne',
@@ -1771,10 +1843,11 @@ export async function updateCourierDeliveryStatus(
     if (delivery.merchantId) {
       const orderDisplayId = String(delivery.id || orderDocId);
       const notifId = `notif_status_${orderDocId}_${nextStatus}_${nowMs}`;
-      const titleMap: Record<'colis_recupere' | 'en_cours' | 'echec', string> = {
+      const titleMap: Record<'colis_recupere' | 'en_cours' | 'echec' | 'retourne_vendeur', string> = {
         colis_recupere: 'Colis récupéré par le livreur',
         en_cours: 'Colis en cours de livraison',
         echec: 'Incident / Échec de livraison',
+        retourne_vendeur: 'Colis retourné au vendeur',
       };
       tx.set(activeDb.collection('notifications').doc(notifId), {
         id: notifId,
@@ -1798,6 +1871,7 @@ export async function updateCourierDeliveryStatus(
       orderId: String(delivery.id || orderDocId),
       status: nextStatus,
       statusNote: cleanNote,
+      ...(builtReturnProof ? { returnProof: builtReturnProof, returnedToVendorAt: nowIso } : {}),
       idempotent: false,
       courierReleasedOnline,
     };

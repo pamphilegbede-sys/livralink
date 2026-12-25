@@ -8,6 +8,7 @@ import {
 } from '../server/dispatchService';
 import { executeDeliveryStatusSync } from '../utils/deliveryStatusSync';
 import { mapFirestoreDeliveryToOrder } from '../utils/adminReconciliation';
+import { getLiveOrderCourierTrackingStatus } from '../utils/dispatchEngine';
 import type { DeliveryOrder } from '../types';
 
 function createMockFirestore(initial: Record<string, Record<string, any>>) {
@@ -406,5 +407,177 @@ describe('Delivery System Audit Fixes', () => {
     assert.equal(toasts.length, 1);
     assert.equal(toasts[0].type, 'error');
     assert.ok(toasts[0].msg.includes('Votre dossier KYC doit être validé.'));
+  });
+
+  it('8th status: rejects retourne_vendeur if delivery is not in echec', async () => {
+    const db = createMockFirestore({
+      users: {
+        c1: {
+          uid: 'c1',
+          role: 'livreur',
+          fullName: 'Marc Test',
+          isKycVerified: true,
+          kycStatus: 'valide',
+          status: 'en_course',
+          isAvailable: false,
+        },
+      },
+      deliveries: {
+        LL300: {
+          id: '#LL300',
+          merchantId: 'vendor_1',
+          courierId: 'c1',
+          status: 'assignee',
+        },
+        LL301: {
+          id: '#LL301',
+          merchantId: 'vendor_1',
+          courierId: 'c1',
+          status: 'en_cours',
+        },
+      },
+    });
+
+    for (const docId of ['LL300', 'LL301']) {
+      await assert.rejects(
+        () =>
+          updateCourierDeliveryStatus(db, {
+            orderDocId: docId,
+            courierUid: 'c1',
+            status: 'retourne_vendeur',
+            returnProof: { receivedByName: 'Boutique Alpha' },
+            nowMs,
+          }),
+        (err: any) => err?.code === 'INVALID_TRANSITION'
+      );
+    }
+  });
+
+  it('8th status: confirms echec -> retourne_vendeur with immutable returnProof, syncs mission, notifies vendor, is idempotent, and locks terminal state', async () => {
+    const db = createMockFirestore({
+      users: {
+        c1: {
+          uid: 'c1',
+          role: 'livreur',
+          fullName: 'Marc Test',
+          isKycVerified: true,
+          kycStatus: 'valide',
+          status: 'en_ligne',
+          isAvailable: true,
+        },
+      },
+      deliveries: {
+        LL400: {
+          id: '#LL400',
+          merchantId: 'vendor_1',
+          merchantStoreName: 'Boutique Zéro',
+          courierId: 'c1',
+          status: 'echec',
+        },
+      },
+      priority_missions: {
+        LL400: { id: 'LL400', courierId: 'c1', status: 'echec' },
+      },
+    });
+
+    const returned = await updateCourierDeliveryStatus(db, {
+      orderDocId: 'LL400',
+      courierUid: 'c1',
+      status: 'retourne_vendeur',
+      returnProof: {
+        receivedByName: 'Mme Akossiwa',
+        returnReason: 'Client absent / non présenté',
+        note: 'Colis remis intact au comptoir',
+      },
+      nowMs,
+    });
+
+    assert.equal(returned.success, true);
+    assert.equal(returned.status, 'retourne_vendeur');
+    assert.equal(returned.idempotent, false);
+
+    const saved = db.__get('deliveries', 'LL400');
+    assert.equal(saved?.status, 'retourne_vendeur');
+    assert.ok(saved?.returnedToVendorAt);
+    assert.equal(saved?.returnProof?.receivedByName, 'Mme Akossiwa');
+    assert.equal(saved?.returnProof?.returnedByCourierId, 'c1');
+    assert.equal(saved?.returnProof?.returnedByCourierName, 'Marc Test');
+    assert.equal(saved?.returnProof?.returnReason, 'Client absent / non présenté');
+    assert.equal(saved?.returnProof?.note, 'Colis remis intact au comptoir');
+    assert.equal(saved?.returnProof?.confirmedByRole, 'livreur');
+    assert.ok(saved?.returnProof?.returnedAt);
+
+    // Synced to priority_missions
+    assert.equal(db.__get('priority_missions', 'LL400')?.status, 'retourne_vendeur');
+
+    // Vendor notification persisted
+    const notif = db.__get('notifications', `notif_status_LL400_retourne_vendeur_${nowMs}`);
+    assert.ok(notif);
+    assert.equal(notif.recipientId, 'vendor_1');
+    assert.equal(notif.title, 'Colis retourné au vendeur');
+
+    // Idempotent repeat tap
+    const repeat = await updateCourierDeliveryStatus(db, {
+      orderDocId: 'LL400',
+      courierUid: 'c1',
+      status: 'retourne_vendeur',
+      nowMs: nowMs + 5000,
+    });
+    assert.equal(repeat.success, true);
+    assert.equal(repeat.idempotent, true);
+
+    // Transitions out of retourne_vendeur are permanently locked
+    for (const badNext of ['echec', 'en_cours', 'colis_recupere'] as const) {
+      await assert.rejects(
+        () =>
+          updateCourierDeliveryStatus(db, {
+            orderDocId: 'LL400',
+            courierUid: 'c1',
+            status: badNext,
+            nowMs: nowMs + 6000,
+          }),
+        (err: any) => err?.code === 'ALREADY_TERMINAL'
+      );
+    }
+  });
+
+  it('8th status: firestore.rules enforces retourne_vendeur transition and OTP terminal lock', () => {
+    const rules = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
+    assert.ok(rules.includes("'retourne_vendeur'"));
+    assert.ok(rules.includes("oldStatus == 'echec' && newStatus == 'retourne_vendeur'"));
+    const otpFn = rules.slice(
+      rules.indexOf('function canVendorWritePrivateOtp'),
+      rules.indexOf('function isNonAdminAllowedUserCreate') !== -1
+        ? rules.indexOf('function isNonAdminAllowedUserCreate')
+        : rules.indexOf('match /delivery_private_otps/')
+    );
+    assert.ok(otpFn.includes("'retourne_vendeur'"));
+  });
+
+  it('8th status: reconciliation preserves returnProof and tracking reports terminal state', () => {
+    const proof = {
+      returnedAt: '2026-12-25T09:00:00.000Z',
+      returnedByCourierId: 'c1',
+      returnedByCourierName: 'Marc Test',
+      receivedByName: 'Mme Akossiwa',
+      returnReason: 'Client injoignable',
+      note: 'Remis intact',
+      confirmedByRole: 'livreur' as const,
+    };
+    const mapped = mapFirestoreDeliveryToOrder(
+      {
+        id: '#LL400',
+        status: 'retourne_vendeur',
+        failedAt: '2026-12-25T08:00:00.000Z',
+        returnedToVendorAt: '2026-12-25T09:00:00.000Z',
+        returnProof: proof,
+      },
+      'LL400'
+    );
+    assert.equal(mapped.status, 'retourne_vendeur');
+    assert.equal(mapped.returnedToVendorAt, '2026-12-25T09:00:00.000Z');
+    assert.equal(mapped.failedAt, '2026-12-25T08:00:00.000Z');
+    assert.deepEqual(mapped.returnProof, proof);
+    assert.equal(getLiveOrderCourierTrackingStatus(mapped), 'terminal');
   });
 });

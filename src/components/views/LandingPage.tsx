@@ -361,15 +361,15 @@ export const LandingPage: React.FC = () => {
         </div>
       </section>
 
-      {/* 4. Section « Les 7 statuts normalisés LivraLink » */}
+      {/* 4. Section « Les 8 statuts normalisés LivraLink » */}
       <section className="py-16 max-w-7xl mx-auto px-6 space-y-10" id="statuts">
         <div className="text-center max-w-3xl mx-auto space-y-3">
           <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full">
             Traçabilité sans équivoque
           </span>
-          <h2 className="text-3xl font-extrabold text-slate-900">Les 7 statuts normalisés LivraLink</h2>
+          <h2 className="text-3xl font-extrabold text-slate-900">Les 8 statuts normalisés LivraLink</h2>
           <p className="text-slate-600 text-sm">
-            Un statut clair en temps réel pour vendeur, livreur et client.
+            Un statut clair en temps réel pour vendeur, livreur et client — jusqu’au retour prouvé au vendeur en cas d’échec.
           </p>
         </div>
 
@@ -427,14 +427,21 @@ export const LandingPage: React.FC = () => {
               <span className="w-3 h-3 rounded-full bg-red-600"></span>
               <h3 className="font-bold text-red-900 text-sm">7. Échec documenté</h3>
             </div>
-            <p className="text-xs text-red-700">Incident signalé avec motif obligatoire.</p>
+            <p className="text-xs text-red-700">Client absent, injoignable ou incident signalé avec motif.</p>
           </div>
 
-          <div className="p-4 bg-slate-900 text-white rounded-2xl flex flex-col justify-center space-y-1">
-            <span className="text-[10px] uppercase font-bold text-emerald-400">100% Vérifiable</span>
-            <p className="font-bold text-sm">Horodaté &amp; Géolocalisé</p>
+          <div className="p-4 bg-purple-50/70 border-2 border-purple-300 rounded-2xl space-y-1.5 shadow-xs">
+            <div className="flex items-center gap-2">
+              <span className="w-3 h-3 rounded-full bg-purple-700"></span>
+              <h3 className="font-bold text-purple-950 text-sm">8. Retourné au vendeur</h3>
+            </div>
+            <p className="text-xs text-purple-800">Restitution du colis au vendeur horodatée avec nom du réceptionnaire.</p>
           </div>
         </div>
+
+        <p className="text-center text-xs font-semibold text-slate-500">
+          100 % vérifiable — chaque changement de statut est horodaté et associé à son acteur.
+        </p>
       </section>
 
       {/* 5. Split Comparison: Vendeurs vs Livreurs */}

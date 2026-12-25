@@ -492,7 +492,7 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
   return (
     <div className="space-y-5 animate-in fade-in duration-200">
       {/* KPI Filter Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
         {[
           { id: 'all', label: 'Toutes', count: deliveries.length, cls: 'bg-slate-900 text-white' },
           { id: 'en_attente', label: 'En attente', count: deliveries.filter((d) => d.status === 'en_attente').length, cls: 'bg-amber-500 text-slate-950' },
@@ -500,6 +500,7 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
           { id: 'en_cours', label: 'En transit', count: deliveries.filter((d) => d.status === 'en_cours' || d.status === 'colis_recupere').length, cls: 'bg-blue-600 text-white' },
           { id: 'livree', label: 'Livrées (POD)', count: deliveries.filter((d) => d.status === 'livree').length, cls: 'bg-emerald-600 text-white' },
           { id: 'echec', label: 'Échecs', count: deliveries.filter((d) => d.status === 'echec').length, cls: 'bg-red-600 text-white' },
+          { id: 'retourne_vendeur', label: 'Retournés', count: deliveries.filter((d) => d.status === 'retourne_vendeur').length, cls: 'bg-purple-600 text-white' },
         ].map((tile) => (
           <button
             key={tile.id}
@@ -603,7 +604,7 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
                     >
                       Détails
                     </button>
-                    {canReassign && order.status !== 'livree' && order.status !== 'echec' && (
+                    {canReassign && order.status !== 'livree' && order.status !== 'echec' && order.status !== 'retourne_vendeur' && (
                       <button
                         type="button"
                         onClick={() => {
@@ -616,7 +617,7 @@ export const AdminDeliveriesDisputesPanel: React.FC<{
                         Réattribuer
                       </button>
                     )}
-                    {canCancel && order.status !== 'livree' && order.status !== 'echec' && (
+                    {canCancel && order.status !== 'livree' && order.status !== 'echec' && order.status !== 'retourne_vendeur' && (
                       <button
                         type="button"
                         onClick={() => {

@@ -207,7 +207,8 @@ const STATUS_LABELS: Record<string, string> = {
   colis_recupere: 'Colis récupéré',
   en_cours: 'En transit',
   livree: 'Livrée (POD)',
-  echec: 'Échec',
+  echec: 'Échec documenté',
+  retourne_vendeur: 'Retourné au vendeur',
 };
 
 /**

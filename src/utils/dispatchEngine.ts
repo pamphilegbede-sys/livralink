@@ -533,7 +533,7 @@ export function getLiveOrderCourierTrackingStatus(
   maxAgeMs: number = DEFAULT_GPS_MAX_AGE_MS
 ): LiveOrderGpsTrackingState {
   if (!order) return 'unassigned';
-  if (order.status === 'livree' || order.status === 'echec') {
+  if (order.status === 'livree' || order.status === 'echec' || order.status === 'retourne_vendeur') {
     return 'terminal';
   }
   if (!isNonTerminalOrderStatus(order.status)) {

@@ -543,7 +543,7 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
       }
 
       const deliveryData = deliverySnap.data() || {};
-      if (deliveryData.status === 'livree' || deliveryData.status === 'echec') {
+      if (deliveryData.status === 'livree' || deliveryData.status === 'echec' || deliveryData.status === 'retourne_vendeur') {
         return { ok: false as const, status: 409, error: 'Cette livraison est déjà clôturée.' };
       }
 
@@ -740,7 +740,7 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
       }
 
       const deliveryData = deliverySnap.data() || {};
-      if (deliveryData.status === 'livree' || deliveryData.status === 'echec') {
+      if (deliveryData.status === 'livree' || deliveryData.status === 'echec' || deliveryData.status === 'retourne_vendeur') {
         return { ok: false as const, status: 409, error: 'Cette livraison est déjà clôturée.' };
       }
 
