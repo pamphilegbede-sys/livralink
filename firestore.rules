@@ -579,7 +579,11 @@ service cloud.firestore {
         (
           resource.data.status == 'en_attente' &&
           noCourierAssigned(resource.data) &&
-          ('targetCourierId' in resource.data && resource.data.targetCourierId == request.auth.uid) &&
+          (
+            !('targetCourierId' in resource.data) ||
+            resource.data.targetCourierId in ['', null] ||
+            resource.data.targetCourierId == request.auth.uid
+          ) &&
           isKycVerifiedLivreurFast()
         )
       );
@@ -589,7 +593,12 @@ service cloud.firestore {
         (isVendeurFast() && resource.data.merchantId == request.auth.uid) ||
         (isKycVerifiedLivreurFast() && (
           resource.data.courierId == request.auth.uid ||
-          resource.data.targetCourierId == request.auth.uid
+          resource.data.targetCourierId == request.auth.uid ||
+          (
+            resource.data.status == 'en_attente' &&
+            resource.data.targetCourierId == null &&
+            noCourierAssigned(resource.data)
+          )
         )) ||
         (isClientFast() && 'clientId' in resource.data && resource.data.clientId == request.auth.uid)
       );
@@ -864,7 +873,15 @@ service cloud.firestore {
       allow get: if isValidId(missionId) && hasVerifiedEmail() && (
         isAdminFast() ||
         (isKycVerifiedLivreurFast() && (
-          (resource.data.get('status', '') == 'en_attente' && noCourierAssigned(resource.data) && 'targetCourierId' in resource.data && resource.data.targetCourierId == request.auth.uid) ||
+          (
+            resource.data.get('status', '') == 'en_attente' &&
+            noCourierAssigned(resource.data) &&
+            (
+              !('targetCourierId' in resource.data) ||
+              resource.data.targetCourierId in ['', null] ||
+              resource.data.targetCourierId == request.auth.uid
+            )
+          ) ||
           getCourierId(resource.data) == request.auth.uid
         )) ||
         ('merchantId' in resource.data && resource.data.merchantId == request.auth.uid && isVendeurFast())
@@ -874,7 +891,12 @@ service cloud.firestore {
         isAdminFast() ||
         (isKycVerifiedLivreurFast() && (
           resource.data.targetCourierId == request.auth.uid ||
-          resource.data.courierId == request.auth.uid
+          resource.data.courierId == request.auth.uid ||
+          (
+            resource.data.status == 'en_attente' &&
+            resource.data.targetCourierId == null &&
+            noCourierAssigned(resource.data)
+          )
         )) ||
         (isVendeurFast() && resource.data.merchantId == request.auth.uid)
       );

@@ -248,7 +248,7 @@ interface AppContextType {
     newOrder: Partial<DeliveryOrder>,
     options?: {
       clientEmail?: string;
-      dispatchMode?: 'auto' | 'direct';
+      dispatchMode?: 'open' | 'auto' | 'direct';
       preferredCourierId?: string | null;
       offerTimeoutSeconds?: number;
       manualDeliveryFeeOverride?: number;
@@ -256,7 +256,7 @@ interface AppContextType {
   ) => Promise<DeliveryOrder | null>;
   relaunchDeliveryDispatch: (
     orderId: string,
-    options?: { preferredCourierId?: string | null; offerTimeoutSeconds?: number }
+    options?: { dispatchMode?: 'open' | 'auto'; preferredCourierId?: string | null; offerTimeoutSeconds?: number }
   ) => Promise<void>;
   advanceExpiredOffer: (orderId: string) => Promise<void>;
   loadEligibleCouriers: () => Promise<Courier[]>;
@@ -2499,21 +2499,62 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     if (!isMasterAccount && activeProfile?.role === 'livreur') {
-      if (activeProfile.isKycVerified !== true) {
+      if (activeProfile.isKycVerified !== true && activeProfile.kycStatus !== 'valide') {
         setDeliveries([]);
         return [];
       }
       try {
         const qTargeted = query(collection(db, 'deliveries'), where('targetCourierId', '==', activeAuthUser.uid), limit(120));
+        const qOpen = query(
+          collection(db, 'deliveries'),
+          where('status', '==', 'en_attente'),
+          where('targetCourierId', '==', null),
+          limit(120)
+        );
         const qMine = query(collection(db, 'deliveries'), where('courierId', '==', activeAuthUser.uid), limit(120));
-        const [targetedSnap, mineSnap] = await Promise.all([getDocs(qTargeted), getDocs(qMine)]);
+        const [targetedSnap, openSnap, mineSnap] = await Promise.all([
+          getDocs(qTargeted),
+          getDocs(qOpen).catch(() => ({ docs: [] as any[] })),
+          getDocs(qMine),
+        ]);
         const merged = new Map<string, DeliveryOrder>();
+        const canAcceptOpenDoc = (mapped: DeliveryOrder) =>
+          mapped.status === 'en_attente' &&
+          !mapped.courierId &&
+          !mapped.courier &&
+          (!mapped.targetCourierId || mapped.targetCourierId === activeAuthUser.uid) &&
+          !(Array.isArray(mapped.rejectedCourierIds) && mapped.rejectedCourierIds.includes(activeAuthUser.uid));
+
         targetedSnap.docs.forEach((d) => {
           const mapped = mapFirestoreDeliveryToOrder(d.data(), d.id);
           if (mapped.status === 'en_attente' && mapped.targetCourierId === activeAuthUser.uid) {
             merged.set(mapped.id.replace(/^#/, ''), mapped);
           }
         });
+        openSnap.docs.forEach((d: any) => {
+          const mapped = mapFirestoreDeliveryToOrder(d.data(), d.id);
+          if (canAcceptOpenDoc(mapped)) {
+            merged.set(mapped.id.replace(/^#/, ''), mapped);
+          }
+        });
+        // Backend fallback to also include legacy pending deliveries missing targetCourierId field
+        try {
+          const token = await activeAuthUser.getIdToken();
+          const openRes = await fetch('/api/deliveries/open', {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (openRes.ok) {
+            const openJson = await openRes.json().catch(() => ({}));
+            if (Array.isArray(openJson?.deliveries)) {
+              openJson.deliveries.forEach((raw: any) => {
+                const mapped = mapFirestoreDeliveryToOrder(raw, String(raw._firestoreDocId || raw.id || ''));
+                if (canAcceptOpenDoc(mapped)) {
+                  merged.set(mapped.id.replace(/^#/, ''), mapped);
+                }
+              });
+            }
+          }
+        } catch {}
         mineSnap.docs.forEach((d) => {
           const mapped = mapFirestoreDeliveryToOrder(d.data(), d.id);
           merged.set(mapped.id.replace(/^#/, ''), mapped);
@@ -2657,10 +2698,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } catch {}
     } else if (isCourierUser) {
       const pendingMap = new Map<string, DeliveryOrder>();
+      const openMap = new Map<string, DeliveryOrder>();
+      const apiOpenMap = new Map<string, DeliveryOrder>();
       const mineMap = new Map<string, DeliveryOrder>();
+
+      const isVisibleOpenOffer = (ord: DeliveryOrder) =>
+        ord.status === 'en_attente' &&
+        !ord.courierId &&
+        !ord.courier &&
+        (!ord.targetCourierId || ord.targetCourierId === currentUid) &&
+        !(Array.isArray(ord.rejectedCourierIds) && ord.rejectedCourierIds.includes(currentUid));
 
       const syncCourierDeliveries = () => {
         const merged = new Map<string, DeliveryOrder>();
+        apiOpenMap.forEach((ord, norm) => {
+          if (isVisibleOpenOffer(ord)) {
+            merged.set(norm, ord);
+          }
+        });
+        openMap.forEach((ord, norm) => {
+          if (isVisibleOpenOffer(ord)) {
+            merged.set(norm, ord);
+          }
+        });
         pendingMap.forEach((ord, norm) => {
           if (ord.status === 'en_attente' && ord.targetCourierId === currentUid) {
             merged.set(norm, ord);
@@ -2678,12 +2738,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setDeliveries(Array.from(merged.values()));
       };
 
+      let pollOpenInterval: number | undefined;
+      const pollOpenDeliveriesFromApi = async () => {
+        try {
+          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+          const token = await firebaseUser.getIdToken();
+          const res = await fetch('/api/deliveries/open', {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (!res.ok) return;
+          const json = await res.json().catch(() => ({}));
+          if (!Array.isArray(json?.deliveries)) return;
+          apiOpenMap.clear();
+          json.deliveries.forEach((raw: any) => {
+            const mapped = mapFirestoreDeliveryToOrder(raw, String(raw._firestoreDocId || raw.id || ''));
+            if (isVisibleOpenOffer(mapped)) {
+              apiOpenMap.set(mapped.id.replace(/^#/, ''), mapped);
+            }
+          });
+          syncCourierDeliveries();
+        } catch {}
+      };
+
+      void pollOpenDeliveriesFromApi();
+      pollOpenInterval = window.setInterval(() => {
+        void pollOpenDeliveriesFromApi();
+      }, 15000);
+      unsubs.push(() => {
+        if (pollOpenInterval) window.clearInterval(pollOpenInterval);
+      });
+
       try {
         const qTargeted = query(
           collection(db, 'deliveries'),
           where('targetCourierId', '==', currentUid),
           orderBy('createdAt', 'desc'),
           limit(120)
+        );
+        const qOpen = query(
+          collection(db, 'deliveries'),
+          where('status', '==', 'en_attente'),
+          where('targetCourierId', '==', null),
+          orderBy('createdAt', 'desc'),
+          limit(100)
         );
         const qMine = query(
           collection(db, 'deliveries'),
@@ -2709,6 +2806,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 handleFirestoreError(err, OperationType.LIST, 'deliveries');
               }
               console.warn('Écouteur livreur offres ciblées:', err?.message || err);
+            }
+          ),
+          onSnapshot(
+            qOpen,
+            (snap) => {
+              openMap.clear();
+              snap.docs.forEach((d) => {
+                const mapped = mapFirestoreDeliveryToOrder(d.data(), d.id);
+                if (isVisibleOpenOffer(mapped)) {
+                  openMap.set(mapped.id.replace(/^#/, ''), mapped);
+                }
+              });
+              syncCourierDeliveries();
+            },
+            (err: any) => {
+              console.warn('Écouteur livreur offres ouvertes:', err?.message || err);
             }
           ),
           onSnapshot(
@@ -2988,17 +3101,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!isAllowed) return;
 
     try {
-      const activeMissionsQuery = isAdminAuthenticated
-        ? query(collection(db, 'priority_missions'), where('status', '==', 'en_attente'), limit(40))
-        : query(collection(db, 'priority_missions'), where('targetCourierId', '==', firebaseUser.uid), limit(40));
-
-      const unsubscribe = onSnapshot(activeMissionsQuery, (snapshot) => {
-        snapshot.docChanges().forEach((change) => {
+      const handleMissionSnapshot = (snapshot: any) => {
+        snapshot.docChanges().forEach((change: any) => {
           const data = change.doc.data();
           const missionId = data.id || data.orderId || change.doc.id;
           const isTargetedForMe = data.targetCourierId === firebaseUser.uid;
+          const isOpenMission = !data.targetCourierId && !data.courierId && data.status === 'en_attente';
 
-          if (change.type === 'removed' || data.status !== 'en_attente' || (!isAdminAuthenticated && !isTargetedForMe)) {
+          if (
+            change.type === 'removed' ||
+            data.status !== 'en_attente' ||
+            (!isAdminAuthenticated && !isTargetedForMe && !isOpenMission)
+          ) {
             setPriorityMissionAlert((prev) =>
               prev && (prev.id === missionId || prev.orderId === (data.orderId || missionId)) ? null : prev
             );
@@ -3016,14 +3130,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               firebaseUserRef.current != null &&
               userProfileRef.current != null;
 
-            const dedupKey = `${missionId}:${data.offerAttempt || 1}:${data.targetCourierId || ''}`;
+            const dedupKey = `${missionId}:${data.offerAttempt || 1}:${data.targetCourierId || 'open'}`;
             const isOfferStillValid =
               typeof data.offerExpiresAt !== 'number' || data.offerExpiresAt > Date.now();
 
             if (
               isCourierActive &&
               data.status === 'en_attente' &&
-              (isTargetedForMe || isMasterRef) &&
+              (isTargetedForMe || isOpenMission || isMasterRef) &&
               isOfferStillValid &&
               !notifiedMissionsRef.current.has(dedupKey)
             ) {
@@ -3051,7 +3165,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
               addNotification({
                 type: 'priority_mission',
-                title: data.targetIsPreferred ? 'Offre prioritaire (Livreur préféré)' : 'Nouvelle offre de livraison GPS',
+                title: isOpenMission
+                  ? 'Nouvelle course disponible'
+                  : data.targetIsPreferred
+                  ? 'Offre prioritaire (Livreur préféré)'
+                  : 'Nouvelle offre de livraison GPS',
                 message: `Course ${data.storeName || data.pickupName || 'Boutique'} -> ${data.dropoffCommune || 'Cotonou'} (${typeof data.fee === 'number' ? data.fee : 2500} FCFA net).`,
                 orderId: missionId,
                 actionView: 'livreur_missions',
@@ -3060,11 +3178,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
           }
         });
-      }, (error) => {
-        console.warn('Erreur écouteur Firestore priority_missions:', error?.message || error);
-      });
+      };
 
-      return () => unsubscribe();
+      const unsubMissions: Array<() => void> = [];
+      if (isAdminAuthenticated) {
+        const activeMissionsQuery = query(collection(db, 'priority_missions'), where('status', '==', 'en_attente'), limit(40));
+        unsubMissions.push(
+          onSnapshot(activeMissionsQuery, handleMissionSnapshot, (error) => {
+            console.warn('Erreur écouteur Firestore priority_missions:', error?.message || error);
+          })
+        );
+      } else {
+        const qTargetedMissions = query(collection(db, 'priority_missions'), where('targetCourierId', '==', firebaseUser.uid), limit(40));
+        const qOpenMissions = query(
+          collection(db, 'priority_missions'),
+          where('status', '==', 'en_attente'),
+          where('targetCourierId', '==', null),
+          limit(40)
+        );
+        unsubMissions.push(
+          onSnapshot(qTargetedMissions, handleMissionSnapshot, (error) => {
+            console.warn('Erreur écouteur Firestore priority_missions ciblées:', error?.message || error);
+          }),
+          onSnapshot(qOpenMissions, handleMissionSnapshot, (error) => {
+            console.warn('Erreur écouteur Firestore priority_missions ouvertes:', error?.message || error);
+          })
+        );
+      }
+
+      return () => {
+        unsubMissions.forEach((u) => {
+          try { u(); } catch {}
+        });
+      };
     } catch (err) {
       console.warn('Impossible d\'initialiser l\'écouteur priority_missions:', err);
     }
@@ -3627,7 +3773,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const triggerStartDispatch = async (
     order: DeliveryOrder,
     cleanDocId: string,
-    opts?: { relaunch?: boolean; preferredCourierId?: string | null; offerTimeoutSeconds?: number }
+    opts?: { dispatchMode?: 'open' | 'auto'; relaunch?: boolean; preferredCourierId?: string | null; offerTimeoutSeconds?: number }
   ) => {
     const activeUser = auth.currentUser;
     if (!activeUser) return;
@@ -3640,6 +3786,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
+          dispatchMode: opts?.dispatchMode,
           relaunch: Boolean(opts?.relaunch),
           preferredCourierId: opts?.preferredCourierId,
           offerTimeoutSeconds: opts?.offerTimeoutSeconds,
@@ -3648,7 +3795,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
         const patch = {
-          dispatchMode: 'auto',
+          dispatchMode: data.dispatchMode || opts?.dispatchMode || 'auto',
           dispatchState: data.dispatchState,
           targetCourierId: data.targetCourierId ?? null,
           targetCourierName: data.targetCourierName ?? null,
@@ -3665,7 +3812,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           statusNote: data.statusNote,
         };
         applyServerDispatchPatchToOrder(order.id, patch);
-        if (data.dispatchState === 'offered' && data.targetCourierName) {
+        if (data.dispatchState === 'open') {
+          showToast(
+            typeof data.notifiedCourierCount === 'number' && data.notifiedCourierCount > 0
+              ? `Course diffusée à ${data.notifiedCourierCount} livreur(s) vérifié(s) en ligne — premier arrivé, premier servi.`
+              : 'Course publiée et ouverte à tous les livreurs vérifiés dès leur mise en ligne.',
+            'success'
+          );
+        } else if (data.dispatchState === 'offered' && data.targetCourierName) {
           showToast(
             data.targetIsPreferred
               ? `Offre envoyée en priorité à votre livreur préféré : ${data.targetCourierName}.`
@@ -3685,7 +3839,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return;
       }
       if (!res.ok) {
-        showToast(data?.error || 'Impossible de démarrer l’attribution automatique.', 'error');
+        showToast(data?.error || 'Impossible de démarrer l’attribution.', 'error');
       }
     } catch {
       await runClientFallbackDispatch(order, cleanDocId, opts);
@@ -3694,12 +3848,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const relaunchDeliveryDispatch = async (
     orderId: string,
-    options?: { preferredCourierId?: string | null; offerTimeoutSeconds?: number }
+    options?: { dispatchMode?: 'open' | 'auto'; preferredCourierId?: string | null; offerTimeoutSeconds?: number }
   ) => {
     const cleanDocId = orderId.replace(/[^a-zA-Z0-9_-]/g, '');
     const order = deliveriesRef.current.find((d) => d.id === orderId || d.id.replace(/^#/, '') === cleanDocId);
     if (!order) return;
+    const mode: 'open' | 'auto' =
+      options?.dispatchMode || (order.dispatchMode === 'open' ? 'open' : 'open');
     await triggerStartDispatch(order, cleanDocId, {
+      dispatchMode: mode,
       relaunch: true,
       preferredCourierId: options?.preferredCourierId !== undefined ? options.preferredCourierId : (order.preferredCourierId ?? merchantSettings.preferredCourierId ?? null),
       offerTimeoutSeconds: options?.offerTimeoutSeconds ?? order.offerTimeoutSeconds ?? merchantSettings.dispatchOfferTimeoutSeconds,
@@ -3771,7 +3928,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     newOrderData: Partial<DeliveryOrder>,
     options?: {
       clientEmail?: string;
-      dispatchMode?: 'auto' | 'direct';
+      dispatchMode?: 'open' | 'auto' | 'direct';
       preferredCourierId?: string | null;
       offerTimeoutSeconds?: number;
       manualDeliveryFeeOverride?: number;
@@ -3801,12 +3958,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         : newOrderData.deliveryType || 'standard';
     const requestedVehicleCategory = newOrderData.vehicleCategory || 'moto';
     const courierObj = newOrderData.courier || undefined;
-    const resolvedDispatchMode: 'auto' | 'direct' =
-      courierObj || options?.dispatchMode === 'direct' ? 'direct' : 'auto';
+    const resolvedDispatchMode: 'open' | 'auto' | 'direct' =
+      courierObj || options?.dispatchMode === 'direct'
+        ? 'direct'
+        : options?.dispatchMode === 'open'
+        ? 'open'
+        : 'auto';
     const resolvedPreferredCourierId =
-      options?.preferredCourierId !== undefined
+      resolvedDispatchMode !== 'auto'
+        ? null
+        : options?.preferredCourierId !== undefined
         ? options.preferredCourierId
-        : (resolvedDispatchMode === 'auto' ? (merchantSettings.preferredCourierId || null) : null);
+        : (merchantSettings.preferredCourierId || null);
     const preferredCourierEntity = resolvedPreferredCourierId
       ? couriers.find((c) => c.id === resolvedPreferredCourierId)
       : undefined;
@@ -3923,12 +4086,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
 
-      const shouldAutoDispatch =
+      const shouldTriggerDispatch =
         !serverDelivery.courier &&
         serverDelivery.status === 'en_attente' &&
-        resolvedDispatchMode === 'auto';
-      if (shouldAutoDispatch) {
+        (resolvedDispatchMode === 'open' || resolvedDispatchMode === 'auto');
+      if (shouldTriggerDispatch) {
         await triggerStartDispatch(serverDelivery, cleanDocId, {
+          dispatchMode: resolvedDispatchMode,
           preferredCourierId: resolvedPreferredCourierId,
           offerTimeoutSeconds: resolvedTimeoutSec,
         });
@@ -3954,7 +4118,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           `Commande ${newId} créée (${serverDelivery.deliveryFee.toLocaleString('fr-FR')} FCFA) et assignée à ${serverDelivery.courier.name}.`,
           'success'
         );
-      } else if (!shouldAutoDispatch) {
+      } else if (!shouldTriggerDispatch) {
         showToast(
           `Commande ${newId} enregistrée (${serverDelivery.deliveryFee.toLocaleString('fr-FR')} FCFA).`,
           'info'
@@ -4000,6 +4164,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!isCourierLoggedIn && !isDirectorModeActive) {
       showToast("Accès refusé : Vous devez être connecté à un compte livreur actif pour accepter une commande.", "error");
       setCurrentView('login_livreur');
+      return;
+    }
+
+    if (
+      isUserMasterAdmin &&
+      userProfile?.role !== 'livreur' &&
+      !isDirectorModeActive
+    ) {
+      showToast(
+        "Mode supervision administrateur : connectez-vous avec un compte livreur vérifié pour accepter cette course.",
+        'info'
+      );
       return;
     }
 
@@ -5928,7 +6104,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const tokenEmail = (activeUser.email || '').trim();
         if (tokenEmail.length >= 5) userPatch.email = tokenEmail;
       }
-      if (!existingUser.role) userPatch.role = 'livreur';
+      const existingRoleNorm = typeof existingUser.role === 'string' ? existingUser.role.trim().toLowerCase() : '';
+      if (!existingRoleNorm || existingRoleNorm === 'coursier' || existingRoleNorm === 'courier' || existingRoleNorm === 'driver') {
+        userPatch.role = 'livreur';
+      }
       if (typeof existingUser.phone !== 'string') userPatch.phone = cleanPhone;
       if (typeof existingUser.fullName !== 'string' || existingUser.fullName.trim().length < 2) {
         userPatch.fullName = safeFullName;

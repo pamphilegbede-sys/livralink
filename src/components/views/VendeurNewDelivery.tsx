@@ -53,12 +53,14 @@ import {
   Phone,
   PlusCircle,
   Radar,
+  Radio,
   Receipt,
   RotateCcw,
   Star,
   Store,
   User,
   UserCheck,
+  Users,
 } from 'lucide-react';
 
 export const VendeurNewDelivery: React.FC = () => {
@@ -407,8 +409,8 @@ export const VendeurNewDelivery: React.FC = () => {
   const numericCod = typeof codAmount === 'number' ? codAmount : 0;
   const totalClient = numericCod + deliveryFee;
 
-  // Step 3: Attribution Automatique GPS & Livreur Préféré
-  const [dispatchMode, setDispatchMode] = useState<'auto' | 'direct'>('auto');
+  // Step 3: Diffusion ouverte (tous les livreurs vérifiés), Auto GPS séquentiel, ou Attribution directe
+  const [dispatchMode, setDispatchMode] = useState<'open' | 'auto' | 'direct'>('open');
   const [preferredCourierId, setPreferredCourierId] = useState<string>(merchantSettings.preferredCourierId || '');
   const [offerTimeoutSeconds, setOfferTimeoutSeconds] = useState<number>(
     merchantSettings.dispatchOfferTimeoutSeconds || DEFAULT_OFFER_TIMEOUT_SECONDS
@@ -641,9 +643,14 @@ export const VendeurNewDelivery: React.FC = () => {
     }
 
     const isDirect = dispatchMode === 'direct' && !forceAuto;
+    const resolvedDispatchMode: 'open' | 'auto' | 'direct' = isDirect
+      ? 'direct'
+      : dispatchMode === 'auto'
+      ? 'auto'
+      : 'open';
     const assignedDriver = isDirect ? currentSelectedDriver : undefined;
     if (isDirect && !assignedDriver) {
-      showToast('Aucun livreur sélectionné pour une attribution directe. Passez en attribution automatique GPS.', 'error');
+      showToast('Aucun livreur sélectionné pour une attribution directe. Passez en mode Tous les livreurs.', 'error');
       return;
     }
 
@@ -685,11 +692,13 @@ export const VendeurNewDelivery: React.FC = () => {
         status: assignedDriver ? 'assignee' : 'en_attente',
         statusNote: assignedDriver
           ? `Assignée au livreur (${assignedDriver.name})`
+          : resolvedDispatchMode === 'open'
+          ? 'Diffusée à tous les livreurs vérifiés en ligne'
           : 'Recherche automatique du livreur le plus proche en cours...'
       }, {
         ...(trimmedClientEmail ? { clientEmail: trimmedClientEmail } : {}),
-        dispatchMode: isDirect ? 'direct' : 'auto',
-        preferredCourierId: isDirect ? null : (preferredCourierId || null),
+        dispatchMode: resolvedDispatchMode,
+        preferredCourierId: resolvedDispatchMode === 'auto' ? (preferredCourierId || null) : null,
         offerTimeoutSeconds,
       });
 
@@ -1821,45 +1830,91 @@ export const VendeurNewDelivery: React.FC = () => {
 
                 {/* Dispatch Mode Card */}
                 <div className="p-5 rounded-3xl bg-slate-900 text-white space-y-4 shadow-md border border-slate-800">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
                       <Radar className="w-4 h-4" />
                       <span>Mode d&apos;Attribution Intelligente</span>
                     </span>
-                    <span className="text-[10px] bg-emerald-400/20 text-emerald-300 border border-emerald-400/30 px-2 py-0.5 rounded-full font-bold">
-                      {dispatchMode === 'auto' ? 'Auto GPS (Séquentiel)' : 'Direct'}
+                    <span className="text-[10px] bg-emerald-400/20 text-emerald-300 border border-emerald-400/30 px-2 py-0.5 rounded-full font-bold whitespace-nowrap">
+                      {dispatchMode === 'open'
+                        ? 'Ouvert (Tous)'
+                        : dispatchMode === 'auto'
+                        ? 'Auto GPS (Séquentiel)'
+                        : 'Direct'}
                     </span>
                   </div>
 
                   {/* Mode switcher tabs */}
-                  <div className="grid grid-cols-2 gap-2 p-1 bg-slate-800/80 rounded-2xl text-xs font-bold">
+                  <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-800/80 rounded-2xl text-[11px] font-bold">
                     <button
                       type="button"
-                      onClick={() => setDispatchMode('auto')}
-                      className={`py-2 px-2.5 rounded-xl transition-all flex items-center justify-center gap-1.5 ${
-                        dispatchMode === 'auto'
+                      onClick={() => setDispatchMode('open')}
+                      className={`py-2 px-1.5 rounded-xl transition-all flex items-center justify-center gap-1 cursor-pointer ${
+                        dispatchMode === 'open'
                           ? 'bg-emerald-500 text-slate-950 shadow-xs'
                           : 'text-slate-300 hover:text-white'
                       }`}
                     >
-                      <Crosshair className="w-3.5 h-3.5" />
-                      <span>Auto GPS Proche</span>
+                      <Users className="w-3.5 h-3.5 shrink-0" />
+                      <span>Tous</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDispatchMode('auto')}
+                      className={`py-2 px-1.5 rounded-xl transition-all flex items-center justify-center gap-1 cursor-pointer ${
+                        dispatchMode === 'auto'
+                          ? 'bg-amber-400 text-slate-950 shadow-xs'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      <Crosshair className="w-3.5 h-3.5 shrink-0" />
+                      <span>Auto GPS</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setDispatchMode('direct')}
-                      className={`py-2 px-2.5 rounded-xl transition-all flex items-center justify-center gap-1.5 ${
+                      className={`py-2 px-1.5 rounded-xl transition-all flex items-center justify-center gap-1 cursor-pointer ${
                         dispatchMode === 'direct'
                           ? 'bg-blue-600 text-white shadow-xs'
                           : 'text-slate-300 hover:text-white'
                       }`}
                     >
-                      <User className="w-3.5 h-3.5" />
-                      <span>Attribution directe</span>
+                      <User className="w-3.5 h-3.5 shrink-0" />
+                      <span>Direct</span>
                     </button>
                   </div>
 
-                  {dispatchMode === 'auto' ? (
+                  {dispatchMode === 'open' ? (
+                    <div className="space-y-3">
+                      <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-400/30 text-[11px] text-emerald-100 leading-relaxed flex items-start gap-2">
+                        <Radio className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5" />
+                        <p>
+                          Tous les livreurs vérifiés en ligne reçoivent la course en même temps — le premier qui accepte la prend.
+                        </p>
+                      </div>
+                      <p className="text-[11px] text-slate-300 leading-relaxed">
+                        {onlineVerifiedCouriers.length > 0 ? (
+                          <>
+                            <strong className="text-emerald-300">{onlineVerifiedCouriers.length} livreur(s) vérifié(s) en ligne</strong>{' '}
+                            verront immédiatement cette proposition.
+                          </>
+                        ) : (
+                          <>
+                            Aucun livreur en ligne pour le moment : la course reste visible dès qu&apos;un livreur vérifié se connecte.
+                          </>
+                        )}
+                      </p>
+                      <button
+                        type="button"
+                        disabled={isSubmitting}
+                        onClick={() => void handleConfirmAssignment(true)}
+                        className="w-full py-3 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-black text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-95"
+                      >
+                        {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Radio className="w-4 h-4" />}
+                        <span>{isSubmitting ? 'Enregistrement...' : 'Publier pour tous les livreurs'}</span>
+                      </button>
+                    </div>
+                  ) : dispatchMode === 'auto' ? (
                     <div className="space-y-3">
                       <div className="space-y-2 text-xs">
                         <label className="block text-[11px] font-bold text-slate-300">
@@ -1919,7 +1974,7 @@ export const VendeurNewDelivery: React.FC = () => {
                         type="button"
                         disabled={isSubmitting}
                         onClick={() => void handleConfirmAssignment(true)}
-                        className="w-full py-3 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-black text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-95"
+                        className="w-full py-3 bg-gradient-to-r from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-black text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-95"
                       >
                         {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Radar className="w-4 h-4" />}
                         <span>{isSubmitting ? 'Enregistrement...' : "Publier & Lancer l'attribution"}</span>
@@ -1996,7 +2051,9 @@ export const VendeurNewDelivery: React.FC = () => {
                         </span>
                       </h3>
                       <p className="text-xs text-slate-500 dark:text-slate-400">
-                        {dispatchMode === 'auto'
+                        {dispatchMode === 'open'
+                          ? 'Tous les livreurs vérifiés en ligne reçoivent la course simultanément.'
+                          : dispatchMode === 'auto'
                           ? 'Sollicitation séquentielle : un livreur à la fois.'
                           : 'Sélectionnez un livreur en ligne.'}
                       </p>
@@ -2023,9 +2080,17 @@ export const VendeurNewDelivery: React.FC = () => {
                     </div>
                   </div>
 
-                  {dispatchMode === 'auto' && (
+                  {dispatchMode === 'open' && (
                     <div className="p-2.5 bg-emerald-50 dark:bg-emerald-950/40 rounded-xl border border-emerald-200 dark:border-emerald-800/70 text-xs text-emerald-900 dark:text-emerald-200 flex items-center gap-2">
-                      <Radar className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <Radio className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <p className="leading-snug">
+                        Diffusion ouverte : tous les livreurs vérifiés en ligne sont alertés en même temps. Le premier qui accepte remporte la course.
+                      </p>
+                    </div>
+                  )}
+                  {dispatchMode === 'auto' && (
+                    <div className="p-2.5 bg-amber-50 dark:bg-amber-950/40 rounded-xl border border-amber-200 dark:border-amber-800/70 text-xs text-amber-900 dark:text-amber-200 flex items-center gap-2">
+                      <Radar className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
                       <p className="leading-snug">
                         Envoi ciblé au livreur prioritaire, avec bascule automatique s&apos;il décline.
                       </p>
@@ -2142,12 +2207,23 @@ export const VendeurNewDelivery: React.FC = () => {
                     <span>Retour : Colis</span>
                   </button>
 
-                  {dispatchMode === 'auto' ? (
+                  {dispatchMode === 'open' ? (
                     <button
                       type="button"
                       disabled={isSubmitting}
                       onClick={() => void handleConfirmAssignment(true)}
                       className="min-h-[44px] flex-1 py-3.5 px-6 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-extrabold text-xs sm:text-sm shadow-lg shadow-emerald-600/30 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer text-center"
+                    >
+                      {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Radio className="w-4 h-4" />}
+                      <span className="hidden sm:inline">{isSubmitting ? 'Enregistrement...' : 'Publier pour tous les livreurs'}</span>
+                      <span className="sm:hidden">{isSubmitting ? 'Enregistrement...' : 'Publier (Tous)'}</span>
+                    </button>
+                  ) : dispatchMode === 'auto' ? (
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={() => void handleConfirmAssignment(true)}
+                      className="min-h-[44px] flex-1 py-3.5 px-6 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 disabled:opacity-50 disabled:cursor-not-allowed text-white font-extrabold text-xs sm:text-sm shadow-lg shadow-amber-500/30 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer text-center"
                     >
                       {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Radar className="w-4 h-4" />}
                       <span className="hidden sm:inline">{isSubmitting ? 'Enregistrement...' : "Publier & Lancer l'attribution"}</span>

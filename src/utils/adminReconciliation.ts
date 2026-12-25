@@ -263,7 +263,14 @@ export const mapFirestoreDeliveryToOrder = (data: any, docId: string): DeliveryO
     courierLat: typeof data.courierLat === 'number' ? data.courierLat : undefined,
     courierLng: typeof data.courierLng === 'number' ? data.courierLng : undefined,
     courierLocationUpdatedAt: normalizeDateString(data.courierLocationUpdatedAt) || undefined,
-    dispatchMode: data.dispatchMode === 'direct' ? 'direct' : data.dispatchMode === 'auto' ? 'auto' : undefined,
+    dispatchMode:
+      data.dispatchMode === 'direct'
+        ? 'direct'
+        : data.dispatchMode === 'open'
+        ? 'open'
+        : data.dispatchMode === 'auto'
+        ? 'auto'
+        : undefined,
     dispatchState: data.dispatchState || undefined,
     preferredCourierId: data.preferredCourierId ?? undefined,
     preferredCourierName: data.preferredCourierName ?? undefined,

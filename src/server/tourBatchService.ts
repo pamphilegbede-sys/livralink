@@ -7,6 +7,7 @@ import {
   buildCourierSnapshotFromUser,
   makeDispatchError,
   normalizeLocationUpdatedAtForApi,
+  resolveAndVerifyCourierRoleInTx,
 } from './dispatchService';
 import {
   calculateCourierRemuneration,
@@ -141,10 +142,11 @@ export async function listCompatibleParcelsForCourier(
     throw makeBatchError(403, 'COURIER_PROFILE_MISSING', 'Profil livreur introuvable.');
   }
   const courierData = courierSnap.data() || {};
-  if (courierData.role !== 'livreur') {
+  const roleCheck = await resolveAndVerifyCourierRoleInTx(activeDb, null, courierUid, courierData);
+  if (!roleCheck.allowed) {
     throw makeBatchError(403, 'ROLE_NOT_COURIER', 'Accès réservé aux comptes livreur.');
   }
-  if (!courierData.isKycVerified && courierData.kycStatus !== 'valide') {
+  if (!roleCheck.kycDocApproved) {
     throw makeBatchError(403, 'KYC_REQUIRED', 'Votre dossier KYC doit être validé pour consulter les colis compatibles.');
   }
   if (courierData.status === 'suspendu') {
@@ -306,10 +308,11 @@ export async function acceptBatchTour(
       throw makeBatchError(403, 'COURIER_PROFILE_MISSING', 'Profil livreur introuvable.');
     }
     const courierData = courierSnap.data() || {};
-    if (courierData.role !== 'livreur') {
+    const roleCheck = await resolveAndVerifyCourierRoleInTx(activeDb, tx, courierUid, courierData);
+    if (!roleCheck.allowed) {
       throw makeBatchError(403, 'ROLE_NOT_COURIER', 'Seul un compte livreur peut accepter une tournée.');
     }
-    if (!courierData.isKycVerified && courierData.kycStatus !== 'valide') {
+    if (!roleCheck.kycDocApproved) {
       throw makeBatchError(403, 'KYC_REQUIRED', 'Votre dossier KYC doit être validé avant d\'accepter des colis.');
     }
     if (courierData.status === 'suspendu') {

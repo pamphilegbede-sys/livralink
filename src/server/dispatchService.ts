@@ -101,9 +101,106 @@ export function normalizeLocationUpdatedAtForApi(value: any): string | undefined
   return undefined;
 }
 
+const COURIER_ROLE_ALIASES = new Set(['livreur', 'coursier', 'courier', 'driver']);
+
+export function normalizeUserRole(rawRole: unknown): string {
+  return String(rawRole ?? '').trim().toLowerCase();
+}
+
+export function isCourierRoleValue(rawRole: unknown): boolean {
+  return COURIER_ROLE_ALIASES.has(normalizeUserRole(rawRole));
+}
+
+export function isOpenOrUnassignedOffer(delivery: Record<string, any> | null | undefined, nowMs: number = Date.now()): boolean {
+  if (!delivery) return false;
+  if (delivery.status !== 'en_attente') return false;
+  if (getAssignedCourierIdFromOrder(delivery)) return false;
+  const targetId = typeof delivery.targetCourierId === 'string' ? delivery.targetCourierId.trim() : '';
+  if (!targetId) return true;
+  if (delivery.dispatchMode === 'open' || delivery.dispatchState === 'open') return true;
+  if (delivery.dispatchState === 'searching' || delivery.dispatchState === 'exhausted') return true;
+  if (
+    delivery.dispatchState === 'offered' &&
+    typeof delivery.offerExpiresAt === 'number' &&
+    nowMs > delivery.offerExpiresAt
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export async function resolveAndVerifyCourierRoleInTx(
+  activeDb: any,
+  tx: any,
+  courierUid: string,
+  courierData: Record<string, any>
+): Promise<{
+  allowed: boolean;
+  shouldHealRole: boolean;
+  shouldHealKyc: boolean;
+  kycDocApproved: boolean;
+}> {
+  const normalizedRole = normalizeUserRole(courierData.role);
+  const directCourierRole = isCourierRoleValue(normalizedRole);
+  const kycVerifiedOnUser = Boolean(courierData.isKycVerified || courierData.kycStatus === 'valide');
+
+  let kycSnap: any = null;
+  let kycData: Record<string, any> = {};
+  let kycDocApproved = false;
+  let kycIndicatesCourier = false;
+
+  const loadKycIfNeeded = async () => {
+    if (kycSnap !== null) return;
+    const kycRef = activeDb.collection('kyc').doc(courierUid);
+    kycSnap = tx && typeof tx.get === 'function' ? await tx.get(kycRef) : await kycRef.get();
+    kycData = kycSnap?.exists ? kycSnap.data() || {} : {};
+    kycDocApproved = Boolean(
+      kycSnap?.exists &&
+      (kycData.status === 'valide' || kycData.isApproved === true) &&
+      kycData.isApproved !== false
+    );
+    kycIndicatesCourier = Boolean(
+      kycSnap?.exists && (isCourierRoleValue(kycData.role) || (typeof kycData.vehicleType === 'string' && kycData.vehicleType.trim().length > 0))
+    );
+  };
+
+  if (directCourierRole) {
+    if (!kycVerifiedOnUser) {
+      await loadKycIfNeeded();
+    }
+    return {
+      allowed: true,
+      shouldHealRole: courierData.role !== 'livreur',
+      shouldHealKyc: kycDocApproved ? (courierData.isKycVerified !== true || courierData.kycStatus !== 'valide') : (kycVerifiedOnUser && (courierData.isKycVerified !== true || courierData.kycStatus !== 'valide')),
+      kycDocApproved: kycVerifiedOnUser || kycDocApproved,
+    };
+  }
+
+  // Missing role or stale 'vendeur' role: check if an admin-approved courier KYC dossier proves this account is a courier.
+  // Genuine vendors without an approved courier KYC dossier remain strictly rejected with ROLE_NOT_COURIER.
+  if (!normalizedRole || normalizedRole === 'vendeur') {
+    await loadKycIfNeeded();
+    if (kycDocApproved && kycIndicatesCourier) {
+      return {
+        allowed: true,
+        shouldHealRole: true,
+        shouldHealKyc: courierData.isKycVerified !== true || courierData.kycStatus !== 'valide',
+        kycDocApproved: true,
+      };
+    }
+  }
+
+  return {
+    allowed: false,
+    shouldHealRole: false,
+    shouldHealKyc: false,
+    kycDocApproved: false,
+  };
+}
+
 function mapCourierDocToInput(docSnap: any): DispatchCourierInput | null {
   const data = (typeof docSnap.data === 'function' ? docSnap.data() : docSnap.data) || {};
-  if (data.role && data.role !== 'livreur') return null;
+  if (data.role && !isCourierRoleValue(data.role)) return null;
   const uid = String(data.uid || docSnap.id || '').trim();
   if (!uid) return null;
   return {
@@ -138,19 +235,43 @@ function mapCourierDocToInput(docSnap: any): DispatchCourierInput | null {
 
 export async function fetchAllCouriersFromFirestore(activeDb: any): Promise<DispatchCourierInput[]> {
   const usersCol = activeDb.collection('users');
-  const baseQuery = typeof usersCol.where === 'function' ? usersCol.where('role', '==', 'livreur') : usersCol;
-  const snap =
-    typeof baseQuery.limit === 'function'
-      ? await baseQuery.limit(500).get()
-      : await baseQuery.get();
+  const byId = new Map<string, DispatchCourierInput>();
 
+  if (typeof usersCol.where === 'function') {
+    const primaryQuery = usersCol.where('role', '==', 'livreur');
+    const primarySnap =
+      typeof primaryQuery.limit === 'function'
+        ? await primaryQuery.limit(500).get()
+        : await primaryQuery.get();
+    for (const docSnap of Array.isArray(primarySnap?.docs) ? primarySnap.docs : []) {
+      const mapped = mapCourierDocToInput(docSnap);
+      if (mapped) byId.set(mapped.id, mapped);
+    }
+
+    // Also include legacy courier accounts stored with alias 'coursier' when present
+    try {
+      const aliasQuery = usersCol.where('role', '==', 'coursier');
+      const aliasSnap =
+        typeof aliasQuery.limit === 'function'
+          ? await aliasQuery.limit(500).get()
+          : await aliasQuery.get();
+      for (const docSnap of Array.isArray(aliasSnap?.docs) ? aliasSnap.docs : []) {
+        const mapped = mapCourierDocToInput(docSnap);
+        if (mapped && !byId.has(mapped.id)) byId.set(mapped.id, mapped);
+      }
+    } catch {
+      // Ignore alias lookup failures on minimal mocks
+    }
+    return Array.from(byId.values());
+  }
+
+  const snap = await usersCol.get();
   const docs = Array.isArray(snap?.docs) ? snap.docs : [];
-  const results: DispatchCourierInput[] = [];
   for (const docSnap of docs) {
     const mapped = mapCourierDocToInput(docSnap);
-    if (mapped) results.push(mapped);
+    if (mapped) byId.set(mapped.id, mapped);
   }
-  return results;
+  return Array.from(byId.values());
 }
 
 export async function fetchActiveCouriersForVendorListing(activeDb: any): Promise<DispatchCourierInput[]> {
@@ -389,12 +510,105 @@ async function selectFirstEligibleCandidateInTx(
   return { selected: null, skippedIds };
 }
 
+function buildOpenBroadcastOfferNotification(params: {
+  senderId: string;
+  recipientId: string;
+  orderDisplayId: string;
+  orderDocId: string;
+  delivery: Record<string, any>;
+  nowMs: number;
+  bundle?: PlatformConfigBundle;
+}) {
+  const { senderId, recipientId, orderDisplayId, orderDocId, delivery, nowMs, bundle } = params;
+  const fee = Number(delivery.deliveryFee || 0);
+  const routeDistKm = Number(delivery.distanceKm ?? delivery.pricingSnapshot?.distanceKm ?? 1) || 1;
+  const estimatedNet = bundle
+    ? calculateCourierRemuneration({
+        deliveryFeeFCFA: fee,
+        distanceKm: routeDistKm,
+        courierId: recipientId,
+        individualConfig: null,
+        generalConfig: bundle.courierRemuneration,
+        commissionsConfig: bundle.commissions,
+        pricingConfig: bundle.pricing,
+      }).netCourierEarningFCFA
+    : fee;
+  const pickupCommune = delivery.pickupLocation?.commune || 'Collecte';
+  const dropoffCommune = delivery.dropoffLocation?.commune || 'Destination';
+  const notifId = `notif_open_${nowMs}_${recipientId.slice(0, 8)}_${crypto.randomBytes(3).toString('hex')}`;
+
+  return {
+    id: notifId,
+    data: {
+      id: notifId,
+      senderId,
+      recipientId,
+      type: 'priority_mission',
+      title: `Nouvelle livraison disponible (${orderDisplayId})`,
+      message: `Course ${orderDisplayId} : ${pickupCommune} → ${dropoffCommune} • Gain estimé : ${estimatedNet.toLocaleString('fr-FR')} FCFA. Premier livreur qui accepte la prend !`,
+      orderId: orderDisplayId,
+      orderDocId,
+      actionView: 'livreur_missions',
+      isRead: false,
+      read: false,
+      createdAt: nowMs,
+      timestamp: new Date(nowMs).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
+    },
+  };
+}
+
+export async function listOpenPendingDeliveriesForCourier(
+  activeDb: any,
+  params: {
+    courierUid: string;
+    maxResults?: number;
+    nowMs?: number;
+  }
+): Promise<Array<{ id: string; [key: string]: any }>> {
+  const { courierUid, maxResults = 80, nowMs = Date.now() } = params;
+  const delivCol = activeDb.collection('deliveries');
+  let q: any = delivCol;
+  if (typeof delivCol.where === 'function') {
+    let filtered = delivCol.where('status', '==', 'en_attente');
+    if (typeof filtered?.orderBy === 'function') {
+      try {
+        filtered = filtered.orderBy('createdAt', 'desc');
+      } catch {
+        // ignore if unsupported by mock
+      }
+    }
+    q = typeof filtered?.limit === 'function' ? filtered.limit(Math.min(200, Math.max(20, maxResults * 2))) : filtered;
+  }
+  const snap = await q.get();
+  const docs = Array.isArray(snap?.docs) ? snap.docs : [];
+  const results: Array<{ id: string; [key: string]: any }> = [];
+  for (const docSnap of docs) {
+    const data = (typeof docSnap.data === 'function' ? docSnap.data() : docSnap.data) || {};
+    if (data.status !== 'en_attente' || getAssignedCourierIdFromOrder(data)) continue;
+    const isTargetedToMe = data.targetCourierId === courierUid;
+    const isRejectedByMe =
+      Array.isArray(data.rejectedCourierIds) && data.rejectedCourierIds.includes(courierUid);
+    if (isRejectedByMe && !isTargetedToMe) continue;
+    const isOpen = isOpenOrUnassignedOffer(data, nowMs);
+    if (!isTargetedToMe && !isOpen) continue;
+    results.push({
+      ...data,
+      _firestoreDocId: docSnap.id,
+      firestoreDocId: docSnap.id,
+      id: data.id || docSnap.id,
+    });
+    if (results.length >= maxResults) break;
+  }
+  return results;
+}
+
 export async function startOrRelaunchDeliveryDispatch(
   activeDb: any,
   params: {
     orderDocId: string;
     callerUid: string;
     isAdmin?: boolean;
+    dispatchMode?: 'open' | 'auto';
     preferredCourierId?: string | null;
     offerTimeoutSeconds?: number;
     relaunch?: boolean;
@@ -405,6 +619,7 @@ export async function startOrRelaunchDeliveryDispatch(
     orderDocId,
     callerUid,
     isAdmin = false,
+    dispatchMode: requestedMode,
     preferredCourierId,
     offerTimeoutSeconds,
     relaunch = false,
@@ -434,6 +649,90 @@ export async function startOrRelaunchDeliveryDispatch(
     }
     if (delivery.status !== 'en_attente' || getAssignedCourierIdFromOrder(delivery)) {
       throw makeDispatchError(409, 'ALREADY_ASSIGNED', 'Cette course est déjà attribuée ou clôturée.');
+    }
+
+    const effectiveMode: 'open' | 'auto' =
+      requestedMode === 'open'
+        ? 'open'
+        : requestedMode === 'auto'
+        ? 'auto'
+        : delivery.dispatchMode === 'open'
+        ? 'open'
+        : 'auto';
+
+    if (effectiveMode === 'open') {
+      const orderDisplayId = String(delivery.id || orderDocId);
+      const nowIso = new Date(nowMs).toISOString();
+      const verifiedOnlineCouriers = allCouriers
+        .filter((c) => isCourierEligibleForDispatch(c))
+        .slice(0, 50);
+
+      const statusNote =
+        verifiedOnlineCouriers.length > 0
+          ? `Diffusée à ${verifiedOnlineCouriers.length} livreur(s) vérifié(s) en ligne — premier arrivé, premier servi.`
+          : 'Ouverte à tous les livreurs vérifiés — visible dès qu’un livreur est en ligne.';
+
+      tx.update(deliveryRef, {
+        dispatchMode: 'open',
+        dispatchState: 'open',
+        targetCourierId: null,
+        targetCourierName: null,
+        targetCourierDistanceKm: null,
+        targetIsPreferred: false,
+        candidateQueue: [],
+        ...(relaunch ? { rejectedCourierIds: [], expiredCourierIds: [] } : {}),
+        offerStartedAt: nowMs,
+        offerExpiresAt: null,
+        dispatchFailureReason: '',
+        status: 'en_attente',
+        statusNote,
+        updatedAt: nowIso,
+      });
+
+      if (missionSnap?.exists) {
+        tx.update(missionRef, {
+          dispatchMode: 'open',
+          dispatchState: 'open',
+          targetCourierId: null,
+          targetCourierName: null,
+          targetCourierDistanceKm: null,
+          targetIsPreferred: false,
+          offerStartedAt: nowMs,
+          offerExpiresAt: null,
+          updatedAt: nowIso,
+        });
+      }
+
+      for (const courier of verifiedOnlineCouriers) {
+        const notif = buildOpenBroadcastOfferNotification({
+          senderId: callerUid,
+          recipientId: courier.id,
+          orderDisplayId,
+          orderDocId,
+          delivery,
+          nowMs,
+          bundle,
+        });
+        tx.set(activeDb.collection('notifications').doc(notif.id), notif.data);
+      }
+
+      return {
+        success: true,
+        orderDocId,
+        orderId: orderDisplayId,
+        dispatchMode: 'open' as const,
+        dispatchState: 'open' as const,
+        targetCourierId: null,
+        targetCourierName: null,
+        targetCourierDistanceKm: null,
+        targetIsPreferred: false,
+        notifiedCourierCount: verifiedOnlineCouriers.length,
+        candidateQueue: [],
+        offerAttempt: Number(delivery.offerAttempt || 0),
+        offerStartedAt: nowMs,
+        offerExpiresAt: null,
+        statusNote,
+      };
     }
 
     const merchantSnap = delivery.merchantId
@@ -678,24 +977,14 @@ export async function respondToDeliveryOffer(
     }
 
     const courierData = courierSnap.data() || {};
-    if (courierData.role !== 'livreur') {
+    const roleCheck = await resolveAndVerifyCourierRoleInTx(activeDb, tx, courierUid, courierData);
+    if (!roleCheck.allowed) {
       throw makeDispatchError(403, 'ROLE_NOT_COURIER', 'Seul un compte livreur peut répondre à une proposition.');
     }
-    let shouldHealCourierKyc = false;
-    if (!courierData.isKycVerified && courierData.kycStatus !== 'valide') {
-      const kycRef = activeDb.collection('kyc').doc(courierUid);
-      const kycSnap = await tx.get(kycRef);
-      const kycData = kycSnap?.exists ? kycSnap.data() || {} : {};
-      const kycDocApproved =
-        kycSnap?.exists &&
-        kycData.status === 'valide' &&
-        kycData.isApproved !== false;
-      if (!kycDocApproved) {
-        throw makeDispatchError(403, 'KYC_REQUIRED', 'Votre dossier KYC doit être validé avant d\'accepter une livraison.');
-      }
-      shouldHealCourierKyc = true;
-    } else if (courierData.isKycVerified !== true || courierData.kycStatus !== 'valide') {
-      shouldHealCourierKyc = true;
+    const shouldHealCourierRole = roleCheck.shouldHealRole;
+    const shouldHealCourierKyc = roleCheck.shouldHealKyc;
+    if (!roleCheck.kycDocApproved) {
+      throw makeDispatchError(403, 'KYC_REQUIRED', 'Votre dossier KYC doit être validé avant d\'accepter une livraison.');
     }
     if (courierData.status === 'suspendu' || courierData.accountStatus === 'suspendu' || courierData.accountStatus === 'bloque') {
       throw makeDispatchError(403, 'COURIER_SUSPENDED', 'Votre compte livreur est actuellement suspendu.');
@@ -707,7 +996,11 @@ export async function respondToDeliveryOffer(
       throw makeDispatchError(409, 'ALREADY_ASSIGNED', 'Cette livraison a déjà été attribuée à un autre livreur.');
     }
 
-    if (delivery.targetCourierId !== courierUid) {
+    const targetCourierId = typeof delivery.targetCourierId === 'string' ? delivery.targetCourierId.trim() : '';
+    const isTargetedToThisCourier = Boolean(targetCourierId && targetCourierId === courierUid);
+    const isOpenOffer = isOpenOrUnassignedOffer(delivery, nowMs);
+
+    if (!isTargetedToThisCourier && !isOpenOffer) {
       throw makeDispatchError(
         403,
         'NOT_TARGETED_COURIER',
@@ -1010,6 +1303,7 @@ export async function respondToDeliveryOffer(
       tx.update(courierRef, {
         status: 'en_course',
         isAvailable: false,
+        ...(shouldHealCourierRole ? { role: 'livreur' } : {}),
         ...(shouldHealCourierKyc ? { isKycVerified: true, kycStatus: 'valide' } : {}),
         updatedAt: nowIso,
       });
@@ -1039,9 +1333,32 @@ export async function respondToDeliveryOffer(
       };
     }
 
-    // action === 'refuse' -> append to rejectedCourierIds and advance to next ranked candidate
+    // action === 'refuse'
     const prevRejected: string[] = Array.isArray(delivery.rejectedCourierIds) ? delivery.rejectedCourierIds : [];
     const rejectedIds = Array.from(new Set([...prevRejected, courierUid]));
+
+    // For open broadcast / untargeted offers, refusing only hides it for this courier without closing it for others
+    if (!targetCourierId || delivery.dispatchMode === 'open' || delivery.dispatchState === 'open') {
+      tx.update(deliveryRef, {
+        rejectedCourierIds: rejectedIds,
+        updatedAt: nowIso,
+      });
+      if (missionSnap?.exists) {
+        tx.update(missionRef, {
+          updatedAt: nowIso,
+        });
+      }
+      return {
+        success: true,
+        action: 'refuse' as const,
+        orderDocId,
+        orderId: orderDisplayId,
+        dispatchState: (delivery.dispatchState || 'open') as 'open',
+        targetCourierId: null,
+        targetCourierName: null,
+      };
+    }
+
     const expiredIds: string[] = Array.isArray(delivery.expiredCourierIds) ? delivery.expiredCourierIds : [];
     const excludedIds = Array.from(new Set([...rejectedIds, ...expiredIds]));
 
@@ -1442,7 +1759,8 @@ export async function updateCourierAvailabilityAndGps(
     throw makeDispatchError(404, 'USER_NOT_FOUND', 'Profil livreur introuvable.');
   }
   const userData = userSnap.data() || {};
-  if (userData.role !== 'livreur') {
+  const roleCheck = await resolveAndVerifyCourierRoleInTx(activeDb, null, courierUid, userData);
+  if (!roleCheck.allowed) {
     throw makeDispatchError(403, 'ROLE_NOT_COURIER', 'Seul un livreur peut mettre à jour sa disponibilité.');
   }
   if (userData.status === 'suspendu') {
@@ -1451,6 +1769,8 @@ export async function updateCourierAvailabilityAndGps(
 
   const nowIso = new Date(nowMs).toISOString();
   const updatePayload: Record<string, any> = {
+    ...(roleCheck.shouldHealRole ? { role: 'livreur' } : {}),
+    ...(roleCheck.shouldHealKyc ? { isKycVerified: true, kycStatus: 'valide' } : {}),
     updatedAt: nowIso,
   };
 
@@ -1622,23 +1942,17 @@ export async function updateCourierDeliveryStatus(
     }
 
     const courierData = courierSnap.data() || {};
-    if (courierData.role !== 'livreur') {
+    const roleCheck = await resolveAndVerifyCourierRoleInTx(activeDb, tx, courierUid, courierData);
+    if (!roleCheck.allowed) {
       throw makeDispatchError(403, 'ROLE_NOT_COURIER', 'Action réservée au livreur assigné.');
     }
     if (courierData.status === 'suspendu' || courierData.accountStatus === 'suspendu' || courierData.accountStatus === 'bloque') {
       throw makeDispatchError(403, 'COURIER_SUSPENDED', 'Votre compte livreur est actuellement suspendu.');
     }
-
-    let shouldHealCourierKyc = false;
-    if (!courierData.isKycVerified && courierData.kycStatus !== 'valide') {
-      const kycSnap = await tx.get(kycRef);
-      const kycData = kycSnap?.exists ? kycSnap.data() || {} : {};
-      if (!(kycSnap?.exists && kycData.status === 'valide' && kycData.isApproved !== false)) {
-        throw makeDispatchError(403, 'KYC_REQUIRED', 'Votre dossier KYC doit être validé avant de mettre à jour une livraison.');
-      }
-      shouldHealCourierKyc = true;
-    } else if (courierData.isKycVerified !== true || courierData.kycStatus !== 'valide') {
-      shouldHealCourierKyc = true;
+    const shouldHealCourierRole = roleCheck.shouldHealRole;
+    const shouldHealCourierKyc = roleCheck.shouldHealKyc;
+    if (!roleCheck.kycDocApproved) {
+      throw makeDispatchError(403, 'KYC_REQUIRED', 'Votre dossier KYC doit être validé avant de mettre à jour une livraison.');
     }
 
     const delivery = deliverySnap.data() || {};
@@ -1660,8 +1974,12 @@ export async function updateCourierDeliveryStatus(
       currentStatus === nextStatus ||
       (nextStatus === 'colis_recupere' && currentStatus === 'en_cours')
     ) {
-      if (shouldHealCourierKyc) {
-        tx.update(courierRef, { isKycVerified: true, kycStatus: 'valide', updatedAt: nowIso });
+      if (shouldHealCourierKyc || shouldHealCourierRole) {
+        tx.update(courierRef, {
+          ...(shouldHealCourierRole ? { role: 'livreur' } : {}),
+          ...(shouldHealCourierKyc ? { isKycVerified: true, kycStatus: 'valide' } : {}),
+          updatedAt: nowIso,
+        });
       }
       return {
         success: true,
@@ -1821,6 +2139,7 @@ export async function updateCourierDeliveryStatus(
       tx.update(courierRef, {
         status: 'en_ligne',
         isAvailable: true,
+        ...(shouldHealCourierRole ? { role: 'livreur' } : {}),
         ...(shouldHealCourierKyc ? { isKycVerified: true, kycStatus: 'valide' } : {}),
         updatedAt: nowIso,
       });
@@ -1829,13 +2148,14 @@ export async function updateCourierDeliveryStatus(
       tx.update(courierRef, {
         status: 'en_ligne',
         isAvailable: true,
+        ...(shouldHealCourierRole ? { role: 'livreur' } : {}),
         ...(shouldHealCourierKyc ? { isKycVerified: true, kycStatus: 'valide' } : {}),
         updatedAt: nowIso,
       });
-    } else if (shouldHealCourierKyc) {
+    } else if (shouldHealCourierKyc || shouldHealCourierRole) {
       tx.update(courierRef, {
-        isKycVerified: true,
-        kycStatus: 'valide',
+        ...(shouldHealCourierRole ? { role: 'livreur' } : {}),
+        ...(shouldHealCourierKyc ? { isKycVerified: true, kycStatus: 'valide' } : {}),
         updatedAt: nowIso,
       });
     }

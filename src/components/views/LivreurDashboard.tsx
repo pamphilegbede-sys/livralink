@@ -62,11 +62,15 @@ export const LivreurDashboard: React.FC = () => {
     (activeUid ? couriers.find((c) => c.id === activeUid) : undefined) ||
     (isSupervisory ? selectedCourier : undefined);
 
-  // Propositions ciblées exclusivement à ce livreur (aucune diffusion massive)
+  // Propositions ciblées à ce livreur OU diffusées à tous les livreurs vérifiés
   const pendingDeliveries = deliveries.filter((d) => {
     if (d.status !== 'en_attente' || d.courier || d.courierId) return false;
     if (isSupervisory) return true;
-    return Boolean(activeUid && d.targetCourierId === activeUid);
+    if (Array.isArray(d.rejectedCourierIds) && activeUid && d.rejectedCourierIds.includes(activeUid)) {
+      return false;
+    }
+    const isOpenOffer = !d.targetCourierId;
+    return isOpenOffer || Boolean(activeUid && d.targetCourierId === activeUid);
   });
 
   const activeCourierName =
@@ -192,6 +196,10 @@ export const LivreurDashboard: React.FC = () => {
   };
 
   const handleAcceptOrder = (order: DeliveryOrder) => {
+    if (isSupervisory && userProfile?.role !== 'livreur') {
+      showToast('Mode supervision administrateur : connectez-vous avec un compte livreur vérifié pour accepter cette course.', 'info');
+      return;
+    }
     if (!featureFlags.livreurSpaceEnabled) {
       showToast("L'espace livreur est actuellement verrouillé par l'administrateur.", 'error');
       return;

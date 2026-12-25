@@ -281,8 +281,8 @@ export interface DeliveryOrder {
   courierLat?: number;
   courierLng?: number;
   courierLocationUpdatedAt?: string;
-  dispatchMode?: 'auto' | 'direct';
-  dispatchState?: 'idle' | 'searching' | 'offered' | 'assigned' | 'exhausted';
+  dispatchMode?: 'open' | 'auto' | 'direct';
+  dispatchState?: 'idle' | 'searching' | 'open' | 'offered' | 'assigned' | 'exhausted';
   preferredCourierId?: string | null;
   preferredCourierName?: string | null;
   targetCourierId?: string | null;

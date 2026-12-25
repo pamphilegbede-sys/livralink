@@ -82,12 +82,14 @@ export const LivreurMissions: React.FC = () => {
     () =>
       deliveries.filter((d) => {
         if (isSupervisory) return true;
-        const isTargetedOffer =
-          d.status === 'en_attente' &&
-          !d.courier &&
-          !d.courierId &&
-          Boolean(activeUid && d.targetCourierId === activeUid);
-        if (isTargetedOffer) return true;
+        if (d.status === 'en_attente' && !d.courier && !d.courierId) {
+          if (Array.isArray(d.rejectedCourierIds) && activeUid && d.rejectedCourierIds.includes(activeUid)) {
+            return false;
+          }
+          const isOpenOffer = !d.targetCourierId;
+          const isTargetedOffer = Boolean(activeUid && d.targetCourierId === activeUid);
+          if (isOpenOffer || isTargetedOffer) return true;
+        }
         return Boolean(activeUid && (d.courier?.id === activeUid || d.courierId === activeUid));
       }),
     [deliveries, isSupervisory, activeUid]
@@ -331,6 +333,10 @@ export const LivreurMissions: React.FC = () => {
   };
 
   const handleAcceptOrder = (orderId: string) => {
+    if (isSupervisory && userProfile?.role !== 'livreur') {
+      showToast('Mode supervision administrateur : connectez-vous avec un compte livreur vérifié pour accepter cette course.', 'info');
+      return;
+    }
     if (processingIds[orderId]) return;
     markOrderProcessing(orderId);
     acceptDelivery(orderId);
@@ -835,7 +841,7 @@ export const LivreurMissions: React.FC = () => {
                            order.status === 'assignee' ? 'Assignée' :
                            order.status === 'acceptee' ? 'Acceptée' :
                            order.status === 'retourne_vendeur' ? 'Retourné au vendeur' :
-                           order.status === 'echec' ? 'Échec documenté' : 'Proposition exclusive'}
+                           order.status === 'echec' ? 'Échec documenté' : !order.targetCourierId ? 'Disponible (Tous livreurs)' : 'Proposition exclusive'}
                         </span>
                         {order.tourId && (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/60 text-[11px] font-bold">

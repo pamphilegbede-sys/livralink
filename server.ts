@@ -32,7 +32,10 @@ import {
 import {
   advanceExpiredOrUnavailableOffer,
   DispatchActionError,
+  isCourierRoleValue,
+  listOpenPendingDeliveriesForCourier,
   listSanitizedCouriersForVendors,
+  resolveAndVerifyCourierRoleInTx,
   respondToDeliveryOffer,
   startOrRelaunchDeliveryDispatch,
   updateCourierAvailabilityAndGps,
@@ -4539,7 +4542,7 @@ app.post('/api/users/sync-profile', async (req: AuthenticatedRequest, res: Respo
     const isSuperAdminEmail = email === 'pamphile.gbede@gmail.com' && Boolean(req.user.email_verified);
     const requestedRole = typeof body.role === 'string' ? body.role.trim().toLowerCase() : 'vendeur';
     const safeRole =
-      requestedRole === 'livreur'
+      isCourierRoleValue(requestedRole)
         ? 'livreur'
         : requestedRole === 'client'
         ? 'client'
@@ -4580,12 +4583,16 @@ app.post('/api/users/sync-profile', async (req: AuthenticatedRequest, res: Respo
     const fullNameRaw = (body.fullName || existingData.fullName || email.split('@')[0] || 'Utilisateur LivraLink').toString().trim().slice(0, 128);
     const fullName = fullNameRaw.length >= 2 ? fullNameRaw : `${fullNameRaw}_ll`.slice(0, 128);
 
+    const existingNormalizedRole = isCourierRoleValue(existingData.role)
+      ? 'livreur'
+      : (typeof existingData.role === 'string' ? existingData.role.trim().toLowerCase() : '');
+
     const updateDocData: Record<string, any> = {
       uid,
       email,
       fullName,
       phone: (body.phone ?? existingData.phone ?? '').toString().trim().slice(0, 32),
-      role: existingData.role || safeRole,
+      role: existingNormalizedRole || safeRole,
       updatedAt: new Date().toISOString(),
     };
 
@@ -7026,6 +7033,57 @@ app.post('/api/couriers/availability', requireVerifiedUser as any, async (req: A
   }
 });
 
+app.get('/api/deliveries/open', requireVerifiedUser as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = process.env.NODE_ENV === 'test' && testFirestoreOverride ? testFirestoreOverride : firestoreAdmin;
+    if (!activeDb) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_UNAVAILABLE', error: 'Firestore Admin SDK indisponible.' });
+    }
+    const uid = req.user!.uid;
+    const isAdmin = await checkCallerIsAdmin(req.user);
+    if (!isAdmin) {
+      const userSnap = await activeDb.collection('users').doc(uid).get();
+      const userData = userSnap?.exists ? userSnap.data() || {} : {};
+      const roleCheck = await resolveAndVerifyCourierRoleInTx(activeDb, null, uid, userData);
+      if (!roleCheck.allowed) {
+        return res.status(403).json({ success: false, code: 'ROLE_NOT_COURIER', error: 'Réservé aux livreurs vérifiés.' });
+      }
+      if (!roleCheck.kycDocApproved) {
+        return res.status(403).json({ success: false, code: 'KYC_REQUIRED', error: 'Validation KYC requise pour consulter les livraisons ouvertes.' });
+      }
+      if (roleCheck.shouldHealRole || roleCheck.shouldHealKyc) {
+        await activeDb.collection('users').doc(uid).set(
+          {
+            ...(roleCheck.shouldHealRole ? { role: 'livreur' } : {}),
+            ...(roleCheck.shouldHealKyc ? { isKycVerified: true, kycStatus: 'valide' } : {}),
+            updatedAt: new Date().toISOString(),
+          },
+          { merge: true }
+        ).catch(() => {});
+      }
+    }
+    const deliveries = await listOpenPendingDeliveriesForCourier(activeDb, { courierUid: uid });
+    return res.json({ success: true, deliveries });
+  } catch (err: any) {
+    if (isFirestoreQuotaExceededError(err)) {
+      return res.status(503).json({
+        success: false,
+        code: 'FIRESTORE_QUOTA_EXCEEDED',
+        error: FIRESTORE_QUOTA_ERROR_MESSAGE,
+      });
+    }
+    if (isFirestoreIamDeniedError(err)) {
+      return res.status(503).json({
+        success: false,
+        code: 'IAM_PERMISSION_DENIED',
+        error: 'Droits IAM Firestore Admin requis pour charger les courses ouvertes.',
+      });
+    }
+    console.error('[OPEN DELIVERIES ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Erreur lors du chargement des livraisons disponibles.' });
+  }
+});
+
 app.post('/api/deliveries/:orderId/dispatch/start', requireVerifiedUser as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const activeDb = process.env.NODE_ENV === 'test' && testFirestoreOverride ? testFirestoreOverride : firestoreAdmin;
@@ -7038,6 +7096,8 @@ app.post('/api/deliveries/:orderId/dispatch/start', requireVerifiedUser as any, 
     }
     const isAdmin = await checkCallerIsAdmin(req.user);
     const body = req.body || {};
+    const dispatchMode =
+      body.dispatchMode === 'open' ? 'open' : body.dispatchMode === 'auto' ? 'auto' : undefined;
     const preferredCourierId =
       body.preferredCourierId === null
         ? null
@@ -7049,6 +7109,7 @@ app.post('/api/deliveries/:orderId/dispatch/start', requireVerifiedUser as any, 
       orderDocId: cleanDocId,
       callerUid: req.user!.uid,
       isAdmin,
+      dispatchMode,
       preferredCourierId,
       offerTimeoutSeconds: typeof body.offerTimeoutSeconds === 'number' ? body.offerTimeoutSeconds : undefined,
       relaunch: Boolean(body.relaunch),
@@ -8593,8 +8654,12 @@ app.post('/api/deliveries', requireVerifiedUser as any, async (req: Authenticate
     const nowIso = new Date(nowEpoch).toISOString();
     const nowTime = new Date(nowEpoch).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
-    const resolvedDispatchMode: 'auto' | 'direct' =
-      requestedCourierId || body.dispatchMode === 'direct' ? 'direct' : 'auto';
+    const resolvedDispatchMode: 'open' | 'auto' | 'direct' =
+      requestedCourierId || body.dispatchMode === 'direct'
+        ? 'direct'
+        : body.dispatchMode === 'open'
+        ? 'open'
+        : 'auto';
     const rawPreferredId =
       typeof body.preferredCourierId === 'string' && body.preferredCourierId.trim()
         ? body.preferredCourierId.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128)
@@ -8691,7 +8756,9 @@ app.post('/api/deliveries', requireVerifiedUser as any, async (req: Authenticate
       refundedAmountFCFA: 0,
       refundStatus: 'none',
       dispatchMode: resolvedDispatchMode,
-      dispatchState: courierSummary ? 'assigned' : 'searching',
+      dispatchState: courierSummary ? 'assigned' : (resolvedDispatchMode === 'open' ? 'open' : 'searching'),
+      targetCourierId: null,
+      targetCourierName: null,
       preferredCourierId: resolvedPreferredCourierId,
       preferredCourierName: resolvedPreferredCourierName,
       offerTimeoutSeconds: resolvedTimeoutSec,
@@ -8752,7 +8819,9 @@ app.post('/api/deliveries', requireVerifiedUser as any, async (req: Authenticate
         itemDescription,
         status: 'en_attente',
         dispatchMode: resolvedDispatchMode,
-        dispatchState: 'searching',
+        dispatchState: resolvedDispatchMode === 'open' ? 'open' : 'searching',
+        targetCourierId: null,
+        targetCourierName: null,
         preferredCourierId: resolvedPreferredCourierId,
         preferredCourierName: resolvedPreferredCourierName,
         offerTimeoutSeconds: resolvedTimeoutSec,

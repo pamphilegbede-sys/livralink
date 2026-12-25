@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  listOpenPendingDeliveriesForCourier,
   respondToDeliveryOffer,
+  startOrRelaunchDeliveryDispatch,
   updateCourierDeliveryStatus,
 } from '../server/dispatchService';
 import { executeDeliveryStatusSync } from '../utils/deliveryStatusSync';
@@ -579,5 +581,263 @@ describe('Delivery System Audit Fixes', () => {
     assert.equal(mapped.failedAt, '2026-12-25T08:00:00.000Z');
     assert.deepEqual(mapped.returnProof, proof);
     assert.equal(getLiveOrderCourierTrackingStatus(mapped), 'terminal');
+  });
+
+  it('Role normalization: courier with role alias (coursier/Livreur) accepts offer and auto-heals role to livreur', async () => {
+    for (const [uid, rawRole] of [
+      ['c_alias_1', 'coursier'],
+      ['c_alias_2', 'Livreur'],
+      ['c_alias_3', 'courier'],
+    ] as const) {
+      const db = createMockFirestore({
+        users: {
+          [uid]: {
+            uid,
+            role: rawRole,
+            fullName: `Livreur ${uid}`,
+            isKycVerified: true,
+            kycStatus: 'valide',
+            status: 'en_ligne',
+            isAvailable: true,
+          },
+        },
+        deliveries: {
+          [`ORD_${uid}`]: makePendingOffer(`ORD_${uid}`, uid),
+        },
+      });
+
+      const res = await respondToDeliveryOffer(db, {
+        orderDocId: `ORD_${uid}`,
+        courierUid: uid,
+        action: 'accept',
+        nowMs,
+      });
+
+      assert.equal(res.success, true);
+      assert.equal(db.__get('deliveries', `ORD_${uid}`)?.status, 'assignee');
+      assert.equal(db.__get('deliveries', `ORD_${uid}`)?.courierId, uid);
+      assert.equal(db.__get('users', uid)?.role, 'livreur');
+    }
+  });
+
+  it('Role normalization: account with missing or vendeur role AND approved courier KYC accepts & heals; genuine vendor is rejected with 403 ROLE_NOT_COURIER', async () => {
+    const db = createMockFirestore({
+      users: {
+        c_drifted_vendor: {
+          uid: 'c_drifted_vendor',
+          role: 'vendeur',
+          fullName: 'Koffi Coursier Drifted',
+          isKycVerified: false,
+          kycStatus: 'non_soumis',
+          status: 'en_ligne',
+          isAvailable: true,
+        },
+        c_missing_role: {
+          uid: 'c_missing_role',
+          fullName: 'Awa Missing Role',
+          isKycVerified: false,
+          kycStatus: 'non_soumis',
+          status: 'en_ligne',
+          isAvailable: true,
+        },
+        genuine_vendor: {
+          uid: 'genuine_vendor',
+          role: 'vendeur',
+          fullName: 'Boutique Vraie',
+          isKycVerified: true,
+          kycStatus: 'valide',
+          status: 'en_ligne',
+          isAvailable: true,
+        },
+      },
+      kyc: {
+        c_drifted_vendor: { id: 'c_drifted_vendor', userId: 'c_drifted_vendor', role: 'coursier', status: 'valide', isApproved: true },
+        c_missing_role: { id: 'c_missing_role', userId: 'c_missing_role', role: 'livreur', status: 'valide', isApproved: true },
+      },
+      deliveries: {
+        LL_OPEN_1: makePendingOffer('LL_OPEN_1', '', {
+          targetCourierId: null,
+          dispatchMode: 'open',
+          dispatchState: 'open',
+          offerExpiresAt: null,
+        }),
+        LL_OPEN_2: makePendingOffer('LL_OPEN_2', '', {
+          targetCourierId: null,
+          dispatchMode: 'open',
+          dispatchState: 'open',
+          offerExpiresAt: null,
+        }),
+        LL_OPEN_3: makePendingOffer('LL_OPEN_3', '', {
+          targetCourierId: null,
+          dispatchMode: 'open',
+          dispatchState: 'open',
+          offerExpiresAt: null,
+        }),
+      },
+    });
+
+    // Drifted role with approved courier KYC succeeds and heals
+    const res1 = await respondToDeliveryOffer(db, {
+      orderDocId: 'LL_OPEN_1',
+      courierUid: 'c_drifted_vendor',
+      action: 'accept',
+      nowMs,
+    });
+    assert.equal(res1.success, true);
+    assert.equal(db.__get('users', 'c_drifted_vendor')?.role, 'livreur');
+    assert.equal(db.__get('users', 'c_drifted_vendor')?.isKycVerified, true);
+
+    // Missing role with approved courier KYC succeeds and heals
+    const res2 = await respondToDeliveryOffer(db, {
+      orderDocId: 'LL_OPEN_2',
+      courierUid: 'c_missing_role',
+      action: 'accept',
+      nowMs,
+    });
+    assert.equal(res2.success, true);
+    assert.equal(db.__get('users', 'c_missing_role')?.role, 'livreur');
+    assert.equal(db.__get('users', 'c_missing_role')?.isKycVerified, true);
+
+    // Genuine vendor (no courier KYC dossier) is strictly rejected with 403 ROLE_NOT_COURIER
+    await assert.rejects(
+      () =>
+        respondToDeliveryOffer(db, {
+          orderDocId: 'LL_OPEN_3',
+          courierUid: 'genuine_vendor',
+          action: 'accept',
+          nowMs,
+        }),
+      (err: any) => err?.code === 'ROLE_NOT_COURIER' && err?.statusCode === 403
+    );
+  });
+
+  it('Open broadcast dispatch: notifies all online verified couriers, lists legacy docs missing targetCourierId, keeps open on refuse, and awards first accept atomically', async () => {
+    const db = createMockFirestore({
+      users: {
+        vendor_1: { uid: 'vendor_1', role: 'vendeur', fullName: 'Boutique Express' },
+        c1: {
+          uid: 'c1',
+          role: 'livreur',
+          fullName: 'Courier One',
+          isKycVerified: true,
+          kycStatus: 'valide',
+          status: 'en_ligne',
+          isAvailable: true,
+          locationLat: 6.365,
+          locationLng: 2.418,
+          locationUpdatedAt: nowMs,
+        },
+        c2: {
+          uid: 'c2',
+          role: 'coursier',
+          fullName: 'Courier Two',
+          isKycVerified: true,
+          kycStatus: 'valide',
+          status: 'en_ligne',
+          isAvailable: true,
+          locationLat: 6.370,
+          locationLng: 2.425,
+          locationUpdatedAt: nowMs,
+        },
+      },
+      deliveries: {
+        LL_BROADCAST: {
+          id: '#LL_BROADCAST',
+          orderId: '#LL_BROADCAST',
+          merchantId: 'vendor_1',
+          clientName: 'Client Broadcast',
+          status: 'en_attente',
+          deliveryFee: 1500,
+          pickupLocation: { name: 'Boutique', address: 'Haie Vive', commune: 'Cotonou - Haie Vive', coordinates: [6.365, 2.418] },
+          dropoffLocation: { name: 'Client', address: 'Akpakpa', commune: 'Cotonou - Akpakpa', coordinates: [6.36, 2.44] },
+        },
+        LL_LEGACY: {
+          id: '#LL_LEGACY',
+          orderId: '#LL_LEGACY',
+          merchantId: 'vendor_1',
+          clientName: 'Client Legacy',
+          status: 'en_attente',
+          deliveryFee: 1200,
+          // deliberately omits targetCourierId to simulate legacy docs
+          pickupLocation: { name: 'Boutique', address: 'Cadjehoun', commune: 'Cotonou - Cadjehoun', coordinates: [6.36, 2.40] },
+          dropoffLocation: { name: 'Client', address: 'Ganhi', commune: 'Cotonou - Ganhi', coordinates: [6.35, 2.42] },
+        },
+      },
+      priority_missions: {
+        LL_BROADCAST: { id: 'LL_BROADCAST', status: 'en_attente', merchantId: 'vendor_1' },
+      },
+    });
+
+    const startRes = await startOrRelaunchDeliveryDispatch(db, {
+      orderDocId: 'LL_BROADCAST',
+      callerUid: 'vendor_1',
+      dispatchMode: 'open',
+      nowMs,
+    });
+
+    assert.equal(startRes.dispatchMode, 'open');
+    assert.equal(startRes.dispatchState, 'open');
+    assert.equal(startRes.targetCourierId, null);
+    assert.equal(db.__get('deliveries', 'LL_BROADCAST')?.dispatchState, 'open');
+    assert.equal(db.__get('deliveries', 'LL_BROADCAST')?.targetCourierId, null);
+
+    // Both couriers are notified
+    const notifSnap = await db.collection('notifications').get();
+    const notifiedRecipients = new Set(
+      notifSnap.docs
+        .map((d) => d.data())
+        .filter((n) => n?.orderDocId === 'LL_BROADCAST' && n?.type === 'priority_mission')
+        .map((n) => n.recipientId)
+    );
+    assert.equal(notifiedRecipients.has('c1'), true);
+    assert.equal(notifiedRecipients.has('c2'), true);
+    assert.equal(notifiedRecipients.size, 2);
+
+    // Both couriers see BOTH the open broadcast AND the legacy doc missing targetCourierId
+    const openForC1 = await listOpenPendingDeliveriesForCourier(db, { courierUid: 'c1', nowMs });
+    const openForC2 = await listOpenPendingDeliveriesForCourier(db, { courierUid: 'c2', nowMs });
+    assert.ok(openForC1.some((d) => d.firestoreDocId === 'LL_BROADCAST'));
+    assert.ok(openForC1.some((d) => d.firestoreDocId === 'LL_LEGACY'));
+    assert.ok(openForC2.some((d) => d.firestoreDocId === 'LL_BROADCAST'));
+    assert.ok(openForC2.some((d) => d.firestoreDocId === 'LL_LEGACY'));
+
+    // Courier 1 refuses -> order stays 'open' and visible to Courier 2, hidden from Courier 1
+    const refuseRes = await respondToDeliveryOffer(db, {
+      orderDocId: 'LL_BROADCAST',
+      courierUid: 'c1',
+      action: 'refuse',
+      nowMs: nowMs + 1000,
+    });
+    assert.equal(refuseRes.success, true);
+    assert.equal(db.__get('deliveries', 'LL_BROADCAST')?.dispatchState, 'open');
+    assert.equal(db.__get('deliveries', 'LL_BROADCAST')?.status, 'en_attente');
+    assert.ok(db.__get('deliveries', 'LL_BROADCAST')?.rejectedCourierIds?.includes('c1'));
+
+    const openForC1After = await listOpenPendingDeliveriesForCourier(db, { courierUid: 'c1', nowMs: nowMs + 1000 });
+    const openForC2After = await listOpenPendingDeliveriesForCourier(db, { courierUid: 'c2', nowMs: nowMs + 1000 });
+    assert.equal(openForC1After.some((d) => d.firestoreDocId === 'LL_BROADCAST'), false);
+    assert.equal(openForC2After.some((d) => d.firestoreDocId === 'LL_BROADCAST'), true);
+
+    // Courier 2 accepts LL_BROADCAST, then Courier 1 tries -> 409 ALREADY_ASSIGNED
+    const acceptWinner = await respondToDeliveryOffer(db, {
+      orderDocId: 'LL_BROADCAST',
+      courierUid: 'c2',
+      action: 'accept',
+      nowMs: nowMs + 2000,
+    });
+    assert.equal(acceptWinner.success, true);
+    assert.equal(db.__get('deliveries', 'LL_BROADCAST')?.courierId, 'c2');
+    assert.equal(db.__get('deliveries', 'LL_BROADCAST')?.status, 'assignee');
+
+    await assert.rejects(
+      () =>
+        respondToDeliveryOffer(db, {
+          orderDocId: 'LL_BROADCAST',
+          courierUid: 'c1',
+          action: 'accept',
+          nowMs: nowMs + 2100,
+        }),
+      (err: any) => err?.code === 'ALREADY_ASSIGNED' && err?.statusCode === 409
+    );
   });
 });
