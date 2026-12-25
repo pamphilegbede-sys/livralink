@@ -69,6 +69,10 @@ import {
   setMapsGroundingGeneratorForTests,
 } from './src/server/mapsGroundingService';
 import {
+  parseValidCoordinates,
+  reverseGeocodeCoordinates,
+} from './src/server/reverseGeocodeService';
+import {
   BackupFirestoreLike,
   createSystemBackup,
   listSystemBackups,
@@ -5273,6 +5277,64 @@ app.post('/api/maps/grounding', requireVerifiedUser as any, async (req: Authenti
       success: false,
       code: 'MAPS_GROUNDING_FAILED',
       error: 'Impossible d’interroger l’assistant Google Maps IA pour le moment.',
+    });
+  }
+});
+
+// =========================================================================
+// GÉOCODAGE INVERSÉ SERVEUR (COORDONNÉES CARTE -> ADRESSE & COMMUNE BÉNIN)
+// =========================================================================
+app.post('/api/maps/reverse-geocode', requireVerifiedUser as any, async (req: AuthenticatedRequest, res: Response) => {
+  const callerUid = req.user!.uid;
+  const rateCheck = checkIpRateLimit(`maps_revgeo_${callerUid}`, 60, 60_000);
+  if (!rateCheck.allowed) {
+    return res.status(429).json({
+      success: false,
+      code: 'MAPS_REVGEO_RATE_LIMIT',
+      error: 'Trop de sélections rapides sur la carte. Veuillez patienter un instant.',
+    });
+  }
+
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const coords = parseValidCoordinates(body.latitude ?? body.lat, body.longitude ?? body.lng);
+  if (!coords) {
+    return res.status(400).json({
+      success: false,
+      code: 'INVALID_COORDINATES',
+      error: 'Coordonnées GPS invalides.',
+    });
+  }
+
+  const quotaCheck = canConsumeApi('mapsApiCalls');
+  try {
+    if (!quotaCheck.allowed) {
+      const { matchBeninCommuneFromLocation } = await import('./src/utils/locationSync');
+      return res.json({
+        success: true,
+        location: {
+          lat: coords.latitude,
+          lng: coords.longitude,
+          commune: matchBeninCommuneFromLocation({ lat: coords.latitude, lng: coords.longitude }),
+          source: 'commune_fallback',
+        },
+      });
+    }
+
+    const { location, usedExternalApi } = await reverseGeocodeCoordinates(coords);
+    if (usedExternalApi) {
+      trackApiConsumption('mapsApiCalls', 1);
+    }
+
+    return res.json({
+      success: true,
+      location,
+    });
+  } catch (err: any) {
+    console.error('[MAPS-REVGEO] Erreur inattendue:', redactSensitiveForLogs(err?.message || err));
+    return res.status(500).json({
+      success: false,
+      code: 'MAPS_REVGEO_FAILED',
+      error: 'Impossible de résoudre cette position sur la carte pour le moment.',
     });
   }
 });

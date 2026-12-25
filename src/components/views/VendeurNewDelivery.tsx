@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Header } from '../common/Header';
 import { Sidebar } from '../common/Sidebar';
@@ -14,6 +14,13 @@ import {
   estimateFallbackDurationMinutes,
   formatTravelDuration,
 } from '../../config/maps';
+import {
+  formatCoordsLabel,
+  formatMapPinLabel,
+  formatSelectedLocationAddress,
+  matchBeninCommuneFromLocation,
+  type SelectedMapLocation,
+} from '../../utils/locationSync';
 
 import {
   rankDispatchCandidates,
@@ -108,6 +115,13 @@ export const VendeurNewDelivery: React.FC = () => {
   const [originPos, setOriginPos] = useState<LatLng | null>(() => getBoutiquePosition(merchantSettings));
   const [destinationPos, setDestinationPos] = useState<LatLng | null>(null);
   const [mapActiveTarget, setMapActiveTarget] = useState<'origin' | 'destination'>('destination');
+  const [dropoffMapMeta, setDropoffMapMeta] = useState<SelectedMapLocation | null>(null);
+  const [pickupMapMeta, setPickupMapMeta] = useState<SelectedMapLocation | null>(null);
+  const [isResolvingDropoff, setIsResolvingDropoff] = useState(false);
+  const [isResolvingPickup, setIsResolvingPickup] = useState(false);
+  const dropoffReqSeqRef = useRef(0);
+  const pickupReqSeqRef = useRef(0);
+  const mapSectionRef = useRef<HTMLDivElement>(null);
 
   // Step 2: Colis & Trajet (automatiquement pré-rempli avec les coordonnées et l'adresse de la boutique active)
   const [pickupStoreName, setPickupStoreName] = useState(
@@ -183,15 +197,124 @@ export const VendeurNewDelivery: React.FC = () => {
     showToast('Mode saisie libre activé. Choisissez librement le lieu de collecte.', 'info');
   };
 
-  // Détection GPS en un clic
+  // Résolution d'adresse inversée via proxy serveur sécurisé (/api/maps/reverse-geocode)
+  const resolveCoordsViaServer = useCallback(
+    async (lat: number, lng: number): Promise<SelectedMapLocation> => {
+      const localFallback: SelectedMapLocation = {
+        lat,
+        lng,
+        commune: matchBeninCommuneFromLocation({ lat, lng }),
+        source: 'commune_fallback',
+      };
+
+      try {
+        const token = firebaseUser ? await firebaseUser.getIdToken() : '';
+        if (!token) return localFallback;
+        const res = await fetch('/api/maps/reverse-geocode', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ latitude: lat, longitude: lng }),
+        });
+        if (!res.ok) return localFallback;
+        const data = await res.json();
+        if (data?.success && data.location && typeof data.location.commune === 'string') {
+          return data.location as SelectedMapLocation;
+        }
+        return localFallback;
+      } catch {
+        return localFallback;
+      }
+    },
+    [firebaseUser]
+  );
+
+  const applySelectedDropoffLocation = useCallback(
+    (loc: SelectedMapLocation) => {
+      const formattedAddress = formatSelectedLocationAddress(loc);
+      setDestinationPos({ lat: loc.lat, lng: loc.lng });
+      setDropoffCommune(loc.commune);
+      setDropoffAddress(formattedAddress);
+      setDropoffMapMeta(loc);
+      setStep2Errors((prev) => ({
+        ...prev,
+        dropoffCommune: undefined,
+        address: undefined,
+      }));
+      showToast(`Lieu de livraison synchronisé : ${formattedAddress}`, 'success');
+    },
+    [showToast]
+  );
+
+  const applySelectedOriginLocation = useCallback(
+    (loc: SelectedMapLocation) => {
+      const formattedAddress = formatSelectedLocationAddress(loc);
+      setPickupMode('custom');
+      setOriginPos({ lat: loc.lat, lng: loc.lng });
+      setPickupCommune(loc.commune);
+      setPickupAddress(formattedAddress);
+      setPickupMapMeta(loc);
+      setStep2Errors((prev) => ({
+        ...prev,
+        pickupAddress: undefined,
+      }));
+      showToast(`Lieu de collecte synchronisé : ${formattedAddress}`, 'success');
+    },
+    [showToast]
+  );
+
+  const handleDestinationCoordsSelected = useCallback(
+    async (pos: LatLng) => {
+      const seq = ++dropoffReqSeqRef.current;
+      setDestinationPos(pos);
+      setIsResolvingDropoff(true);
+      try {
+        const resolved = await resolveCoordsViaServer(pos.lat, pos.lng);
+        if (seq !== dropoffReqSeqRef.current) return;
+        applySelectedDropoffLocation(resolved);
+      } finally {
+        if (seq === dropoffReqSeqRef.current) {
+          setIsResolvingDropoff(false);
+        }
+      }
+    },
+    [resolveCoordsViaServer, applySelectedDropoffLocation]
+  );
+
+  const handleOriginCoordsSelected = useCallback(
+    async (pos: LatLng) => {
+      const seq = ++pickupReqSeqRef.current;
+      setPickupMode('custom');
+      setOriginPos(pos);
+      setIsResolvingPickup(true);
+      try {
+        const resolved = await resolveCoordsViaServer(pos.lat, pos.lng);
+        if (seq !== pickupReqSeqRef.current) return;
+        applySelectedOriginLocation(resolved);
+      } finally {
+        if (seq === pickupReqSeqRef.current) {
+          setIsResolvingPickup(false);
+        }
+      }
+    },
+    [resolveCoordsViaServer, applySelectedOriginLocation]
+  );
+
+  const focusMapForTarget = (target: 'origin' | 'destination') => {
+    setMapActiveTarget(target);
+    mapSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
+  // Détection GPS en un clic (avec géocodage inversé vers commune + adresse)
   const handleDetectCurrentLocation = () => {
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           const lat = pos.coords.latitude;
           const lng = pos.coords.longitude;
-          setOriginPos({ lat, lng });
-          showToast(`Position GPS détectée (${lat.toFixed(4)}, ${lng.toFixed(4)}).`, 'success');
+          void handleOriginCoordsSelected({ lat, lng });
         },
         () => {
           showToast('Impossible d\'obtenir votre position GPS. Veuillez sélectionner votre commune.', 'error');
@@ -205,6 +328,7 @@ export const VendeurNewDelivery: React.FC = () => {
   // Synchronisation des coordonnées lorsque la commune de livraison est sélectionnée
   const handleCommuneChange = (newCommune: string) => {
     setDropoffCommune(newCommune);
+    setDropoffMapMeta(null);
     if (newCommune) {
       const loc = getLocationForCommune(newCommune);
       setDestinationPos({ lat: loc.lat, lng: loc.lng });
@@ -215,6 +339,7 @@ export const VendeurNewDelivery: React.FC = () => {
 
   const handlePickupCommuneChange = (newCommune: string) => {
     setPickupCommune(newCommune);
+    setPickupMapMeta(null);
     // L'adresse de collecte (pickupAddress) n'est JAMAIS écrasée automatiquement !
     if (newCommune) {
       const loc = getLocationForCommune(newCommune);
@@ -1133,9 +1258,19 @@ export const VendeurNewDelivery: React.FC = () => {
                       </div>
 
                       <div className="sm:col-span-2">
-                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                          Adresse exacte / Repères de livraison <span className="text-red-500">*</span>
-                        </label>
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                            Adresse exacte / Repères de livraison <span className="text-red-500">*</span>
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => focusMapForTarget('destination')}
+                            className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 px-2 py-0.5 rounded-lg border border-emerald-200 dark:border-emerald-800 flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+                          >
+                            <MapPin className="w-3 h-3" />
+                            <span>{destinationPos ? 'Ajuster sur la carte' : 'Choisir sur la carte'}</span>
+                          </button>
+                        </div>
                         <input
                           type="text"
                           value={dropoffAddress}
@@ -1143,10 +1278,12 @@ export const VendeurNewDelivery: React.FC = () => {
                             setDropoffAddress(e.target.value);
                             if (step2Errors.address) setStep2Errors({ ...step2Errors, address: undefined });
                           }}
-                          placeholder="Ex: Rue L14, en face de la pharmacie, Résidence Les Jardins..."
+                          placeholder="Saisissez l’adresse ou cliquez / recherchez un lieu sur la carte ci-dessous..."
                           className={`w-full text-xs p-2.5 rounded-xl border outline-none bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 ${
                             step2Errors.address
                               ? 'border-red-400 bg-red-50/30 dark:bg-red-950/30 focus:ring-2 focus:ring-red-400'
+                              : dropoffMapMeta && destinationPos
+                              ? 'border-emerald-400 dark:border-emerald-600 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/40'
                               : 'border-slate-300 dark:border-slate-700 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 dark:focus:ring-blue-900/40'
                           }`}
                         />
@@ -1156,15 +1293,34 @@ export const VendeurNewDelivery: React.FC = () => {
                             {step2Errors.address}
                           </p>
                         )}
+                        {isResolvingDropoff && (
+                          <p className="text-[11px] text-blue-600 dark:text-blue-400 font-semibold mt-1 flex items-center gap-1.5">
+                            <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                            <span>Synchronisation de l’adresse sélectionnée sur la carte…</span>
+                          </p>
+                        )}
+                        {!isResolvingDropoff && dropoffMapMeta && destinationPos && (
+                          <div className="mt-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <span className="flex items-center gap-1.5 text-emerald-800 dark:text-emerald-200 font-semibold min-w-0">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                              <span className="truncate">
+                                Synchronisé carte ({dropoffMapMeta.source === 'google_places' ? 'Google Places' : dropoffMapMeta.source === 'google_geocoding' ? 'Google Maps' : 'Repère GPS'}) · {dropoffCommune}
+                              </span>
+                            </span>
+                            <span className="font-mono text-[10px] text-emerald-700 dark:text-emerald-300 shrink-0">
+                              {formatCoordsLabel(destinationPos)}
+                            </span>
+                          </div>
+                        )}
                       </div>
                     </div>
 
                     {/* Intégration Google Maps Interactive & Calculateur de Distance (100 FCFA/km) */}
-                    <div className="pt-2 space-y-2">
+                    <div ref={mapSectionRef} className="pt-2 space-y-2 scroll-mt-6">
                       <div className="flex items-center justify-between flex-wrap gap-2">
                         <label className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
                           <Navigation className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                          <span>Itinéraire &amp; Distance Google Maps</span>
+                          <span>Carte interactive — Rechercher ou cliquer le lieu</span>
                         </label>
                         <div className="flex items-center gap-2">
                           <button
@@ -1172,9 +1328,11 @@ export const VendeurNewDelivery: React.FC = () => {
                             onClick={() => {
                               setOriginPos(null);
                               setDestinationPos(null);
+                              setPickupMapMeta(null);
+                              setDropoffMapMeta(null);
                               showToast('Positions réinitialisées sur la carte.', 'info');
                             }}
-                            className="text-[10px] font-bold text-slate-500 dark:text-slate-300 hover:text-slate-800 dark:hover:text-white px-2 py-0.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+                            className="text-[10px] font-bold text-slate-500 dark:text-slate-300 hover:text-slate-800 dark:hover:text-white px-2 py-0.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 cursor-pointer"
                           >
                             Effacer les pins
                           </button>
@@ -1187,23 +1345,37 @@ export const VendeurNewDelivery: React.FC = () => {
                       <GoogleMapDelivery
                         origin={originPos}
                         destination={destinationPos}
-                        originLabel={pickupStoreName || 'Point Collecte (Boutique)'}
-                        destinationLabel={`${clientName || 'Client'} (${dropoffCommune || 'Livraison'})`}
+                        originLabel={
+                          pickupStoreName.trim() ||
+                          formatMapPinLabel(pickupMapMeta, 'Point Collecte (Boutique)')
+                        }
+                        destinationLabel={
+                          dropoffAddress.trim()
+                            ? dropoffAddress.trim().length > 34
+                              ? `${dropoffAddress.trim().slice(0, 33)}…`
+                              : dropoffAddress.trim()
+                            : formatMapPinLabel(
+                                dropoffMapMeta,
+                                `${clientName || 'Client'} (${dropoffCommune || 'Livraison'})`
+                              )
+                        }
                         onlineCouriers={onlineMapCouriers}
                         onSelectOnlineCourier={handleSelectCourier}
                         interactive={true}
+                        showSearchBar={true}
+                        isResolvingLocation={isResolvingDropoff || isResolvingPickup}
+                        onOriginPlaceSelect={applySelectedOriginLocation}
+                        onDestinationPlaceSelect={applySelectedDropoffLocation}
                         onOriginChange={(pos) => {
-                          setOriginPos(pos);
-                          showToast(`Point de collecte fixé (${pos.lat.toFixed(4)}, ${pos.lng.toFixed(4)})`, 'info');
+                          void handleOriginCoordsSelected(pos);
                         }}
                         onDestinationChange={(pos) => {
-                          setDestinationPos(pos);
-                          showToast(`Point de livraison fixé (${pos.lat.toFixed(4)}, ${pos.lng.toFixed(4)})`, 'info');
+                          void handleDestinationCoordsSelected(pos);
                         }}
                         activeTarget={mapActiveTarget}
                         onActiveTargetChange={setMapActiveTarget}
                         onRouteCalculated={setRouteEstimate}
-                        heightClass="h-[270px]"
+                        heightClass="h-[310px]"
                       />
 
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 p-3 rounded-2xl bg-gradient-to-r from-blue-50/80 to-indigo-50/80 dark:from-blue-950/40 dark:to-indigo-950/40 border border-blue-200 dark:border-blue-800/70 text-xs">
@@ -1607,10 +1779,12 @@ export const VendeurNewDelivery: React.FC = () => {
                       </button>
                     </div>
 
-                    <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300 pt-1 border-t border-slate-100 dark:border-slate-700">
-                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 shrink-0"></span>
+                    <div className="flex items-start gap-2 text-slate-700 dark:text-slate-300 pt-1 border-t border-slate-100 dark:border-slate-700">
+                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 shrink-0 mt-1"></span>
                       <div>
-                        <span className="text-[10px] text-slate-400 dark:text-slate-500 block">Livraison ({dropoffCommune}) :</span>
+                        <span className="text-[10px] text-slate-400 dark:text-slate-500 block">
+                          Livraison ({dropoffCommune}){destinationPos ? ` · GPS ${formatCoordsLabel(destinationPos)}` : ''} :
+                        </span>
                         <strong className="text-slate-900 dark:text-white">{dropoffAddress}</strong>
                       </div>
                     </div>

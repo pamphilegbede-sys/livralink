@@ -1,6 +1,6 @@
 /// <reference types="google.maps" />
 // Source: Google Maps Platform Code Assist
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   APIProvider,
   APILoadingStatus,
@@ -21,15 +21,22 @@ import {
   formatTravelDuration,
 } from '../../config/maps';
 import {
+  buildSelectedLocationFromPlace,
+  type SelectedMapLocation,
+} from '../../utils/locationSync';
+import { MapPlaceSearchBar } from './MapPlaceSearchBar';
+import {
   AlertTriangle,
   Bike,
   Car,
   Clock,
   ExternalLink,
   Info,
+  Loader2,
   Map as MapIcon,
   MapPin,
   MousePointerClick,
+  Move,
   Ruler,
   Store,
 } from 'lucide-react';
@@ -134,8 +141,12 @@ export interface GoogleMapDeliveryProps {
   waypoints?: TourWaypointPin[];
   onSelectOnlineCourier?: (courierId: string) => void;
   interactive?: boolean;
+  showSearchBar?: boolean;
+  isResolvingLocation?: boolean;
   onDestinationChange?: (newPos: LatLng) => void;
   onOriginChange?: (newPos: LatLng) => void;
+  onDestinationPlaceSelect?: (location: SelectedMapLocation) => void;
+  onOriginPlaceSelect?: (location: SelectedMapLocation) => void;
   activeTarget?: 'origin' | 'destination';
   onActiveTargetChange?: (target: 'origin' | 'destination') => void;
   heightClass?: string;
@@ -143,6 +154,47 @@ export interface GoogleMapDeliveryProps {
   showTravelModeSelector?: boolean;
   onRouteCalculated?: (result: RouteEstimationResult) => void;
 }
+
+const PlacesResolverBridge: React.FC<{
+  resolverRef: React.MutableRefObject<
+    ((placeId: string, fallbackCoords: LatLng) => Promise<SelectedMapLocation | null>) | null
+  >;
+}> = ({ resolverRef }) => {
+  const placesLib = useMapsLibrary('places');
+
+  useEffect(() => {
+    if (!placesLib) {
+      resolverRef.current = null;
+      return;
+    }
+    resolverRef.current = async (placeId: string, fallbackCoords: LatLng) => {
+      try {
+        const place = new placesLib.Place({ id: placeId });
+        await place.fetchFields({
+          fields: ['displayName', 'formattedAddress', 'addressComponents', 'location'],
+        });
+        return buildSelectedLocationFromPlace(
+          {
+            id: place.id || placeId,
+            displayName: place.displayName || undefined,
+            formattedAddress: place.formattedAddress || undefined,
+            addressComponents: place.addressComponents || undefined,
+            location: place.location || undefined,
+          },
+          fallbackCoords
+        );
+      } catch (err) {
+        console.warn('Lecture POI Google Places impossible:', err);
+        return null;
+      }
+    };
+    return () => {
+      resolverRef.current = null;
+    };
+  }, [placesLib, resolverRef]);
+
+  return null;
+};
 
 interface InternalRouteState extends RouteEstimationResult {
   isComputing: boolean;
@@ -468,8 +520,12 @@ export const GoogleMapDelivery: React.FC<GoogleMapDeliveryProps> = ({
   waypoints = [],
   onSelectOnlineCourier,
   interactive = false,
+  showSearchBar = false,
+  isResolvingLocation = false,
   onDestinationChange,
   onOriginChange,
+  onDestinationPlaceSelect,
+  onOriginPlaceSelect,
   activeTarget = 'destination',
   onActiveTargetChange,
   heightClass = 'h-[340px]',
@@ -483,6 +539,11 @@ export const GoogleMapDelivery: React.FC<GoogleMapDeliveryProps> = ({
   const [internalActiveTarget, setInternalActiveTarget] = useState<'origin' | 'destination'>(activeTarget);
   const [selectedTravelMode, setSelectedTravelMode] = useState<DeliveryTravelMode>(travelMode);
   const [routeState, setRouteState] = useState<InternalRouteState | null>(null);
+  const [isResolvingPoi, setIsResolvingPoi] = useState(false);
+  const placesResolverRef = useRef<
+    ((placeId: string, fallbackCoords: LatLng) => Promise<SelectedMapLocation | null>) | null
+  >(null);
+  const mapInstanceId = useId();
 
   const apiKey = useMemo(() => getGoogleMapsApiKey(), []);
   const mapId = useMemo(() => getGoogleMapsMapId(), []);
@@ -593,20 +654,77 @@ export const GoogleMapDelivery: React.FC<GoogleMapDeliveryProps> = ({
     return { lat: 6.3703, lng: 2.4312 }; // Cotonou par défaut
   }, [origin, destination]);
 
+  const dispatchTargetCoords = (target: 'origin' | 'destination', pos: LatLng) => {
+    if (target === 'origin' && onOriginChange) {
+      onOriginChange(pos);
+    } else if (target === 'destination' && onDestinationChange) {
+      onDestinationChange(pos);
+    } else if (onDestinationChange) {
+      onDestinationChange(pos);
+    }
+  };
+
+  const dispatchTargetPlace = (target: 'origin' | 'destination', location: SelectedMapLocation) => {
+    const pos = { lat: location.lat, lng: location.lng };
+    if (target === 'origin') {
+      if (onOriginPlaceSelect) {
+        onOriginPlaceSelect(location);
+      } else if (onOriginChange) {
+        onOriginChange(pos);
+      }
+    } else {
+      if (onDestinationPlaceSelect) {
+        onDestinationPlaceSelect(location);
+      } else if (onDestinationChange) {
+        onDestinationChange(pos);
+      }
+    }
+  };
+
   const handleMapClick = (e: any) => {
     if (!interactive) return;
     const latLng = e.detail?.latLng || (e.latLng ? { lat: e.latLng.lat(), lng: e.latLng.lng() } : null);
     if (!latLng) return;
 
     const clickedPos = { lat: latLng.lat, lng: latLng.lng };
+    const clickedPlaceId = typeof e.detail?.placeId === 'string' && e.detail.placeId.trim()
+      ? e.detail.placeId.trim()
+      : null;
 
-    if (currentTarget === 'origin' && onOriginChange) {
-      onOriginChange(clickedPos);
-    } else if (currentTarget === 'destination' && onDestinationChange) {
-      onDestinationChange(clickedPos);
-    } else if (onDestinationChange) {
-      onDestinationChange(clickedPos);
+    if (clickedPlaceId && typeof e.stop === 'function') {
+      e.stop();
     }
+
+    const targetSnapshot: 'origin' | 'destination' = currentTarget;
+
+    if (clickedPlaceId && placesResolverRef.current) {
+      setIsResolvingPoi(true);
+      void placesResolverRef
+        .current(clickedPlaceId, clickedPos)
+        .then((resolved) => {
+          if (resolved) {
+            dispatchTargetPlace(targetSnapshot, resolved);
+          } else {
+            dispatchTargetCoords(targetSnapshot, clickedPos);
+          }
+        })
+        .finally(() => {
+          setIsResolvingPoi(false);
+        });
+      return;
+    }
+
+    dispatchTargetCoords(targetSnapshot, clickedPos);
+  };
+
+  const handleOriginDragEnd = (e: google.maps.MapMouseEvent) => {
+    if (!interactive || !e.latLng) return;
+    dispatchTargetCoords('origin', { lat: e.latLng.lat(), lng: e.latLng.lng() });
+  };
+
+  const handleDestinationDragEnd = (e: google.maps.MapMouseEvent) => {
+    if (!interactive || !e.latLng) return;
+    dispatchTargetCoords('destination', { lat: e.latLng.lat(), lng: e.latLng.lng() });
   };
 
   const googleMapsUrl = origin && destination
@@ -726,11 +844,12 @@ export const GoogleMapDelivery: React.FC<GoogleMapDeliveryProps> = ({
     </div>
   );
 
-  return (
-    <div
-      className={`w-full ${heightClass} min-h-[240px] rounded-2xl overflow-hidden relative border border-slate-200 dark:border-slate-700 shadow-sm bg-slate-100 dark:bg-slate-900 flex flex-col`}
-    >
-      {!apiKey || effectiveMapError ? (
+  const mapContainerClasses = `w-full ${heightClass} min-h-[240px] rounded-2xl overflow-hidden relative border border-slate-200 dark:border-slate-700 shadow-sm bg-slate-100 dark:bg-slate-900 flex flex-col`;
+  const showingResolving = isResolvingLocation || isResolvingPoi;
+
+  if (!apiKey || effectiveMapError) {
+    return (
+      <div className={mapContainerClasses}>
         <div className="flex-1 min-h-0 w-full relative flex items-center justify-center p-6 pt-16 text-center bg-slate-100 dark:bg-slate-900">
           {infoOverlay}
           <div className="max-w-md rounded-2xl border border-amber-200 dark:border-amber-800/70 bg-white dark:bg-slate-800 p-4 shadow-sm text-left">
@@ -755,18 +874,38 @@ export const GoogleMapDelivery: React.FC<GoogleMapDeliveryProps> = ({
             </div>
           </div>
         </div>
-      ) : (
-        <APIProvider
-          apiKey={apiKey}
-          libraries={['routes']}
-          language="fr"
-          region="BJ"
-          onLoad={() => setMapLoaded(true)}
-          onError={() => setMapLoadError((prev) => prev || 'load')}
-        >
-          <MapLoadStatusObserver onStatusError={(reason) => reason && setMapLoadError(reason)} />
+      </div>
+    );
+  }
+
+  return (
+    <APIProvider
+      apiKey={apiKey}
+      libraries={['routes', 'places']}
+      language="fr"
+      region="BJ"
+      onLoad={() => setMapLoaded(true)}
+      onError={() => setMapLoadError((prev) => prev || 'load')}
+    >
+      <MapLoadStatusObserver onStatusError={(reason) => reason && setMapLoadError(reason)} />
+      <div className="w-full space-y-2">
+        {interactive && showSearchBar && (
+          <MapPlaceSearchBar
+            mapInstanceId={mapInstanceId}
+            activeTarget={currentTarget}
+            biasCenter={
+              currentTarget === 'destination'
+                ? destination || origin || { lat: 6.3703, lng: 2.4312 }
+                : origin || destination || { lat: 6.3703, lng: 2.4312 }
+            }
+            onPlaceSelect={(location, target) => dispatchTargetPlace(target, location)}
+          />
+        )}
+
+        <div className={mapContainerClasses}>
           <div className="flex-1 min-h-0 w-full relative">
             <Map
+              id={mapInstanceId}
               defaultCenter={center}
               defaultZoom={origin || destination ? 13 : 12}
               mapId={mapId}
@@ -783,6 +922,7 @@ export const GoogleMapDelivery: React.FC<GoogleMapDeliveryProps> = ({
               style={{ width: '100%', height: '100%' }}
             >
               <MapResizeWatcher />
+              <PlacesResolverBridge resolverRef={placesResolverRef} />
               <MapRouteRenderer
                 origin={origin}
                 destination={destination}
@@ -817,12 +957,17 @@ export const GoogleMapDelivery: React.FC<GoogleMapDeliveryProps> = ({
 
               {/* Pin Ramassage Boutique (Bleu) */}
               {waypoints.length === 0 && origin && (
-                <AdvancedMarker position={origin} title={originLabel}>
-                  <div className="relative group cursor-pointer flex flex-col items-center">
+                <AdvancedMarker
+                  position={origin}
+                  title={interactive ? `${originLabel} (glisser pour ajuster)` : originLabel}
+                  draggable={interactive}
+                  onDragEnd={interactive ? handleOriginDragEnd : undefined}
+                >
+                  <div className="relative group cursor-grab active:cursor-grabbing flex flex-col items-center">
                     <div className="bg-blue-600 text-white p-2 rounded-xl shadow-lg border-2 border-white flex items-center justify-center transform hover:scale-110 transition-transform">
                       <Store className="w-4 h-4" />
                     </div>
-                    <span className="bg-slate-900/95 text-white text-[10px] font-bold px-2 py-0.5 rounded-md shadow-md mt-1 whitespace-nowrap">
+                    <span className="bg-slate-900/95 text-white text-[10px] font-bold px-2 py-0.5 rounded-md shadow-md mt-1 whitespace-nowrap max-w-[200px] truncate">
                       {originLabel}
                     </span>
                   </div>
@@ -831,12 +976,17 @@ export const GoogleMapDelivery: React.FC<GoogleMapDeliveryProps> = ({
 
               {/* Pin Destination Client (Émeraude) */}
               {waypoints.length === 0 && destination && (
-                <AdvancedMarker position={destination} title={destinationLabel}>
-                  <div className="relative group cursor-pointer flex flex-col items-center">
+                <AdvancedMarker
+                  position={destination}
+                  title={interactive ? `${destinationLabel} (glisser pour ajuster)` : destinationLabel}
+                  draggable={interactive}
+                  onDragEnd={interactive ? handleDestinationDragEnd : undefined}
+                >
+                  <div className="relative group cursor-grab active:cursor-grabbing flex flex-col items-center">
                     <div className="bg-emerald-600 text-white p-2 rounded-xl shadow-lg border-2 border-white flex items-center justify-center transform hover:scale-110 transition-transform">
                       <MapPin className="w-4 h-4" />
                     </div>
-                    <span className="bg-emerald-800 text-white text-[10px] font-bold px-2 py-0.5 rounded-md shadow-md mt-1 whitespace-nowrap">
+                    <span className="bg-emerald-800 text-white text-[10px] font-bold px-2 py-0.5 rounded-md shadow-md mt-1 whitespace-nowrap max-w-[220px] truncate">
                       {destinationLabel}
                     </span>
                   </div>
@@ -898,6 +1048,14 @@ export const GoogleMapDelivery: React.FC<GoogleMapDeliveryProps> = ({
             {/* Overlay d'information Google Maps en haut à gauche */}
             {infoOverlay}
 
+            {/* Indicateur de résolution d'adresse */}
+            {showingResolving && (
+              <div className="absolute top-14 left-3 z-10 bg-slate-900/92 text-white text-[11px] font-semibold px-3 py-1.5 rounded-xl shadow-lg flex items-center gap-2 border border-slate-700/70">
+                <Loader2 className="w-3.5 h-3.5 text-emerald-400 animate-spin" />
+                <span>Récupération de l’adresse exacte…</span>
+              </div>
+            )}
+
             {/* Interactive Target Switcher & Hint si interactif */}
             {interactive && (
               <div className="absolute bottom-3 left-3 right-3 z-10 flex items-center justify-between gap-2 flex-wrap">
@@ -908,37 +1066,46 @@ export const GoogleMapDelivery: React.FC<GoogleMapDeliveryProps> = ({
                     onClick={() => setTarget('origin')}
                     className={`px-2.5 py-1 rounded-lg font-bold transition-all flex items-center gap-1 cursor-pointer ${
                       currentTarget === 'origin'
-                        ? 'bg-blue-600 text-white shadow-xs'
+                        ? 'bg-blue-600 text-white shadow-xs ring-2 ring-blue-300/60'
                         : 'text-slate-300 hover:text-white'
                     }`}
                   >
                     <Store className="w-3.5 h-3.5" />
-                    <span>Point Collecte (Boutique)</span>
+                    <span>Point Collecte</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setTarget('destination')}
                     className={`px-2.5 py-1 rounded-lg font-bold transition-all flex items-center gap-1 cursor-pointer ${
                       currentTarget === 'destination'
-                        ? 'bg-emerald-600 text-white shadow-xs'
+                        ? 'bg-emerald-600 text-white shadow-xs ring-2 ring-emerald-300/60'
                         : 'text-slate-300 hover:text-white'
                     }`}
                   >
                     <MapPin className="w-3.5 h-3.5" />
-                    <span>Point Livraison (Client)</span>
+                    <span>Point Livraison</span>
                   </button>
                 </div>
 
-                <div className="bg-slate-900/90 text-white text-[10px] font-medium px-2.5 py-1.5 rounded-xl shadow-md flex items-center gap-1 pointer-events-none ml-auto">
-                  <MousePointerClick className="w-3.5 h-3.5 text-amber-300" />
-                  <span>Cliquez sur la carte pour définir la position</span>
+                <div className="bg-slate-900/90 text-white text-[10px] font-medium px-2.5 py-1.5 rounded-xl shadow-md flex items-center gap-1.5 pointer-events-none ml-auto">
+                  {destination || origin ? (
+                    <>
+                      <Move className="w-3 h-3 text-emerald-300" />
+                      <span>Cliquez ou glissez le pin pour ajuster</span>
+                    </>
+                  ) : (
+                    <>
+                      <MousePointerClick className="w-3.5 h-3.5 text-amber-300" />
+                      <span>Cliquez sur la carte pour définir la position</span>
+                    </>
+                  )}
                 </div>
               </div>
             )}
           </div>
-        </APIProvider>
-      )}
-    </div>
+        </div>
+      </div>
+    </APIProvider>
   );
 };
 
