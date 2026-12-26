@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { sendEmailVerification } from 'firebase/auth';
+import { resendUserEmailVerification } from '../../firebase/authService';
 import {
   AlertCircle,
   ArrowLeftRight,
@@ -382,8 +382,12 @@ export const KYCSubmissionModal: React.FC<KYCSubmissionModalProps> = ({ isOpen, 
     }
     setIsResendingEmail(true);
     try {
-      await sendEmailVerification(auth.currentUser);
-      showToast('E-mail de vérification envoyé. Consultez votre boîte de réception.', 'success');
+      const result = await resendUserEmailVerification();
+      if (result.ok) {
+        showToast(result.message, 'success');
+      } else {
+        showToast(result.message, 'error');
+      }
     } catch (err: any) {
       showToast(err?.message || "Impossible d'envoyer l'e-mail de vérification pour le moment.", 'error');
     } finally {

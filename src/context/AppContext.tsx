@@ -1,7 +1,8 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { User as FirebaseUser, onAuthStateChanged } from 'firebase/auth';
 import { auth, db } from '../firebase/config';
-import { UserProfile, getUserProfile, logoutUser, detectAndSaveUserLocation, reloadAndCheckEmailVerified, resendUserEmailVerification } from '../firebase/authService';
+import { UserProfile, getUserProfile, logoutUser, detectAndSaveUserLocation, reloadAndCheckEmailVerified, resendUserEmailVerification, verifyEmailWithActionCode } from '../firebase/authService';
+import { parseEmailVerificationParams, stripEmailActionParamsFromUrl } from '../utils/emailVerification';
 import { handleFirestoreError, OperationType } from '../firebase/firestoreService';
 import {
   UserRole,
@@ -220,6 +221,13 @@ interface AppContextType {
   setUserProfile: React.Dispatch<React.SetStateAction<UserProfile | null>>;
   isAuthLoading: boolean;
   isEmailVerified: boolean;
+  emailVerificationActionState: {
+    status: 'idle' | 'verifying' | 'success' | 'error';
+    message: string;
+    code?: string;
+    signedIn?: boolean;
+  };
+  clearEmailVerificationActionState: () => void;
   refreshEmailVerification: () => Promise<boolean>;
   resendVerificationEmail: () => Promise<{ ok: boolean; message: string }>;
   logout: () => Promise<void>;
@@ -576,9 +584,18 @@ const syncBrowserUrlForView = (view: AppView, replace = false) => {
 };
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [currentView, setCurrentViewState] = useState<AppView>(() =>
-    typeof window !== 'undefined' ? resolveAppViewFromPathname(window.location.pathname) : 'landing'
+  const initialEmailActionRef = React.useRef(
+    typeof window !== 'undefined' ? parseEmailVerificationParams(window.location.search) : null
   );
+  const emailActionProcessedRef = React.useRef(false);
+
+  const [currentView, setCurrentViewState] = useState<AppView>(() => {
+    if (typeof window === 'undefined') return 'landing';
+    if (initialEmailActionRef.current?.isVerifyEmailAction || initialEmailActionRef.current?.isReturnFromHostedHandler) {
+      return 'verify_email';
+    }
+    return resolveAppViewFromPathname(window.location.pathname);
+  });
   const [viewHistory, setViewHistory] = useState<AppView[]>([]);
   const [currentRole, setCurrentRole] = useState<UserRole>('vendeur');
   const [courierMissionsFilter, setCourierMissionsFilter] = useState<'all' | 'en_attente' | 'en_cours' | 'livree'>('all');
@@ -588,6 +605,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [isAuthLoading, setIsAuthLoading] = useState<boolean>(true);
   const [isEmailVerified, setIsEmailVerified] = useState<boolean>(false);
+  const [emailVerificationActionState, setEmailVerificationActionState] = useState<{
+    status: 'idle' | 'verifying' | 'success' | 'error';
+    message: string;
+    code?: string;
+    signedIn?: boolean;
+  }>(() =>
+    initialEmailActionRef.current?.isVerifyEmailAction
+      ? {
+          status: 'verifying',
+          message: 'Validation de votre adresse e-mail en cours...',
+        }
+      : { status: 'idle', message: '' }
+  );
+
+  const clearEmailVerificationActionState = React.useCallback(() => {
+    setEmailVerificationActionState({ status: 'idle', message: '' });
+  }, []);
 
   const refreshEmailVerification = React.useCallback(async (): Promise<boolean> => {
     try {
@@ -2350,7 +2384,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setPrivateOtps({});
         setChatMessages([]);
         setSelectedDelivery(null);
-        if (isAuthenticatedAppView(currentViewRef.current) || currentViewRef.current === 'verify_email') {
+        if (
+          (isAuthenticatedAppView(currentViewRef.current) || currentViewRef.current === 'verify_email') &&
+          !initialEmailActionRef.current?.isVerifyEmailAction &&
+          !initialEmailActionRef.current?.isReturnFromHostedHandler
+        ) {
           React.startTransition(() => {
             setCurrentViewState('landing');
           });
@@ -2362,6 +2400,60 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     return () => unsubscribe();
   }, []);
+
+  // Process Firebase Auth email verification link (?mode=verifyEmail&oobCode=...) once on mount — works signed in OR signed out
+  useEffect(() => {
+    if (typeof window === 'undefined' || emailActionProcessedRef.current) return;
+    const action = initialEmailActionRef.current;
+    if (!action || (!action.isVerifyEmailAction && !action.isReturnFromHostedHandler)) return;
+    emailActionProcessedRef.current = true;
+
+    try {
+      const cleanUrl = stripEmailActionParamsFromUrl(window.location.href);
+      window.history.replaceState({ view: 'verify_email' }, '', cleanUrl);
+    } catch {}
+
+    if (action.isVerifyEmailAction && action.oobCode) {
+      setCurrentViewState('verify_email');
+      setEmailVerificationActionState({
+        status: 'verifying',
+        message: 'Validation de votre adresse e-mail en cours...',
+      });
+      void verifyEmailWithActionCode(action.oobCode).then((result) => {
+        if (result.ok) {
+          if (auth.currentUser) {
+            setIsEmailVerified(Boolean(auth.currentUser.emailVerified));
+            setFirebaseUser(auth.currentUser);
+          }
+          setEmailVerificationActionState({
+            status: 'success',
+            message: result.message,
+            signedIn: Boolean(auth.currentUser || result.signedIn),
+          });
+          showToastRef.current('Adresse e-mail confirmée avec succès.', 'success');
+        } else {
+          setEmailVerificationActionState({
+            status: 'error',
+            code: result.code,
+            message: result.message,
+            signedIn: Boolean(auth.currentUser || result.signedIn),
+          });
+          showToastRef.current(result.message, 'error');
+        }
+      });
+    } else if (action.isReturnFromHostedHandler) {
+      void refreshEmailVerification().then((verified) => {
+        if (verified) {
+          setEmailVerificationActionState({
+            status: 'success',
+            message: 'Votre adresse e-mail est confirmée avec succès.',
+            signedIn: Boolean(auth.currentUser),
+          });
+          showToastRef.current('Adresse e-mail confirmée avec succès.', 'success');
+        }
+      });
+    }
+  }, [refreshEmailVerification]);
 
   // Auto-check email verification when user switches back to tab after clicking confirmation link
   useEffect(() => {
@@ -7410,6 +7502,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setUserProfile,
         isAuthLoading,
         isEmailVerified,
+        emailVerificationActionState,
+        clearEmailVerificationActionState,
         refreshEmailVerification,
         resendVerificationEmail,
         logout,

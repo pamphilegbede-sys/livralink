@@ -94,6 +94,7 @@ const MainAppRouter: React.FC = () => {
     refuseDelivery,
     isAuthLoading,
     isEmailVerified,
+    emailVerificationActionState,
     isPODModalOpen,
     isWhatsAppModalOpen,
     isUrgentOfferOpen,
@@ -166,6 +167,9 @@ const MainAppRouter: React.FC = () => {
       return currentView;
     }
     if (currentView === 'verify_email') {
+      if (emailVerificationActionState.status !== 'idle') {
+        return 'verify_email';
+      }
       if (!isAuthenticated) return 'landing';
       if (isUserMasterAdmin || userProfile?.role === 'admin') return 'admin_console';
       if (userProfile?.role === 'livreur') return 'livreur_dashboard';

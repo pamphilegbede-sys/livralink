@@ -16,6 +16,10 @@ import {
 } from './src/server/p0Security';
 import { reconcileDeliveryTimeline } from './src/utils/deliveryStatusSync';
 import {
+  buildDirectVerificationUrl,
+  isSafeAppOriginUrl,
+} from './src/utils/emailVerification';
+import {
   createNodemailerTransportFromConfig,
   createP1EmailAndConfigService,
   evaluateEmailEncryptionSecret,
@@ -1597,10 +1601,286 @@ app.post('/api/auth/admin-force-reset', requireAdminAuthorization as any, async 
  * POST /api/email/welcome
  * Dispatches a welcome email to a newly registered merchant or courier.
  */
+// Build a verified-origin public base URL for email verification links (prevents open redirects)
+const resolveVerificationBaseUrl = (req: Request, candidateOrigin?: unknown): string => {
+  const defaultBase = getAppPublicBaseUrl(req);
+  if (typeof candidateOrigin === 'string' && candidateOrigin.trim()) {
+    const cleaned = candidateOrigin.trim().replace(/\/+$/, '');
+    if (isSafeAppOriginUrl(cleaned, defaultBase)) {
+      try {
+        return new URL(cleaned).origin;
+      } catch {}
+    }
+  }
+  return defaultBase;
+};
+
+const generateFirebaseVerificationLinkSafe = async (
+  email: string,
+  appBaseUrl: string
+): Promise<string | null> => {
+  if (!canUseRealFirebaseAuth() || !firebaseAdminApp) {
+    return null;
+  }
+  try {
+    const continueUrl = `${appBaseUrl}/verification-email?emailVerifiedReturn=1`;
+    const actionLink = await getAuth(firebaseAdminApp).generateEmailVerificationLink(email, {
+      url: continueUrl,
+      handleCodeInApp: false,
+    });
+    return buildDirectVerificationUrl(appBaseUrl, actionLink);
+  } catch (err: any) {
+    console.warn('[EMAIL-VERIFY] Impossible de générer le lien Firebase Admin:', err?.code || err?.message || err);
+    return null;
+  }
+};
+
+const buildVerificationEmailHtml = (params: {
+  safeName: string;
+  cleanEmail: string;
+  roleLabel: string;
+  isVendeur: boolean;
+  safePhone?: string;
+  safeStore?: string;
+  safeVehicle?: string;
+  verificationUrl: string;
+  includeWelcomeInfo: boolean;
+  safeVendorTariffNote?: string;
+  safeCourierTariffNote?: string;
+}): string => {
+  const safeUrl = escapeHtml(params.verificationUrl);
+  const roleBadgeBg = params.isVendeur ? '#eff6ff' : '#f0fdf4';
+  const roleBadgeText = params.isVendeur ? '#1d4ed8' : '#15803d';
+  const roleBadgeBorder = params.isVendeur ? '#bfdbfe' : '#bbf7d0';
+
+  return `
+      <div style="font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 580px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 20px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); color: #0f172a;">
+        <div style="background-color: #0f172a; padding: 28px 24px; text-align: center;">
+          <h1 style="color: #ffffff; margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.5px;">
+            Livra<span style="color: #2563eb;">Link</span>
+          </h1>
+          <p style="color: #94a3b8; font-size: 11px; margin: 6px 0 0 0; text-transform: uppercase; letter-spacing: 1.5px; font-weight: 700;">
+            Logistique Urbaine &amp; Livraison Sécurisée
+          </p>
+        </div>
+
+        <div style="padding: 32px 24px;">
+          <div style="display: inline-block; background-color: #fef3c7; color: #92400e; font-weight: 800; font-size: 11px; padding: 6px 14px; border-radius: 9999px; margin-bottom: 16px; text-transform: uppercase; letter-spacing: 0.5px; border: 1px solid #fcd34d;">
+            CONFIRMATION E-MAIL REQUISE
+          </div>
+
+          <h2 style="font-size: 20px; font-weight: 800; color: #0f172a; margin: 0 0 14px 0;">
+            ${params.includeWelcomeInfo ? `Bienvenue sur LivraLink, ${params.safeName} !` : `Confirmez votre adresse e-mail, ${params.safeName}`}
+          </h2>
+
+          <p style="font-size: 14px; color: #475569; line-height: 1.6; margin: 0 0 20px 0;">
+            Pour activer votre compte <strong>${params.roleLabel}</strong> et sécuriser votre accès, veuillez confirmer votre adresse e-mail (<strong>${escapeHtml(params.cleanEmail)}</strong>) en cliquant sur le bouton ci-dessous :
+          </p>
+
+          <div style="text-align: center; margin: 28px 0;">
+            <a href="${safeUrl}" style="display: inline-block; background-color: #2563eb; color: #ffffff; text-decoration: none; font-weight: 800; font-size: 15px; padding: 14px 32px; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(37,99,235,0.25);">
+              Confirmer mon adresse e-mail →
+            </a>
+          </div>
+
+          <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; margin-bottom: 24px;">
+            <p style="font-size: 12px; color: #64748b; margin: 0 0 6px 0; font-weight: 600;">
+              Si le bouton ne s’ouvre pas, copiez et collez ce lien dans votre navigateur :
+            </p>
+            <p style="font-size: 11px; color: #2563eb; word-break: break-all; margin: 0;">
+              <a href="${safeUrl}" style="color: #2563eb; text-decoration: underline;">${safeUrl}</a>
+            </p>
+          </div>
+
+          ${params.includeWelcomeInfo ? `
+          <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 16px; padding: 18px 20px; margin-bottom: 20px;">
+            <div style="display: inline-block; background-color: ${roleBadgeBg}; color: ${roleBadgeText}; font-weight: 800; font-size: 10px; padding: 4px 10px; border-radius: 9999px; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.5px; border: 1px solid ${roleBadgeBorder};">
+              ${params.roleLabel}
+            </div>
+            <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+              <tr>
+                <td style="padding: 5px 0; color: #64748b; width: 40%;">Responsable :</td>
+                <td style="padding: 5px 0; color: #0f172a; font-weight: 700;">${params.safeName}</td>
+              </tr>
+              <tr>
+                <td style="padding: 5px 0; color: #64748b;">Adresse e-mail :</td>
+                <td style="padding: 5px 0; color: #0f172a; font-weight: 700;">${escapeHtml(params.cleanEmail)}</td>
+              </tr>
+              ${params.safePhone ? `
+              <tr>
+                <td style="padding: 5px 0; color: #64748b;">Contact WhatsApp :</td>
+                <td style="padding: 5px 0; color: #0f172a; font-weight: 700;">${params.safePhone}</td>
+              </tr>` : ''}
+              ${params.isVendeur && params.safeStore ? `
+              <tr>
+                <td style="padding: 5px 0; color: #64748b;">Boutique :</td>
+                <td style="padding: 5px 0; color: #0f172a; font-weight: 700;">${params.safeStore}</td>
+              </tr>` : ''}
+              ${!params.isVendeur && params.safeVehicle ? `
+              <tr>
+                <td style="padding: 5px 0; color: #64748b;">Moyen de transport :</td>
+                <td style="padding: 5px 0; color: #0f172a; font-weight: 700;">${params.safeVehicle}</td>
+              </tr>` : ''}
+            </table>
+          </div>
+          ` : ''}
+
+          <p style="font-size: 12px; color: #64748b; line-height: 1.5; margin: 0; border-top: 1px solid #f1f5f9; padding-top: 16px;">
+            Ce lien est personnel et expire automatiquement. Si vous n’êtes pas à l’origine de cette inscription, vous pouvez ignorer cet e-mail.
+          </p>
+        </div>
+
+        <div style="background-color: #f8fafc; padding: 16px; text-align: center; border-top: 1px solid #e2e8f0;">
+          <p style="font-size: 11px; color: #94a3b8; margin: 0;">
+            © ${new Date().getFullYear()} LivraLink Bénin — Tous droits réservés. Cotonou, Bénin.
+          </p>
+        </div>
+      </div>
+    `;
+};
+
+const verificationCooldownByUid = new Map<string, number>();
+
+/**
+ * POST /api/auth/send-verification-email
+ * Generates a real Firebase Auth email verification link (oobCode) and sends it via SMTP Gmail.
+ * Accessible to authenticated users whose email is not yet verified.
+ * Never accepts an arbitrary recipient address: always sends to req.user.email.
+ */
+app.post('/api/auth/send-verification-email', requireAuthenticatedUser as any, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const uid = req.user!.uid;
+    const cleanEmail = (req.user?.email || '').trim().toLowerCase();
+    const EMAIL_REGEX = /^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$/;
+    if (!cleanEmail || !EMAIL_REGEX.test(cleanEmail)) {
+      res.status(400).json({
+        success: false,
+        error: 'Aucune adresse e-mail valide associée à ce compte.',
+      });
+      return;
+    }
+
+    if (req.user?.email_verified === true) {
+      res.json({
+        success: true,
+        alreadyVerified: true,
+        emailDelivered: false,
+        fallbackRequired: false,
+        message: 'Votre adresse e-mail est déjà vérifiée.',
+      });
+      return;
+    }
+
+    const nowMs = Date.now();
+    const lastSentAt = verificationCooldownByUid.get(uid) || 0;
+    const cooldownMs = 45 * 1000;
+    if (nowMs - lastSentAt < cooldownMs) {
+      const retryAfterSeconds = Math.ceil((cooldownMs - (nowMs - lastSentAt)) / 1000);
+      res.status(429).json({
+        success: false,
+        code: 'VERIFICATION_COOLDOWN',
+        retryAfterSeconds,
+        error: `Un lien vient d’être envoyé. Veuillez patienter ${retryAfterSeconds} s avant d’en demander un nouveau.`,
+      });
+      return;
+    }
+
+    const hourlyLimit = checkIpRateLimit(`verify_email_uid_${uid}`, 8, 60 * 60 * 1000);
+    if (!hourlyLimit.allowed) {
+      res.status(429).json({
+        success: false,
+        code: 'VERIFICATION_RATE_LIMIT',
+        error: 'Trop de demandes d’e-mail de vérification. Veuillez patienter avant de réessayer.',
+      });
+      return;
+    }
+
+    const { fullName, role, storeName, vehicleType, phone, includeWelcomeInfo, origin } = req.body || {};
+    const appBaseUrl = resolveVerificationBaseUrl(req, origin);
+    const verificationUrl = await generateFirebaseVerificationLinkSafe(cleanEmail, appBaseUrl);
+
+    if (!verificationUrl) {
+      res.json({
+        success: true,
+        emailDelivered: false,
+        fallbackRequired: true,
+        reason: 'LINK_GENERATION_UNAVAILABLE',
+        message: 'Bascule vers l’envoi Firebase standard.',
+      });
+      return;
+    }
+
+    const cleanName = (typeof fullName === 'string' && fullName.trim() ? fullName.trim() : cleanEmail.split('@')[0]).slice(0, 100);
+    const isVendeur = role !== 'livreur';
+    const roleLabel = isVendeur ? 'Vendeur / Marchand' : 'Livreur Partenaire';
+    const headerName = sanitizeEmailHeaderText(cleanName, 100);
+    const withWelcome = Boolean(includeWelcomeInfo);
+
+    const subject = withWelcome
+      ? `Confirmez votre adresse e-mail — Bienvenue sur LivraLink, ${headerName}`
+      : `LivraLink — Confirmez votre adresse e-mail`;
+    const previewText = `Cliquez sur le lien sécurisé pour confirmer votre adresse e-mail et activer votre compte ${roleLabel} LivraLink.`;
+
+    const htmlContent = buildVerificationEmailHtml({
+      safeName: escapeHtml(cleanName),
+      cleanEmail,
+      roleLabel,
+      isVendeur,
+      safePhone: typeof phone === 'string' && phone.trim() ? escapeHtml(phone.trim().slice(0, 30)) : '',
+      safeStore: typeof storeName === 'string' && storeName.trim() ? escapeHtml(storeName.trim().slice(0, 100)) : '',
+      safeVehicle: typeof vehicleType === 'string' && vehicleType.trim() ? escapeHtml(vehicleType.trim().slice(0, 50)) : '',
+      verificationUrl,
+      includeWelcomeInfo: withWelcome,
+    });
+
+    const p1 = getP1EmailService();
+    const dispatchRes = await p1.dispatchOrQueueEmail({
+      type: withWelcome ? 'welcome' : 'custom',
+      to: cleanEmail,
+      recipientName: cleanName,
+      recipientRole: isVendeur ? 'vendeur' : 'livreur',
+      subject,
+      previewText,
+      textContent: `Bonjour ${cleanName},\n\nConfirmez votre adresse e-mail pour activer votre compte ${roleLabel} LivraLink en ouvrant ce lien :\n${verificationUrl}\n\nSi vous n'êtes pas à l'origine de cette inscription, ignorez cet e-mail.`,
+      htmlContent,
+      allowQueue: false,
+    });
+
+    if (!dispatchRes.emailDelivered) {
+      res.json({
+        success: true,
+        emailDelivered: false,
+        fallbackRequired: true,
+        reason: 'SMTP_NOT_DELIVERED',
+        message: 'Le serveur SMTP n’a pas pu livrer immédiatement ; bascule vers l’envoi Firebase standard.',
+      });
+      return;
+    }
+
+    verificationCooldownByUid.set(uid, nowMs);
+    res.json({
+      success: true,
+      emailDelivered: true,
+      fallbackRequired: false,
+      emailId: dispatchRes.emailRecord.id,
+      message: `Un e-mail contenant votre lien de confirmation vient d’être envoyé à ${cleanEmail}.`,
+    });
+  } catch (error: any) {
+    console.error('[EMAIL-VERIFY ERROR]:', error?.message || error);
+    res.json({
+      success: true,
+      emailDelivered: false,
+      fallbackRequired: true,
+      reason: 'SERVER_ERROR',
+      message: 'Bascule vers l’envoi Firebase standard.',
+    });
+  }
+});
+
 // Welcome email handler function
 const handleWelcomeEmailRequest = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { email, fullName, role, storeName, vehicleType, phone } = req.body || {};
+    const { email, fullName, role, storeName, vehicleType, phone, origin } = req.body || {};
 
     const EMAIL_REGEX = /^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$/;
     if (!email || typeof email !== 'string' || !EMAIL_REGEX.test(email.trim())) {
@@ -1626,6 +1906,73 @@ const handleWelcomeEmailRequest = async (req: AuthenticatedRequest, res: Respons
     const roleLabel = isVendeur ? 'Vendeur / Marchand' : 'Livreur Partenaire';
     const roleBadgeBg = isVendeur ? '#eff6ff' : '#f0fdf4';
     const roleBadgeText = isVendeur ? '#1d4ed8' : '#15803d';
+    const headerName = sanitizeEmailHeaderText(cleanName, 100);
+    const appBaseUrl = resolveVerificationBaseUrl(req, origin);
+
+    // Security & UX safeguard: NEVER claim an unverified account is "ACTIVÉ" or send a misleading dashboard link
+    const isCallerEmailVerified = req.user?.email_verified === true || isAdmin;
+    if (!isCallerEmailVerified) {
+      const verificationUrl = await generateFirebaseVerificationLinkSafe(cleanEmail, appBaseUrl);
+      const subject = `Confirmez votre adresse e-mail — Bienvenue sur LivraLink, ${headerName}`;
+      const previewText = `Validez votre adresse e-mail pour activer votre compte ${roleLabel} LivraLink.`;
+      const htmlContent = verificationUrl
+        ? buildVerificationEmailHtml({
+            safeName,
+            cleanEmail,
+            roleLabel,
+            isVendeur,
+            safePhone,
+            safeStore,
+            safeVehicle,
+            verificationUrl,
+            includeWelcomeInfo: true,
+          })
+        : `
+          <div style="font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 580px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 20px; overflow: hidden; color: #0f172a;">
+            <div style="background-color: #0f172a; padding: 28px 24px; text-align: center;">
+              <h1 style="color: #ffffff; margin: 0; font-size: 26px; font-weight: 800;">Livra<span style="color: #2563eb;">Link</span></h1>
+            </div>
+            <div style="padding: 32px 24px;">
+              <div style="display: inline-block; background-color: #fef3c7; color: #92400e; font-weight: 800; font-size: 11px; padding: 6px 14px; border-radius: 9999px; margin-bottom: 16px; text-transform: uppercase; border: 1px solid #fcd34d;">
+                CONFIRMATION E-MAIL REQUISE
+              </div>
+              <h2 style="font-size: 20px; font-weight: 800; margin: 0 0 14px 0;">Bienvenue sur LivraLink, ${safeName} !</h2>
+              <p style="font-size: 14px; color: #475569; line-height: 1.6; margin: 0 0 16px 0;">
+                Votre inscription <strong>${roleLabel}</strong> est enregistrée, mais votre compte n’est pas encore activé.
+              </p>
+              <p style="font-size: 14px; color: #0f172a; line-height: 1.6; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; margin: 0;">
+                Ouvrez le message intitulé <strong>« Vérifiez votre adresse e-mail »</strong> (pensez à vérifier les spams) et cliquez sur le lien de confirmation sécurisé pour activer votre accès.
+              </p>
+            </div>
+          </div>
+        `;
+      const p1 = getP1EmailService();
+      const dispatchRes = await p1.dispatchOrQueueEmail({
+        type: 'welcome',
+        to: cleanEmail,
+        recipientName: cleanName,
+        recipientRole: role || 'vendeur',
+        subject,
+        previewText,
+        textContent: verificationUrl
+          ? `Bienvenue sur LivraLink, ${cleanName} !\n\nConfirmez votre adresse e-mail pour activer votre compte ${roleLabel} :\n${verificationUrl}`
+          : `Bienvenue sur LivraLink, ${cleanName} !\n\nVotre inscription ${roleLabel} est enregistrée. Cliquez sur le lien reçu dans l'e-mail de vérification Firebase pour activer votre compte.`,
+        htmlContent,
+        allowQueue: true,
+      });
+      res.json({
+        success: true,
+        requiresVerification: true,
+        hasDirectVerificationLink: Boolean(verificationUrl),
+        emailDelivered: dispatchRes.emailDelivered,
+        queued: dispatchRes.queued,
+        emailId: dispatchRes.emailRecord.id,
+        message: verificationUrl
+          ? `E-mail de confirmation envoyé à ${cleanEmail}.`
+          : `E-mail d'inscription enregistré (en attente de confirmation par lien de vérification).`,
+      });
+      return;
+    }
 
     const cfgBundle = await loadPlatformConfigBundle(getActiveDb())
       .then((r) => r.bundle)
@@ -1654,11 +2001,10 @@ const handleWelcomeEmailRequest = async (req: AuthenticatedRequest, res: Respons
         : 'selon la grille tarifaire en vigueur'
     );
 
-    const headerName = sanitizeEmailHeaderText(cleanName, 100);
     const subject = `Bienvenue sur LivraLink, ${headerName} ! Votre compte ${roleLabel} est prêt`;
     const previewText = `Félicitations ! Votre compte LivraLink ${roleLabel} a été créé avec succès. Découvrez comment utiliser votre espace.`;
 
-    const appBaseUrl = escapeHtml(getAppPublicBaseUrl(req));
+    const safeAppBaseUrl = escapeHtml(appBaseUrl);
     const htmlContent = `
       <div style="font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 580px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 20px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); color: #0f172a;">
         <div style="background-color: #0f172a; padding: 28px 24px; text-align: center;">
@@ -1755,7 +2101,7 @@ const handleWelcomeEmailRequest = async (req: AuthenticatedRequest, res: Respons
           </div>
 
           <div style="text-align: center; margin: 28px 0;">
-            <a href="${appBaseUrl}" style="display: inline-block; background-color: #2563eb; color: #ffffff; text-decoration: none; font-weight: 800; font-size: 14px; padding: 14px 32px; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(37,99,235,0.25);">
+            <a href="${safeAppBaseUrl}" style="display: inline-block; background-color: #2563eb; color: #ffffff; text-decoration: none; font-weight: 800; font-size: 14px; padding: 14px 32px; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(37,99,235,0.25);">
               Accéder à mon espace ${isVendeur ? 'Vendeur' : 'Livreur'} →
             </a>
           </div>

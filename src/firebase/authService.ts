@@ -5,15 +5,18 @@ import {
   confirmPasswordReset,
   updateProfile,
   sendEmailVerification,
+  applyActionCode,
   signInWithPopup,
   GoogleAuthProvider,
   User as FirebaseUser,
+  type ActionCodeSettings,
 } from 'firebase/auth';
 import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db } from './config';
 import { UserRole } from '../types';
 import { detectUserGeolocation, DetectedUserLocation } from '../config/maps';
 import { sendWelcomeEmail } from '../services/emailService';
+import { getEmailVerificationActionErrorMessage } from '../utils/emailVerification';
 
 export interface UserProfile {
   uid: string;
@@ -323,15 +326,6 @@ export const registerWithEmailPassword = async (
     console.warn('Notice mise à jour displayName Firebase Auth:', profileUpdateErr);
   }
 
-  // Send verification link via Firebase Auth
-  let verificationEmailSent = false;
-  try {
-    await sendEmailVerification(authUser);
-    verificationEmailSent = true;
-  } catch (verifyErr) {
-    console.warn('Notice envoi e-mail de vérification Firebase:', verifyErr);
-  }
-
   // 2. Prepare Profile Data (never stores password)
   const profileData: UserProfile = {
     uid: createdUid,
@@ -365,8 +359,19 @@ export const registerWithEmailPassword = async (
     console.warn('Attention: profil créé dans Firebase Auth mais synchronisation Firestore en attente.');
   }
 
-  // 4. Send automated Welcome Email once
-  if (safeRole === 'vendeur' || safeRole === 'livreur') {
+  // 4. Send a single, real email verification link (with welcome summary) — NEVER send a misleading "Account activated" link before verification
+  let verificationEmailSent = false;
+  if (!authUser.emailVerified) {
+    const sendResult = await sendVerificationEmailSmart(authUser, {
+      includeWelcomeInfo: true,
+      role: safeRole,
+      fullName: cleanName,
+      phone: cleanPhone,
+      storeName: profileData.storeName,
+      vehicleType: profileData.vehicleType,
+    });
+    verificationEmailSent = sendResult.ok;
+  } else if (safeRole === 'vendeur' || safeRole === 'livreur') {
     sendWelcomeEmail({
       email: cleanEmail,
       fullName: cleanName,
@@ -893,19 +898,98 @@ export const runFiveAuthTests = async (): Promise<AuthTestReport[]> => {
   return reports;
 };
 
-export const resendUserEmailVerification = async (): Promise<{ ok: boolean; message: string }> => {
-  const user = auth.currentUser;
-  if (!user) {
-    return { ok: false, message: 'Aucune session active.' };
+export const buildVerificationActionCodeSettings = (): ActionCodeSettings => {
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://livralink.oxy-dev.cc';
+  return {
+    url: `${origin}/verification-email?emailVerifiedReturn=1`,
+    handleCodeInApp: false,
+  };
+};
+
+export interface SendVerificationEmailResult {
+  ok: boolean;
+  message: string;
+  mode?: 'server_smtp' | 'firebase_default' | 'already_verified';
+}
+
+export const sendVerificationEmailSmart = async (
+  user: FirebaseUser,
+  options?: {
+    includeWelcomeInfo?: boolean;
+    role?: UserRole;
+    fullName?: string;
+    phone?: string;
+    storeName?: string;
+    vehicleType?: string;
   }
+): Promise<SendVerificationEmailResult> => {
   if (user.emailVerified) {
-    return { ok: true, message: 'Votre adresse e-mail est déjà vérifiée.' };
-  }
-  try {
-    await sendEmailVerification(user);
     return {
       ok: true,
-      message: `Un e-mail de confirmation vient d’être envoyé à ${user.email || 'votre adresse'}.`,
+      mode: 'already_verified',
+      message: 'Votre adresse e-mail est déjà vérifiée.',
+    };
+  }
+
+  try {
+    auth.languageCode = 'fr';
+  } catch {}
+
+  const targetEmail = user.email || 'votre adresse';
+  // 1. Primary path: server generates a real Firebase oobCode verification link and delivers it via Gmail SMTP
+  try {
+    const idToken = await user.getIdToken();
+    const res = await fetch('/api/auth/send-verification-email', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        includeWelcomeInfo: Boolean(options?.includeWelcomeInfo),
+        role: options?.role,
+        fullName: options?.fullName || user.displayName || undefined,
+        phone: options?.phone,
+        storeName: options?.storeName,
+        vehicleType: options?.vehicleType,
+        origin: typeof window !== 'undefined' ? window.location.origin : undefined,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 429) {
+      return {
+        ok: false,
+        message: data?.error || 'Un lien vient d’être envoyé. Patientez quelques instants avant de réessayer.',
+      };
+    }
+    if (res.ok && data?.alreadyVerified) {
+      return {
+        ok: true,
+        mode: 'already_verified',
+        message: data?.message || 'Votre adresse e-mail est déjà vérifiée.',
+      };
+    }
+    if (res.ok && data?.emailDelivered === true) {
+      return {
+        ok: true,
+        mode: 'server_smtp',
+        message: `Un e-mail de confirmation contenant votre lien d’activation vient d’être envoyé à ${targetEmail}.`,
+      };
+    }
+  } catch (serverErr) {
+    console.warn('Notice envoi lien de vérification via serveur SMTP:', serverErr);
+  }
+
+  // 2. Resilient fallback: Firebase Auth official sendEmailVerification with explicit continueUrl
+  try {
+    await sendEmailVerification(user, buildVerificationActionCodeSettings());
+    return {
+      ok: true,
+      mode: 'firebase_default',
+      message: `Un e-mail de confirmation vient d’être envoyé à ${targetEmail} (pensez à vérifier les courriers indésirables/spams).`,
     };
   } catch (err: any) {
     if (err?.code === 'auth/too-many-requests') {
@@ -917,6 +1001,65 @@ export const resendUserEmailVerification = async (): Promise<{ ok: boolean; mess
     return {
       ok: false,
       message: getFirebaseAuthErrorMessage(err),
+    };
+  }
+};
+
+export const resendUserEmailVerification = async (): Promise<SendVerificationEmailResult> => {
+  const user = auth.currentUser;
+  if (!user) {
+    return { ok: false, message: 'Aucune session active.' };
+  }
+  return sendVerificationEmailSmart(user);
+};
+
+export const verifyEmailWithActionCode = async (
+  oobCode: string
+): Promise<{ ok: boolean; code?: string; message: string; signedIn: boolean }> => {
+  const cleanCode = (oobCode || '').trim();
+  if (!cleanCode) {
+    return {
+      ok: false,
+      code: 'auth/invalid-action-code',
+      message: getEmailVerificationActionErrorMessage('auth/invalid-action-code'),
+      signedIn: Boolean(auth.currentUser),
+    };
+  }
+
+  try {
+    await applyActionCode(auth, cleanCode);
+    const activeUser = auth.currentUser;
+    if (activeUser) {
+      await activeUser.reload().catch(() => {});
+      await activeUser.getIdToken(true).catch(() => {});
+    }
+    return {
+      ok: true,
+      signedIn: Boolean(activeUser),
+      message: activeUser
+        ? 'Votre adresse e-mail est confirmée avec succès. Accès en cours d’activation...'
+        : 'Votre adresse e-mail est confirmée avec succès ! Vous pouvez maintenant vous connecter à votre compte.',
+    };
+  } catch (err: any) {
+    // If the user is already signed in and their email is verified (e.g. double click on link), treat as success
+    const activeUser = auth.currentUser;
+    if (activeUser) {
+      await activeUser.reload().catch(() => {});
+      if (activeUser.emailVerified) {
+        await activeUser.getIdToken(true).catch(() => {});
+        return {
+          ok: true,
+          signedIn: true,
+          message: 'Votre adresse e-mail est déjà confirmée. Accès en cours d’activation...',
+        };
+      }
+    }
+    const errCode = typeof err?.code === 'string' ? err.code : undefined;
+    return {
+      ok: false,
+      code: errCode,
+      signedIn: Boolean(activeUser),
+      message: getEmailVerificationActionErrorMessage(errCode),
     };
   }
 };

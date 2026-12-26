@@ -272,7 +272,7 @@ export const RegisterPage: React.FC = () => {
         showToast(`Inscription Google réussie ! Bienvenue ${profile.fullName || user.displayName || 'Utilisateur'}.`, 'success');
       }
 
-      if (isNewUser && user.email) {
+      if (isNewUser && user.email && user.emailVerified) {
         sendWelcomeEmail({
           email: user.email,
           fullName: profile.fullName || user.displayName || 'Utilisateur',
