@@ -680,6 +680,11 @@ export const VendeurTracking: React.FC = () => {
                             <Check className="w-3 h-3 stroke-[3]" />
                           </span>
                         )}
+                        {step.status === 'failed' && (
+                          <span className="absolute -left-[31px] top-0 w-5 h-5 rounded-full bg-red-600 text-white flex items-center justify-center text-[11px] shadow-xs ring-4 ring-red-100 dark:ring-red-900/50">
+                            <X className="w-3 h-3 stroke-[3]" />
+                          </span>
+                        )}
                         {step.status === 'active' && (
                           <span className="absolute -left-[31px] top-0 w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center text-[11px] ring-4 ring-blue-100 dark:ring-blue-900/50 animate-pulse">
                             {step.stepNumber}
@@ -691,7 +696,7 @@ export const VendeurTracking: React.FC = () => {
                           </span>
                         )}
                         <div className="flex items-baseline justify-between">
-                          <span className={`font-bold ${step.status === 'active' ? 'text-blue-700 dark:text-blue-400 text-sm' : step.status === 'completed' ? 'text-slate-900 dark:text-white font-semibold' : 'text-slate-400 dark:text-slate-500'}`}>
+                          <span className={`font-bold ${step.status === 'failed' ? 'text-red-700 dark:text-red-400 text-sm' : step.status === 'active' ? 'text-blue-700 dark:text-blue-400 text-sm' : step.status === 'completed' ? 'text-slate-900 dark:text-white font-semibold' : 'text-slate-400 dark:text-slate-500'}`}>
                             {step.title}
                           </span>
                           {step.timestamp && (

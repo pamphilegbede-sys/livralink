@@ -59,6 +59,9 @@ import { isSingleSidedIdType } from '../utils/kycSlots';
 import {
   applyStatusPatchToOrder,
   executeDeliveryStatusSync,
+  mergeDeliveryRecords,
+  parseOrderTimeMs,
+  syncSelectedDeliveryWithList,
 } from '../utils/deliveryStatusSync';
 import { executeAdminDirectoryMutation } from '../utils/adminDirectorySync';
 
@@ -2457,7 +2460,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const nowMs = Date.now();
         deliveriesRef.current.forEach((d) => {
           if (isOrderOwnedByVendor(d, resolvedVendorUid)) {
-            const createdMs = d.createdAt ? new Date(d.createdAt).getTime() : 0;
+            const createdMs = parseOrderTimeMs(d.createdAt);
             if (createdMs > 0 && nowMs - createdMs < 15000) {
               byNormId.set(d.id.replace(/^#/, ''), d);
             }
@@ -2468,7 +2471,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const mapped = mapPriorityMissionToOrder(docSnap.data(), docSnap.id);
           if (isOrderOwnedByVendor(mapped, resolvedVendorUid)) {
             const norm = mapped.id.replace(/^#/, '');
-            if (norm) byNormId.set(norm, mapped);
+            if (norm) byNormId.set(norm, mergeDeliveryRecords(byNormId.get(norm), mapped));
           }
         });
 
@@ -2476,17 +2479,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const mapped = mapFirestoreDeliveryToOrder(docSnap.data(), docSnap.id);
           if (isOrderOwnedByVendor(mapped, resolvedVendorUid)) {
             const norm = mapped.id.replace(/^#/, '');
-            const prevOrd = byNormId.get(norm);
-            byNormId.set(
-              norm,
-              prevOrd
-                ? { ...prevOrd, ...mapped, timeline: mapped.timeline.length > 0 ? mapped.timeline : prevOrd.timeline }
-                : mapped
-            );
+            byNormId.set(norm, mergeDeliveryRecords(byNormId.get(norm), mapped));
           }
         });
 
-        const scopedList = Array.from(byNormId.values());
+        const scopedList = Array.from(byNormId.values()).sort(
+          (a, b) => parseOrderTimeMs(b.createdAt) - parseOrderTimeMs(a.createdAt)
+        );
         setDeliveries(scopedList);
         return scopedList;
       } catch (err: any) {
@@ -2557,9 +2556,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         } catch {}
         mineSnap.docs.forEach((d) => {
           const mapped = mapFirestoreDeliveryToOrder(d.data(), d.id);
-          merged.set(mapped.id.replace(/^#/, ''), mapped);
+          const norm = mapped.id.replace(/^#/, '');
+          merged.set(norm, mergeDeliveryRecords(merged.get(norm), mapped));
         });
-        const list = Array.from(merged.values());
+        const list = Array.from(merged.values()).sort(
+          (a, b) => parseOrderTimeMs(b.createdAt) - parseOrderTimeMs(a.createdAt)
+        );
         setDeliveries(list);
         return list;
       } catch (err: any) {
@@ -2589,6 +2591,58 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return [];
   }, [isAdminAuthenticated, isDirectorModeActive, directorTargetId]);
 
+  const fetchDeliveriesRef = React.useRef(fetchDeliveries);
+  useEffect(() => {
+    fetchDeliveriesRef.current = fetchDeliveries;
+  }, [fetchDeliveries]);
+
+  const attachOrderedSnapshotWithFallback = (
+    primaryQuery: any,
+    fallbackQuery: any,
+    onSnap: (snap: any) => void,
+    onErr: (err: any) => void,
+    label: string
+  ): (() => void) => {
+    let disposed = false;
+    let usingFallback = false;
+    let activeUnsub: (() => void) | null = null;
+
+    const subscribe = (targetQuery: any, isFallback: boolean) => {
+      try {
+        activeUnsub = onSnapshot(
+          targetQuery,
+          onSnap,
+          (err: any) => {
+            if (disposed) return;
+            const code = String(err?.code || '');
+            if (!isFallback && !usingFallback && code !== 'permission-denied') {
+              usingFallback = true;
+              console.warn(`${label}: bascule vers écouteur sans orderBy (${code || err?.message || err})`);
+              try { activeUnsub?.(); } catch {}
+              subscribe(fallbackQuery, true);
+              return;
+            }
+            onErr(err);
+          }
+        );
+      } catch (err: any) {
+        if (!isFallback && !usingFallback && !disposed) {
+          usingFallback = true;
+          subscribe(fallbackQuery, true);
+          return;
+        }
+        onErr(err);
+      }
+    };
+
+    subscribe(primaryQuery, false);
+
+    return () => {
+      disposed = true;
+      try { activeUnsub?.(); } catch {}
+    };
+  };
+
   // Real-time Firestore deliveries listener for authenticated Vendors & Couriers (and Vendor Director Mode)
   useEffect(() => {
     if (!firebaseUser || !(firebaseUser.emailVerified || isEmailVerified) || !userProfile) return;
@@ -2607,6 +2661,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const targetVendorUid = isVendorDirectorMode && directorTargetId ? directorTargetId : currentUid;
     const unsubs: Array<() => void> = [];
 
+    // Debounced catch-up resync on tab focus, visibility return, or network recovery
+    let lastResyncAt = 0;
+    let resyncTimer: number | undefined;
+    const scheduleCatchUpResync = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      const elapsed = now - lastResyncAt;
+      if (elapsed >= 2000) {
+        lastResyncAt = now;
+        void fetchDeliveriesRef.current(isVendorDirectorMode ? targetVendorUid : undefined);
+      } else if (!resyncTimer) {
+        resyncTimer = window.setTimeout(() => {
+          resyncTimer = undefined;
+          lastResyncAt = Date.now();
+          void fetchDeliveriesRef.current(isVendorDirectorMode ? targetVendorUid : undefined);
+        }, 2000 - elapsed);
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        scheduleCatchUpResync();
+      }
+    };
+    window.addEventListener('focus', scheduleCatchUpResync);
+    window.addEventListener('online', scheduleCatchUpResync);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    unsubs.push(() => {
+      window.removeEventListener('focus', scheduleCatchUpResync);
+      window.removeEventListener('online', scheduleCatchUpResync);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      if (resyncTimer) window.clearTimeout(resyncTimer);
+    });
+
     if (isVendorUser) {
       const deliveriesMap = new Map<string, DeliveryOrder>();
       const missionsMap = new Map<string, DeliveryOrder>();
@@ -2616,7 +2703,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const nowMs = Date.now();
         deliveriesRef.current.forEach((d) => {
           if (isOrderOwnedByVendor(d, targetVendorUid)) {
-            const createdMs = d.createdAt ? new Date(d.createdAt).getTime() : 0;
+            const createdMs = parseOrderTimeMs(d.createdAt);
             if (createdMs > 0 && nowMs - createdMs < 15000) {
               merged.set(d.id.replace(/^#/, ''), d);
             }
@@ -2624,78 +2711,87 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
         missionsMap.forEach((ord, norm) => {
           if (isOrderOwnedByVendor(ord, targetVendorUid)) {
-            merged.set(norm, ord);
+            merged.set(norm, mergeDeliveryRecords(merged.get(norm), ord));
           }
         });
         deliveriesMap.forEach((ord, norm) => {
           if (isOrderOwnedByVendor(ord, targetVendorUid)) {
-            const prevOrd = merged.get(norm);
-            merged.set(
-              norm,
-              prevOrd
-                ? { ...prevOrd, ...ord, timeline: ord.timeline.length > 0 ? ord.timeline : prevOrd.timeline }
-                : ord
-            );
+            merged.set(norm, mergeDeliveryRecords(merged.get(norm), ord));
           }
         });
-        setDeliveries(Array.from(merged.values()));
+        const sorted = Array.from(merged.values()).sort(
+          (a, b) => parseOrderTimeMs(b.createdAt) - parseOrderTimeMs(a.createdAt)
+        );
+        setDeliveries(sorted);
       };
 
-      try {
-        const qDeliveries = query(
-          collection(db, 'deliveries'),
-          where('merchantId', '==', targetVendorUid),
-          orderBy('createdAt', 'desc'),
-          limit(150)
-        );
-        const qMissions = query(
-          collection(db, 'priority_missions'),
-          where('merchantId', '==', targetVendorUid),
-          orderBy('createdAt', 'desc'),
-          limit(150)
-        );
+      const qDeliveries = query(
+        collection(db, 'deliveries'),
+        where('merchantId', '==', targetVendorUid),
+        orderBy('createdAt', 'desc'),
+        limit(150)
+      );
+      const qDeliveriesFallback = query(
+        collection(db, 'deliveries'),
+        where('merchantId', '==', targetVendorUid),
+        limit(150)
+      );
+      const qMissions = query(
+        collection(db, 'priority_missions'),
+        where('merchantId', '==', targetVendorUid),
+        orderBy('createdAt', 'desc'),
+        limit(150)
+      );
+      const qMissionsFallback = query(
+        collection(db, 'priority_missions'),
+        where('merchantId', '==', targetVendorUid),
+        limit(150)
+      );
 
-        unsubs.push(
-          onSnapshot(
-            qDeliveries,
-            (snap) => {
-              deliveriesMap.clear();
-              snap.docs.forEach((d) => {
-                const ord = mapFirestoreDeliveryToOrder(d.data(), d.id);
-                if (isOrderOwnedByVendor(ord, targetVendorUid)) {
-                  deliveriesMap.set(ord.id.replace(/^#/, ''), ord);
-                }
-              });
-              syncVendorDeliveries();
-            },
-            (err: any) => {
-              if (err?.code === 'permission-denied') {
-                handleFirestoreError(err, OperationType.LIST, 'deliveries');
+      unsubs.push(
+        attachOrderedSnapshotWithFallback(
+          qDeliveries,
+          qDeliveriesFallback,
+          (snap) => {
+            deliveriesMap.clear();
+            snap.docs.forEach((d: any) => {
+              const ord = mapFirestoreDeliveryToOrder(d.data(), d.id);
+              if (isOrderOwnedByVendor(ord, targetVendorUid)) {
+                deliveriesMap.set(ord.id.replace(/^#/, ''), ord);
               }
-              console.warn('Écouteur vendeur deliveries:', err?.message || err);
+            });
+            syncVendorDeliveries();
+          },
+          (err: any) => {
+            if (err?.code === 'permission-denied') {
+              handleFirestoreError(err, OperationType.LIST, 'deliveries');
             }
-          ),
-          onSnapshot(
-            qMissions,
-            (snap) => {
-              missionsMap.clear();
-              snap.docs.forEach((d) => {
-                const ord = mapPriorityMissionToOrder(d.data(), d.id);
-                if (isOrderOwnedByVendor(ord, targetVendorUid)) {
-                  missionsMap.set(ord.id.replace(/^#/, ''), ord);
-                }
-              });
-              syncVendorDeliveries();
-            },
-            (err: any) => {
-              if (err?.code === 'permission-denied') {
-                handleFirestoreError(err, OperationType.LIST, 'priority_missions');
+            console.warn('Écouteur vendeur deliveries:', err?.message || err);
+          },
+          'Écouteur vendeur deliveries'
+        ),
+        attachOrderedSnapshotWithFallback(
+          qMissions,
+          qMissionsFallback,
+          (snap) => {
+            missionsMap.clear();
+            snap.docs.forEach((d: any) => {
+              const ord = mapPriorityMissionToOrder(d.data(), d.id);
+              if (isOrderOwnedByVendor(ord, targetVendorUid)) {
+                missionsMap.set(ord.id.replace(/^#/, ''), ord);
               }
-              console.warn('Écouteur vendeur priority_missions:', err?.message || err);
+            });
+            syncVendorDeliveries();
+          },
+          (err: any) => {
+            if (err?.code === 'permission-denied') {
+              handleFirestoreError(err, OperationType.LIST, 'priority_missions');
             }
-          )
-        );
-      } catch {}
+            console.warn('Écouteur vendeur priority_missions:', err?.message || err);
+          },
+          'Écouteur vendeur priority_missions'
+        )
+      );
     } else if (isCourierUser) {
       const pendingMap = new Map<string, DeliveryOrder>();
       const openMap = new Map<string, DeliveryOrder>();
@@ -2713,29 +2809,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const merged = new Map<string, DeliveryOrder>();
         apiOpenMap.forEach((ord, norm) => {
           if (isVisibleOpenOffer(ord)) {
-            merged.set(norm, ord);
+            merged.set(norm, mergeDeliveryRecords(merged.get(norm), ord));
           }
         });
         openMap.forEach((ord, norm) => {
           if (isVisibleOpenOffer(ord)) {
-            merged.set(norm, ord);
+            merged.set(norm, mergeDeliveryRecords(merged.get(norm), ord));
           }
         });
         pendingMap.forEach((ord, norm) => {
           if (ord.status === 'en_attente' && ord.targetCourierId === currentUid) {
-            merged.set(norm, ord);
+            merged.set(norm, mergeDeliveryRecords(merged.get(norm), ord));
           }
         });
         mineMap.forEach((ord, norm) => {
-          const prevOrd = merged.get(norm);
-          merged.set(
-            norm,
-            prevOrd
-              ? { ...prevOrd, ...ord, timeline: ord.timeline.length > 0 ? ord.timeline : prevOrd.timeline }
-              : ord
-          );
+          merged.set(norm, mergeDeliveryRecords(merged.get(norm), ord));
         });
-        setDeliveries(Array.from(merged.values()));
+        const sorted = Array.from(merged.values()).sort(
+          (a, b) => parseOrderTimeMs(b.createdAt) - parseOrderTimeMs(a.createdAt)
+        );
+        setDeliveries(sorted);
       };
 
       let pollOpenInterval: number | undefined;
@@ -2768,81 +2861,101 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (pollOpenInterval) window.clearInterval(pollOpenInterval);
       });
 
-      try {
-        const qTargeted = query(
-          collection(db, 'deliveries'),
-          where('targetCourierId', '==', currentUid),
-          orderBy('createdAt', 'desc'),
-          limit(120)
-        );
-        const qOpen = query(
-          collection(db, 'deliveries'),
-          where('status', '==', 'en_attente'),
-          where('targetCourierId', '==', null),
-          orderBy('createdAt', 'desc'),
-          limit(100)
-        );
-        const qMine = query(
-          collection(db, 'deliveries'),
-          where('courierId', '==', currentUid),
-          orderBy('createdAt', 'desc'),
-          limit(120)
-        );
-        unsubs.push(
-          onSnapshot(
-            qTargeted,
-            (snap) => {
-              pendingMap.clear();
-              snap.docs.forEach((d) => {
-                const mapped = mapFirestoreDeliveryToOrder(d.data(), d.id);
-                if (mapped.status === 'en_attente' && mapped.targetCourierId === currentUid) {
-                  pendingMap.set(mapped.id.replace(/^#/, ''), mapped);
-                }
-              });
-              syncCourierDeliveries();
-            },
-            (err: any) => {
-              if (err?.code === 'permission-denied') {
-                handleFirestoreError(err, OperationType.LIST, 'deliveries');
+      const qTargeted = query(
+        collection(db, 'deliveries'),
+        where('targetCourierId', '==', currentUid),
+        orderBy('createdAt', 'desc'),
+        limit(120)
+      );
+      const qTargetedFallback = query(
+        collection(db, 'deliveries'),
+        where('targetCourierId', '==', currentUid),
+        limit(120)
+      );
+      const qOpen = query(
+        collection(db, 'deliveries'),
+        where('status', '==', 'en_attente'),
+        where('targetCourierId', '==', null),
+        orderBy('createdAt', 'desc'),
+        limit(100)
+      );
+      const qOpenFallback = query(
+        collection(db, 'deliveries'),
+        where('status', '==', 'en_attente'),
+        where('targetCourierId', '==', null),
+        limit(100)
+      );
+      const qMine = query(
+        collection(db, 'deliveries'),
+        where('courierId', '==', currentUid),
+        orderBy('createdAt', 'desc'),
+        limit(120)
+      );
+      const qMineFallback = query(
+        collection(db, 'deliveries'),
+        where('courierId', '==', currentUid),
+        limit(120)
+      );
+      unsubs.push(
+        attachOrderedSnapshotWithFallback(
+          qTargeted,
+          qTargetedFallback,
+          (snap) => {
+            pendingMap.clear();
+            snap.docs.forEach((d: any) => {
+              const mapped = mapFirestoreDeliveryToOrder(d.data(), d.id);
+              if (mapped.status === 'en_attente' && mapped.targetCourierId === currentUid) {
+                pendingMap.set(mapped.id.replace(/^#/, ''), mapped);
               }
-              console.warn('Écouteur livreur offres ciblées:', err?.message || err);
+            });
+            syncCourierDeliveries();
+          },
+          (err: any) => {
+            if (err?.code === 'permission-denied') {
+              handleFirestoreError(err, OperationType.LIST, 'deliveries');
             }
-          ),
-          onSnapshot(
-            qOpen,
-            (snap) => {
-              openMap.clear();
-              snap.docs.forEach((d) => {
-                const mapped = mapFirestoreDeliveryToOrder(d.data(), d.id);
-                if (isVisibleOpenOffer(mapped)) {
-                  openMap.set(mapped.id.replace(/^#/, ''), mapped);
-                }
-              });
-              syncCourierDeliveries();
-            },
-            (err: any) => {
-              console.warn('Écouteur livreur offres ouvertes:', err?.message || err);
-            }
-          ),
-          onSnapshot(
-            qMine,
-            (snap) => {
-              mineMap.clear();
-              snap.docs.forEach((d) => {
-                const mapped = mapFirestoreDeliveryToOrder(d.data(), d.id);
-                mineMap.set(mapped.id.replace(/^#/, ''), mapped);
-              });
-              syncCourierDeliveries();
-            },
-            (err: any) => {
-              if (err?.code === 'permission-denied') {
-                handleFirestoreError(err, OperationType.LIST, 'deliveries');
+            console.warn('Écouteur livreur offres ciblées:', err?.message || err);
+          },
+          'Écouteur livreur offres ciblées'
+        ),
+        attachOrderedSnapshotWithFallback(
+          qOpen,
+          qOpenFallback,
+          (snap) => {
+            openMap.clear();
+            snap.docs.forEach((d: any) => {
+              const mapped = mapFirestoreDeliveryToOrder(d.data(), d.id);
+              if (isVisibleOpenOffer(mapped)) {
+                openMap.set(mapped.id.replace(/^#/, ''), mapped);
               }
-              console.warn('Écouteur livreur my deliveries:', err?.message || err);
+            });
+            syncCourierDeliveries();
+          },
+          (err: any) => {
+            console.warn('Écouteur livreur offres ouvertes:', err?.message || err);
+          },
+          'Écouteur livreur offres ouvertes'
+        ),
+        attachOrderedSnapshotWithFallback(
+          qMine,
+          qMineFallback,
+          (snap) => {
+            mineMap.clear();
+            snap.docs.forEach((d: any) => {
+              const mapped = mapFirestoreDeliveryToOrder(d.data(), d.id);
+              mineMap.set(mapped.id.replace(/^#/, ''), mapped);
+            });
+            syncCourierDeliveries();
+          },
+          (err: any) => {
+            if (err?.code === 'permission-denied') {
+              handleFirestoreError(err, OperationType.LIST, 'deliveries');
             }
-          )
-        );
-      } catch {}
+            console.warn('Écouteur livreur my deliveries:', err?.message || err);
+          },
+          'Écouteur livreur my deliveries'
+        )
+      );
     }
 
     return () => {
@@ -2856,6 +2969,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     if (!firebaseUser || !(firebaseUser.emailVerified || isEmailVerified)) return;
     let isFirstSnapshot = true;
+    let resyncTimer: number | undefined;
     const seenServerIds = new Set<string>();
     const qNotifs = query(
       collection(db, 'notifications'),
@@ -2863,12 +2977,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       orderBy('createdAt', 'desc'),
       limit(80)
     );
-    const unsub = onSnapshot(
+    const qNotifsFallback = query(
+      collection(db, 'notifications'),
+      where('recipientId', '==', firebaseUser.uid),
+      limit(80)
+    );
+    const LIVE_DELIVERY_ALERT_TYPES = new Set([
+      'order_status',
+      'order_accepted',
+      'order_assigned',
+      'pod_validated',
+      'priority_mission',
+      'order_created',
+    ]);
+    const RESYNC_TRIGGER_TYPES = new Set([
+      'order_status',
+      'order_accepted',
+      'order_assigned',
+      'pod_validated',
+      'order_created',
+      'priority_mission',
+    ]);
+
+    const unsub = attachOrderedSnapshotWithFallback(
       qNotifs,
+      qNotifsFallback,
       (snap) => {
-        const remoteList: Array<AppNotification & { _createdAt: number }> = snap.docs.map((d) => {
+        const remoteList: Array<AppNotification & { _createdAt: number }> = snap.docs.map((d: any) => {
           const data = d.data();
-          const createdAtNum = typeof data.createdAt === 'number' ? data.createdAt : 0;
+          const createdAtNum = parseOrderTimeMs(data.createdAt);
           return {
             id: data.id || d.id,
             type: (data.type || 'order_status') as AppNotification['type'],
@@ -2887,15 +3024,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         remoteList.sort((a, b) => b._createdAt - a._createdAt);
 
+        let shouldCatchUpResync = false;
         if (!isFirstSnapshot) {
           remoteList.forEach((n) => {
-            if (!seenServerIds.has(n.id) && !n.isRead && n.senderId === 'system_backend') {
-              triggerRealDeviceAlert(n.title, n.message, n.type, n.orderId);
+            if (!seenServerIds.has(n.id) && !n.isRead && n.senderId !== firebaseUser.uid) {
+              if (LIVE_DELIVERY_ALERT_TYPES.has(n.type)) {
+                triggerRealDeviceAlert(n.title, n.message, n.type, n.orderId);
+                if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+                  showToastRef.current(
+                    `${n.title}${n.message ? ` — ${n.message}` : ''}`,
+                    n.type === 'pod_validated' || n.type === 'order_accepted' ? 'success' : 'info'
+                  );
+                }
+              }
+              if (RESYNC_TRIGGER_TYPES.has(n.type)) {
+                shouldCatchUpResync = true;
+              }
             }
           });
         }
         remoteList.forEach((n) => seenServerIds.add(n.id));
         isFirstSnapshot = false;
+
+        if (shouldCatchUpResync && !resyncTimer) {
+          resyncTimer = window.setTimeout(() => {
+            resyncTimer = undefined;
+            void fetchDeliveriesRef.current();
+          }, 400);
+        }
 
         setNotifications((prev) => {
           const remoteIds = new Set(remoteList.map((r) => r.id));
@@ -2906,10 +3062,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       },
       (err) => {
         console.warn('Écouteur notifications Firestore:', err?.message || err);
-      }
+      },
+      'Écouteur notifications Firestore'
     );
-    return () => unsub();
-  }, [firebaseUser?.uid, firebaseUser?.emailVerified]);
+    return () => {
+      if (resyncTimer) window.clearTimeout(resyncTimer);
+      unsub();
+    };
+  }, [firebaseUser?.uid, firebaseUser?.emailVerified, isEmailVerified]);
 
   // Real-time Firestore listener for logged-in courier/user's own /kyc/{uid} and /users/{uid} (owner-scoped)
   useEffect(() => {
@@ -3225,6 +3385,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const deliveriesRef = React.useRef(deliveries);
   useEffect(() => {
     deliveriesRef.current = deliveries;
+    setSelectedDelivery((prev) => syncSelectedDeliveryWithList(prev, deliveries));
   }, [deliveries]);
 
   const mapPriorityMissionToOrder = (data: any, docId: string): DeliveryOrder => {
@@ -3264,10 +3425,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         prev.forEach((d) => byNormId.set(d.id.replace(/^#/, ''), d));
         remoteDeliveries.forEach((rd) => {
           const norm = rd.id.replace(/^#/, '');
-          const existingOrd = byNormId.get(norm);
-          byNormId.set(norm, existingOrd ? { ...existingOrd, ...rd } : rd);
+          byNormId.set(norm, mergeDeliveryRecords(byNormId.get(norm), rd));
         });
-        const nextList = Array.from(byNormId.values());
+        const nextList = Array.from(byNormId.values()).sort(
+          (a, b) => parseOrderTimeMs(b.createdAt) - parseOrderTimeMs(a.createdAt)
+        );
         activeDeliveries = nextList;
         return nextList;
       });
@@ -3502,41 +3664,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {}
 
     if (!isDirectorModeActive) {
-      try {
-        const unsubDeliveries = onSnapshot(
+      unsubscribers.push(
+        attachOrderedSnapshotWithFallback(
           query(collection(db, 'deliveries'), orderBy('createdAt', 'desc'), limit(200)),
+          query(collection(db, 'deliveries'), limit(200)),
           (snapshot) => {
             if (isDirectorModeActive && currentRoleRef.current === 'vendeur') return;
-            const remoteDeliveries = snapshot.docs.map((d) => mapFirestoreDeliveryToOrder(d.data(), d.id));
+            const remoteDeliveries = snapshot.docs.map((d: any) => mapFirestoreDeliveryToOrder(d.data(), d.id));
             applyRemoteAdminSnapshot([], remoteDeliveries);
           },
-          (err) => appendSyncWarning('Écouteur Admin deliveries', err)
-        );
-        unsubscribers.push(unsubDeliveries);
-      } catch {}
-
-      try {
-        const unsubMissions = onSnapshot(
+          (err) => appendSyncWarning('Écouteur Admin deliveries', err),
+          'Écouteur Admin deliveries'
+        ),
+        attachOrderedSnapshotWithFallback(
           query(collection(db, 'priority_missions'), orderBy('createdAt', 'desc'), limit(200)),
+          query(collection(db, 'priority_missions'), limit(200)),
           (snapshot) => {
             if (isDirectorModeActive && currentRoleRef.current === 'vendeur') return;
-            const remoteMissions = snapshot.docs.map((d) => mapPriorityMissionToOrder(d.data(), d.id));
+            const remoteMissions = snapshot.docs.map((d: any) => mapPriorityMissionToOrder(d.data(), d.id));
             setDeliveries((prev) => {
               const byNormId = new Map<string, DeliveryOrder>();
               prev.forEach((d) => byNormId.set(d.id.replace(/^#/, ''), d));
-              remoteMissions.forEach((pm) => {
+              remoteMissions.forEach((pm: DeliveryOrder) => {
                 const norm = pm.id.replace(/^#/, '');
-                if (!byNormId.has(norm)) {
-                  byNormId.set(norm, pm);
-                }
+                byNormId.set(norm, mergeDeliveryRecords(byNormId.get(norm), pm));
               });
-              return Array.from(byNormId.values());
+              return Array.from(byNormId.values()).sort(
+                (a, b) => parseOrderTimeMs(b.createdAt) - parseOrderTimeMs(a.createdAt)
+              );
             });
           },
-          (err) => appendSyncWarning('Écouteur Admin priority_missions', err)
-        );
-        unsubscribers.push(unsubMissions);
-      } catch {}
+          (err) => appendSyncWarning('Écouteur Admin priority_missions', err),
+          'Écouteur Admin priority_missions'
+        )
+      );
     }
 
     try {

@@ -124,7 +124,7 @@ export interface DeliveryTimelineStep {
   title: string;
   description: string;
   timestamp?: string;
-  status: 'completed' | 'active' | 'pending';
+  status: 'completed' | 'active' | 'pending' | 'failed';
 }
 
 export interface CourierRating {
@@ -251,6 +251,10 @@ export interface DeliveryOrder {
   courierId?: string;
   courierName?: string;
   assignedAt?: string | number;
+  acceptedAt?: string | number;
+  pickedUpAt?: string | number;
+  inTransitAt?: string | number;
+  updatedAt?: string | number;
   courierRating?: CourierRating;
   status: DeliveryStatus;
   statusNote?: string;

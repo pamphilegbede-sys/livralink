@@ -1,4 +1,5 @@
 import { DeliveryOrder, Merchant, Courier, KYCUserRequest } from '../types';
+import { reconcileDeliveryTimeline } from './deliveryStatusSync';
 
 export interface FirestoreUserRecord {
   uid?: string;
@@ -246,7 +247,11 @@ export const mapFirestoreDeliveryToOrder = (data: any, docId: string): DeliveryO
     } : undefined),
     courierId: data.courierId || data.courier?.id || undefined,
     courierName: data.courierName || data.courier?.name || undefined,
-    assignedAt: data.assignedAt || undefined,
+    assignedAt: normalizeDateString(data.assignedAt) || undefined,
+    ...(data.acceptedAt !== undefined ? { acceptedAt: normalizeDateString(data.acceptedAt) || undefined } : {}),
+    ...(data.pickedUpAt !== undefined ? { pickedUpAt: normalizeDateString(data.pickedUpAt) || undefined } : {}),
+    ...(data.inTransitAt !== undefined ? { inTransitAt: normalizeDateString(data.inTransitAt) || undefined } : {}),
+    ...(data.updatedAt !== undefined ? { updatedAt: normalizeDateString(data.updatedAt) || undefined } : {}),
     status: data.status || 'en_attente',
     statusNote: data.statusNote || '',
     createdAt: createdIso,
@@ -255,7 +260,31 @@ export const mapFirestoreDeliveryToOrder = (data: any, docId: string): DeliveryO
     merchantId: data.merchantId,
     merchantEmail: data.merchantEmail,
     merchantStoreName: data.merchantStoreName || data.pickupLocation?.name,
-    timeline: Array.isArray(data.timeline) ? data.timeline : [],
+    timeline: reconcileDeliveryTimeline({
+      status: data.status || 'en_attente',
+      existingTimeline: Array.isArray(data.timeline) ? data.timeline : [],
+      statusNote: data.statusNote || '',
+      courierName: data.courier?.name || data.courierName,
+      dispatchMode:
+        data.dispatchMode === 'direct'
+          ? 'direct'
+          : data.dispatchMode === 'open'
+          ? 'open'
+          : data.dispatchMode === 'auto'
+          ? 'auto'
+          : undefined,
+      dispatchState: data.dispatchState || undefined,
+      createdAt: data.createdAt,
+      assignedAt: data.assignedAt,
+      acceptedAt: data.acceptedAt,
+      pickedUpAt: data.pickedUpAt,
+      inTransitAt: data.inTransitAt,
+      deliveredAt: data.deliveredAt,
+      failedAt: data.failedAt,
+      returnedToVendorAt: data.returnedToVendorAt,
+      returnProof: data.returnProof,
+      updatedAt: data.updatedAt,
+    }),
     podData: data.podData || data.pod,
     ...(data.returnProof ? { returnProof: data.returnProof } : {}),
     ...(data.returnedToVendorAt ? { returnedToVendorAt: normalizeDateString(data.returnedToVendorAt) } : {}),

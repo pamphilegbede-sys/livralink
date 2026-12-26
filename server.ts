@@ -14,6 +14,7 @@ import {
   getAssignedCourierIdFromOrder,
   P0FirestoreLike,
 } from './src/server/p0Security';
+import { reconcileDeliveryTimeline } from './src/utils/deliveryStatusSync';
 import {
   createNodemailerTransportFromConfig,
   createP1EmailAndConfigService,
@@ -6871,6 +6872,17 @@ app.post('/api/admin/deliveries/:orderId/assign', requireVerifiedUser as any, as
         assignedAt: nowIso,
         updatedAt: nowIso,
         statusNote: `Assignée à ${courierName}`,
+        timeline: reconcileDeliveryTimeline({
+          status: 'assignee',
+          existingTimeline: Array.isArray(deliveryData.timeline) ? deliveryData.timeline : [],
+          statusNote: `Assignée à ${courierName}`,
+          courierName,
+          dispatchMode: deliveryData.dispatchMode,
+          dispatchState: 'assigned',
+          createdAt: deliveryData.createdAt,
+          assignedAt: nowIso,
+          updatedAt: nowIso,
+        }),
       });
 
       tx.update(courierRef, {
@@ -8772,29 +8784,16 @@ app.post('/api/deliveries', requireVerifiedUser as any, async (req: Authenticate
       otpRequired: true,
       otpGeneratedAt: nowTime,
       estimatedArrival: `Dans ~${Math.max(10, Math.round((validatedRoute.distanceKm / 25) * 60 + 5))} min`,
-      timeline: [
-        { id: 't1', stepNumber: 1, title: 'Commande créée', description: 'Enregistrée avec succès (tarif certifié serveur)', timestamp: 'Maintenant', status: 'completed' },
-        {
-          id: 't2',
-          stepNumber: 2,
-          title: courierSummary ? 'Livreur assigné' : 'Attribution intelligente GPS',
-          description: courierSummary
-            ? `Attribuée à ${courierSummary.name}`
-            : 'Recherche du livreur préféré ou du coursier actif le plus proche du point de collecte',
-          timestamp: 'Maintenant',
-          status: 'completed',
-        },
-        {
-          id: 't3',
-          stepNumber: 3,
-          title: courierSummary ? 'Mission acceptée' : 'Proposition séquentielle en cours',
-          description: courierSummary ? 'En attente de prise en charge' : 'En attente de réponse du livreur ciblé',
-          status: 'active',
-        },
-        { id: 't4', stepNumber: 4, title: 'Colis récupéré', description: 'Point de collecte boutique', status: 'pending' },
-        { id: 't5', stepNumber: 5, title: 'En cours de livraison', description: 'En transit vers client', status: 'pending' },
-        { id: 't6', stepNumber: 6, title: 'Preuve de livraison (POD)', description: 'Validation obligatoire : Code OTP + Photo en direct + Signature tactile', status: 'pending' },
-      ],
+      timeline: reconcileDeliveryTimeline({
+        status: initialStatus,
+        statusNote,
+        courierName: courierSummary?.name,
+        dispatchMode: resolvedDispatchMode,
+        dispatchState: courierSummary ? 'assigned' : (resolvedDispatchMode === 'open' ? 'open' : 'searching'),
+        createdAt: nowEpoch,
+        ...(courierSummary ? { assignedAt: nowEpoch } : {}),
+        updatedAt: nowEpoch,
+      }),
     };
 
     const batch = activeDb.batch();
@@ -9067,7 +9066,7 @@ app.patch('/api/deliveries/:orderId', requireVerifiedUser as any, async (req: Au
     }
 
     let adminStatusChanged = false;
-    let requestedAdminStatus: string | undefined;
+    let requestedAdminStatus: 'en_attente' | 'assignee' | 'acceptee' | 'colis_recupere' | 'en_cours' | 'echec' | 'retourne_vendeur' | undefined;
     if (isAdmin && typeof body.status === 'string' && body.status !== orderData.status) {
       if (!['en_attente', 'assignee', 'acceptee', 'colis_recupere', 'en_cours', 'echec', 'retourne_vendeur'].includes(body.status)) {
         return res.status(400).json({
@@ -9180,6 +9179,30 @@ app.patch('/api/deliveries/:orderId', requireVerifiedUser as any, async (req: Au
     }
     if (isAdmin && typeof body.statusNote === 'string') {
       patch.statusNote = body.statusNote.trim().slice(0, 300);
+    }
+    if (adminStatusChanged && requestedAdminStatus) {
+      if (requestedAdminStatus === 'colis_recupere') patch.pickedUpAt = nowEpoch;
+      if (requestedAdminStatus === 'en_cours') patch.inTransitAt = nowEpoch;
+      if (requestedAdminStatus === 'echec') patch.failedAt = nowEpoch;
+      if (requestedAdminStatus === 'retourne_vendeur') patch.returnedToVendorAt = nowEpoch;
+      patch.timeline = reconcileDeliveryTimeline({
+        status: requestedAdminStatus,
+        existingTimeline: Array.isArray(orderData.timeline) ? orderData.timeline : [],
+        statusNote: patch.statusNote || orderData.statusNote,
+        courierName: orderData.courier?.name || orderData.courierName,
+        dispatchMode: orderData.dispatchMode,
+        dispatchState: orderData.dispatchState,
+        createdAt: orderData.createdAt,
+        assignedAt: orderData.assignedAt,
+        acceptedAt: orderData.acceptedAt,
+        pickedUpAt: patch.pickedUpAt ?? orderData.pickedUpAt,
+        inTransitAt: patch.inTransitAt ?? orderData.inTransitAt,
+        deliveredAt: orderData.deliveredAt,
+        failedAt: patch.failedAt ?? orderData.failedAt,
+        returnedToVendorAt: patch.returnedToVendorAt ?? orderData.returnedToVendorAt,
+        returnProof: orderData.returnProof,
+        updatedAt: nowEpoch,
+      });
     }
 
     const missionRef = activeDb.collection('priority_missions').doc(cleanDocId);

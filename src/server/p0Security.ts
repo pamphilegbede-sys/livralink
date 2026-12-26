@@ -13,6 +13,7 @@ import {
   getCommissionDebitTxId,
   getDebtDocId,
 } from './commissionWalletService';
+import { reconcileDeliveryTimeline } from '../utils/deliveryStatusSync';
 
 export interface P0DocumentSnapshot {
   exists: boolean;
@@ -1531,6 +1532,21 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         podData,
         deliveredAt: now,
         updatedAt: now,
+        timeline: reconcileDeliveryTimeline({
+          status: 'livree',
+          existingTimeline: Array.isArray(deliveryData.timeline) ? deliveryData.timeline : [],
+          statusNote,
+          courierName: deliveryData.courier?.name || deliveryData.courierName,
+          dispatchMode: deliveryData.dispatchMode,
+          dispatchState: deliveryData.dispatchState,
+          createdAt: deliveryData.createdAt,
+          assignedAt: deliveryData.assignedAt,
+          acceptedAt: deliveryData.acceptedAt,
+          pickedUpAt: deliveryData.pickedUpAt,
+          inTransitAt: deliveryData.inTransitAt,
+          deliveredAt: now,
+          updatedAt: now,
+        }),
         ...(confirmedRemunerationSnapshot ? { remunerationSnapshot: confirmedRemunerationSnapshot } : {}),
         ...(confirmedCommissionSnapshot ? { commissionSnapshot: confirmedCommissionSnapshot } : {}),
         commissionApplied,

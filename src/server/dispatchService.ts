@@ -28,6 +28,7 @@ import {
   resolveCourierMaxActiveParcels,
   validateBatchCorridorCompatibility,
 } from '../utils/corridorBatchEngine';
+import { reconcileDeliveryTimeline } from '../utils/deliveryStatusSync';
 
 export interface DispatchActionError extends Error {
   statusCode: number;
@@ -481,7 +482,7 @@ export function buildAcceptedVendorNotification(params: {
       message: `${courierName} a accepté votre course ${orderDisplayId} et prend en charge la collecte.`,
       orderId: orderDisplayId,
       orderDocId,
-      actionView: 'vendeur-tracking',
+      actionView: 'vendeur_tracking',
       isRead: false,
       read: false,
       createdAt: nowMs,
@@ -1229,6 +1230,21 @@ export async function respondToDeliveryOffer(
         statusNote: resolvedTourId
           ? `Acceptée en tournée (${combinedTourGeometries.length} colis) par ${courierSnapshot.name}`
           : `Acceptée par ${courierSnapshot.name}${delivery.targetIsPreferred ? ' (Livreur préféré)' : ''}`,
+        acceptedAt: nowIso,
+        timeline: reconcileDeliveryTimeline({
+          status: 'assignee',
+          existingTimeline: Array.isArray(delivery.timeline) ? delivery.timeline : [],
+          statusNote: resolvedTourId
+            ? `Acceptée en tournée (${combinedTourGeometries.length} colis) par ${courierSnapshot.name}`
+            : `Acceptée par ${courierSnapshot.name}${delivery.targetIsPreferred ? ' (Livreur préféré)' : ''}`,
+          courierName: courierSnapshot.name,
+          dispatchMode: delivery.dispatchMode,
+          dispatchState: 'assigned',
+          createdAt: delivery.createdAt,
+          assignedAt: nowIso,
+          acceptedAt: nowIso,
+          updatedAt: nowIso,
+        }),
       });
 
       if (resolvedTourId && tourSummary) {
@@ -2119,10 +2135,29 @@ export async function updateCourierDeliveryStatus(
       status: nextStatus,
       statusNote: cleanNote,
       ...(nextStatus === 'colis_recupere' ? { pickedUpAt: nowIso } : {}),
+      ...(nextStatus === 'en_cours' ? { inTransitAt: nowIso } : {}),
       ...(nextStatus === 'echec' ? { failedAt: nowIso } : {}),
       ...(nextStatus === 'retourne_vendeur' && builtReturnProof
         ? { returnProof: builtReturnProof, returnedToVendorAt: nowIso }
         : {}),
+      timeline: reconcileDeliveryTimeline({
+        status: nextStatus,
+        existingTimeline: Array.isArray(delivery.timeline) ? delivery.timeline : [],
+        statusNote: cleanNote,
+        courierName: delivery.courier?.name || delivery.courierName || courierData.fullName || courierData.name,
+        dispatchMode: delivery.dispatchMode,
+        dispatchState: delivery.dispatchState,
+        createdAt: delivery.createdAt,
+        assignedAt: delivery.assignedAt,
+        acceptedAt: delivery.acceptedAt,
+        pickedUpAt: nextStatus === 'colis_recupere' ? nowIso : delivery.pickedUpAt,
+        inTransitAt: nextStatus === 'en_cours' ? nowIso : delivery.inTransitAt,
+        deliveredAt: delivery.deliveredAt,
+        failedAt: nextStatus === 'echec' ? nowIso : delivery.failedAt,
+        returnedToVendorAt: nextStatus === 'retourne_vendeur' ? nowIso : delivery.returnedToVendorAt,
+        returnProof: builtReturnProof || delivery.returnProof,
+        updatedAt: nowIso,
+      }),
       updatedAt: nowIso,
     });
 
@@ -2177,6 +2212,7 @@ export async function updateCourierDeliveryStatus(
         title: titleMap[nextStatus],
         message: `${orderDisplayId} : ${cleanNote}`,
         orderId: orderDisplayId,
+        orderDocId,
         actionView: 'vendeur_tracking',
         isRead: false,
         read: false,
