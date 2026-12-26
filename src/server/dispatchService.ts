@@ -1779,8 +1779,13 @@ export async function updateCourierAvailabilityAndGps(
   if (!roleCheck.allowed) {
     throw makeDispatchError(403, 'ROLE_NOT_COURIER', 'Seul un livreur peut mettre à jour sa disponibilité.');
   }
-  if (userData.status === 'suspendu') {
-    throw makeDispatchError(403, 'COURIER_SUSPENDED', 'Compte livreur suspendu.');
+  if (
+    userData.status === 'suspendu' ||
+    userData.accountStatus === 'suspendu' ||
+    userData.accountStatus === 'bloque' ||
+    userData.accountStatus === 'inactif'
+  ) {
+    throw makeDispatchError(403, 'COURIER_SUSPENDED', 'Compte livreur suspendu ou inactif.');
   }
 
   const nowIso = new Date(nowMs).toISOString();
@@ -1790,6 +1795,39 @@ export async function updateCourierAvailabilityAndGps(
     updatedAt: nowIso,
   };
 
+  const hasValidGps = isValidGpsCoordinate(lat, lng);
+  const wantsStatusMutation =
+    status === 'en_ligne' || status === 'hors_ligne' || typeof isAvailable === 'boolean';
+
+  // Fetch assigned deliveries at most once when checking stale 'en_course' OR propagating live GPS
+  let assignedDocs: Array<{ id: string; data: any }> = [];
+  if (hasValidGps || (userData.status === 'en_course' && wantsStatusMutation)) {
+    try {
+      const deliveriesCol = activeDb.collection('deliveries');
+      let assignedQuery: any =
+        typeof deliveriesCol.where === 'function'
+          ? deliveriesCol.where('courierId', '==', courierUid)
+          : deliveriesCol;
+      if (typeof assignedQuery?.limit === 'function') {
+        assignedQuery = assignedQuery.limit(50);
+      }
+      const assignedSnap = await assignedQuery.get();
+      const rawDocs = Array.isArray(assignedSnap?.docs) ? assignedSnap.docs : [];
+      assignedDocs = rawDocs.map((docSnap: any) => ({
+        id: docSnap.id,
+        data: (typeof docSnap.data === 'function' ? docSnap.data() : docSnap.data) || {},
+      }));
+    } catch {}
+  }
+
+  const activeAssignedDocs = assignedDocs.filter(
+    (entry) =>
+      getAssignedCourierIdFromOrder(entry.data) === courierUid &&
+      isNonTerminalOrderStatus(entry.data.status)
+  );
+  const hasActiveDelivery = activeAssignedDocs.length > 0;
+  let staleEnCourseReleased = false;
+
   if (userData.status !== 'en_course') {
     if (status === 'en_ligne' || status === 'hors_ligne') {
       updatePayload.status = status;
@@ -1798,11 +1836,23 @@ export async function updateCourierAvailabilityAndGps(
       updatePayload.isAvailable = isAvailable;
       updatePayload.status = isAvailable ? 'en_ligne' : 'hors_ligne';
     }
-  } else if (typeof isAvailable === 'boolean') {
-    updatePayload.isAvailable = false;
+  } else if (wantsStatusMutation) {
+    if (!hasActiveDelivery) {
+      // Auto-heal phantom 'en_course' status when no active non-terminal delivery remains
+      staleEnCourseReleased = true;
+      if (status === 'en_ligne' || status === 'hors_ligne') {
+        updatePayload.status = status;
+        updatePayload.isAvailable = isAvailable !== undefined ? Boolean(isAvailable) : status === 'en_ligne';
+      } else {
+        updatePayload.isAvailable = Boolean(isAvailable);
+        updatePayload.status = isAvailable ? 'en_ligne' : 'hors_ligne';
+      }
+    } else {
+      updatePayload.isAvailable = false;
+    }
   }
 
-  if (isValidGpsCoordinate(lat, lng)) {
+  if (hasValidGps) {
     updatePayload.locationLat = lat;
     updatePayload.locationLng = lng;
     updatePayload.gpsCoordinates = `${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)}`;
@@ -1821,35 +1871,20 @@ export async function updateCourierAvailabilityAndGps(
 
   // Propagate live courier GPS coordinates to all active non-terminal assigned deliveries
   const updatedDeliveryIds: string[] = [];
-  if (isValidGpsCoordinate(lat, lng)) {
-    try {
-      const deliveriesCol = activeDb.collection('deliveries');
-      let assignedQuery: any =
-        typeof deliveriesCol.where === 'function'
-          ? deliveriesCol.where('courierId', '==', courierUid)
-          : deliveriesCol;
-      if (typeof assignedQuery?.limit === 'function') {
-        assignedQuery = assignedQuery.limit(50);
-      }
-      const assignedSnap = await assignedQuery.get();
-      const docs = Array.isArray(assignedSnap?.docs) ? assignedSnap.docs : [];
-      for (const docSnap of docs) {
-        const d = (typeof docSnap.data === 'function' ? docSnap.data() : docSnap.data) || {};
-        const docCourierId = getAssignedCourierIdFromOrder(d);
-        if (docCourierId === courierUid && isNonTerminalOrderStatus(d.status)) {
-          await deliveriesCol.doc(docSnap.id).set(
-            {
-              courierLat: lat,
-              courierLng: lng,
-              courierLocationUpdatedAt: nowIso,
-              updatedAt: nowIso,
-            },
-            { merge: true }
-          ).catch(() => {});
-          updatedDeliveryIds.push(docSnap.id);
-        }
-      }
-    } catch {}
+  if (hasValidGps && activeAssignedDocs.length > 0) {
+    const deliveriesCol = activeDb.collection('deliveries');
+    for (const entry of activeAssignedDocs) {
+      await deliveriesCol.doc(entry.id).set(
+        {
+          courierLat: lat,
+          courierLng: lng,
+          courierLocationUpdatedAt: nowIso,
+          updatedAt: nowIso,
+        },
+        { merge: true }
+      ).catch(() => {});
+      updatedDeliveryIds.push(entry.id);
+    }
   }
 
   // If courier just went offline/unavailable, advance any pending offer currently waiting on them
@@ -1902,6 +1937,9 @@ export async function updateCourierAvailabilityAndGps(
     statusChanged,
     availabilityChanged,
     zoneChanged,
+    hasActiveDelivery,
+    activeDeliveryCount: activeAssignedDocs.length,
+    staleEnCourseReleased,
     locationLat: updatePayload.locationLat ?? userData.locationLat,
     locationLng: updatePayload.locationLng ?? userData.locationLng,
     locationUpdatedAt: updatePayload.locationUpdatedAt ?? userData.locationUpdatedAt,

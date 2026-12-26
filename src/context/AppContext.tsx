@@ -3264,14 +3264,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }));
       }
 
-      if (userData.role === 'livreur') {
-        const isServerAvail = userData.isAvailable !== false && userData.status !== 'hors_ligne' && userData.status !== 'suspendu';
-        setCourierSettings((prev) => ({
-          ...prev,
-          isAvailable: (userData.isKycVerified === true || userData.kycStatus === 'valide') ? isServerAvail : false,
-          acceptsBatchTours: typeof userData.acceptsBatchTours === 'boolean' ? userData.acceptsBatchTours : prev.acceptsBatchTours,
-          maxActiveParcels: typeof userData.maxActiveParcels === 'number' ? userData.maxActiveParcels : prev.maxActiveParcels,
-        }));
+      const rawRoleNorm = String(userData.role || '').trim().toLowerCase();
+      const isCourierUserDoc =
+        rawRoleNorm === 'livreur' ||
+        rawRoleNorm === 'coursier' ||
+        rawRoleNorm === 'courier' ||
+        rawRoleNorm === 'driver';
+      const isKycApprovedNow =
+        userData.isKycVerified === true ||
+        userData.kycStatus === 'valide' ||
+        latestKycDocStatus === 'valide';
+
+      if (isCourierUserDoc) {
+        const isServerAvail =
+          userData.isAvailable !== false &&
+          userData.status !== 'hors_ligne' &&
+          userData.status !== 'suspendu' &&
+          userData.accountStatus !== 'suspendu' &&
+          userData.accountStatus !== 'bloque' &&
+          userData.accountStatus !== 'inactif';
+        setCourierSettings((prev) => {
+          const next = {
+            ...prev,
+            isAvailable: isKycApprovedNow ? isServerAvail : false,
+            ...(isKycApprovedNow ? { isKycVerified: true, kycStatus: 'valide' as const } : {}),
+            acceptsBatchTours: typeof userData.acceptsBatchTours === 'boolean' ? userData.acceptsBatchTours : prev.acceptsBatchTours,
+            maxActiveParcels: typeof userData.maxActiveParcels === 'number' ? userData.maxActiveParcels : prev.maxActiveParcels,
+          };
+          try {
+            localStorage.setItem(`livralink_courier_settings_${uid}`, JSON.stringify(next));
+          } catch {}
+          return next;
+        });
         setCouriers((prev) =>
           prev.map((c) =>
             c.id === uid
@@ -5898,10 +5922,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return updated;
     });
 
+    let effectiveTurningOn = turningOn;
+    let releasedStaleEnCourse = false;
+
     if (auth.currentUser && auth.currentUser.emailVerified) {
       const uid = auth.currentUser.uid;
       let syncedViaBackend = false;
       let explicitServerRejection = false;
+      let serverErrorMessage: string | null = null;
+      let serverKeptOfflineWhileTurningOn = false;
+      let serverReturnedStatus: string | null = null;
       try {
         const token = await auth.currentUser.getIdToken();
         const res = await fetch('/api/couriers/availability', {
@@ -5922,10 +5952,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               : {}),
           }),
         });
+        const responseJson = await res.json().catch(() => null);
         if (res.ok) {
           syncedViaBackend = true;
+          serverReturnedStatus = typeof responseJson?.status === 'string' ? responseJson.status : null;
+          releasedStaleEnCourse = Boolean(responseJson?.staleEnCourseReleased);
+          if (typeof responseJson?.isAvailable === 'boolean') {
+            effectiveTurningOn = responseJson.isAvailable;
+            if (turningOn && !responseJson.isAvailable) {
+              serverKeptOfflineWhileTurningOn = true;
+            }
+            setCourierSettings((prev) => {
+              const synced = { ...prev, isAvailable: responseJson.isAvailable };
+              if (activeUid) {
+                try {
+                  localStorage.setItem(`livralink_courier_settings_${activeUid}`, JSON.stringify(synced));
+                } catch {}
+              }
+              return synced;
+            });
+          }
         } else if (res.status >= 400 && res.status < 500) {
           explicitServerRejection = true;
+          if (typeof responseJson?.error === 'string' && responseJson.error.trim()) {
+            serverErrorMessage = responseJson.error.trim();
+          }
         }
       } catch {}
 
@@ -5951,7 +6002,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       if (!syncedViaBackend && explicitServerRejection) {
-        // Optimistic UI Rollback when server rejects transition (e.g., KYC/account lock)
+        // Optimistic UI Rollback when server rejects transition (e.g., KYC/account suspension)
         setCourierSettings((prev) => {
           const rolledBack = { ...prev, isAvailable: previousAvailability };
           if (activeUid) {
@@ -5961,22 +6012,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
           return rolledBack;
         });
-        showToast('Impossible de modifier votre disponibilité pour le moment (vérifiez votre statut KYC).', 'error');
+        showToast(
+          serverErrorMessage ||
+            'Impossible de modifier votre disponibilité pour le moment (vérifiez votre statut KYC).',
+          'error'
+        );
+        return;
+      }
+
+      if (serverKeptOfflineWhileTurningOn) {
+        showToast(
+          serverReturnedStatus === 'en_course'
+            ? 'Passage en ligne impossible : une livraison active est encore en cours sur votre compte. Clôturez-la pour redevenir disponible.'
+            : 'Le serveur a maintenu votre compte en pause. Vérifiez le statut de votre compte auprès de l’administrateur.',
+          'error'
+        );
         return;
       }
     }
 
-    if (!turningOn && priorityMissionAlert) {
+    if (!effectiveTurningOn && priorityMissionAlert) {
       setPriorityMissionAlert(null);
     }
 
     showToast(
-      turningOn
-        ? capturedCoords
+      effectiveTurningOn
+        ? releasedStaleEnCourse
+          ? 'Statut précédent réinitialisé automatiquement : vous êtes désormais EN LIGNE.'
+          : capturedCoords
           ? 'En ligne avec position GPS active pour les propositions de proximité.'
           : 'Vous êtes EN LIGNE. Activez le GPS pour recevoir les propositions par proximité.'
         : 'Vous êtes passé EN PAUSE / HORS-LIGNE.',
-      turningOn ? 'success' : 'info'
+      effectiveTurningOn ? 'success' : 'info'
     );
   };
 
