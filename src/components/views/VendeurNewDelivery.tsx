@@ -21,6 +21,7 @@ import {
   matchBeninCommuneFromLocation,
   type SelectedMapLocation,
 } from '../../utils/locationSync';
+import { resolveOrderPaymentBreakdown } from '../../utils/paymentModes';
 
 import {
   rankDispatchCandidates,
@@ -145,7 +146,7 @@ export const VendeurNewDelivery: React.FC = () => {
   const [vehicleCategory, setVehicleCategory] = useState<'moto' | 'tricycle' | 'voiture' | 'camionnette'>('moto');
   const [promoCode, setPromoCode] = useState('');
   const [codAmount, setCodAmount] = useState<number | ''>('');
-  const [customerPaymentMode, setCustomerPaymentMode] = useState<'cash_on_delivery' | 'online'>('cash_on_delivery');
+  const [customerPaymentMode, setCustomerPaymentMode] = useState<'cash_on_delivery' | 'delivery_fee_online' | 'full_online'>('cash_on_delivery');
 
   // Pré-remplissage sécurisé lors d'une duplication de course existante du vendeur
   useEffect(() => {
@@ -1626,52 +1627,133 @@ export const VendeurNewDelivery: React.FC = () => {
                       />
                     </div>
 
-                    {/* Synthèse Tarification */}
-                    <div className="pt-2 border-t border-blue-200/60 dark:border-blue-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-xs">
-                      <div className="text-slate-600 dark:text-slate-300">
-                        <span>Frais de livraison : <strong className="font-mono text-slate-900 dark:text-white">{deliveryFee.toLocaleString('fr-FR')} FCFA</strong></span>
-                      </div>
-                      <div className="text-blue-900 dark:text-blue-200 font-extrabold text-xs sm:text-sm">
-                        Total à percevoir client : <strong className="font-mono">{totalClient.toLocaleString('fr-FR')} FCFA</strong>
-                      </div>
-                    </div>
+                    {/* Synthèse Tarification & Répartition selon l'option choisie */}
+                    {(() => {
+                      const numericCodPreview = typeof codAmount === 'number' ? codAmount : 0;
+                      const breakdown = resolveOrderPaymentBreakdown({
+                        customerPaymentMode,
+                        itemValueCOD: numericCodPreview,
+                        deliveryFee,
+                      });
+                      return (
+                        <>
+                          <div className="pt-2 border-t border-blue-200/60 dark:border-blue-800/60 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                            <div className="bg-white/80 dark:bg-slate-800/80 rounded-xl p-2.5 border border-blue-100 dark:border-blue-900/50">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
+                                À payer via SasPay
+                              </span>
+                              <strong className="font-mono text-sm text-blue-700 dark:text-blue-300">
+                                {breakdown.onlinePayableFCFA.toLocaleString('fr-FR')} FCFA
+                              </strong>
+                            </div>
+                            <div className="bg-white/80 dark:bg-slate-800/80 rounded-xl p-2.5 border border-blue-100 dark:border-blue-900/50">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
+                                À encaisser par le livreur
+                              </span>
+                              <strong className="font-mono text-sm text-emerald-700 dark:text-emerald-300">
+                                {breakdown.cashToCollectByCourierFCFA.toLocaleString('fr-FR')} FCFA
+                              </strong>
+                            </div>
+                            <div className="bg-white/80 dark:bg-slate-800/80 rounded-xl p-2.5 border border-blue-100 dark:border-blue-900/50">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
+                                Frais de livraison
+                              </span>
+                              <strong className="font-mono text-sm text-slate-900 dark:text-white">
+                                {deliveryFee.toLocaleString('fr-FR')} FCFA
+                              </strong>
+                            </div>
+                          </div>
 
-                    {/* Mode de paiement client */}
-                    <div className="pt-3 border-t border-blue-200/60 dark:border-blue-800/60 space-y-2">
-                      <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block">
-                        Mode de paiement choisi par le client
-                      </span>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setCustomerPaymentMode('cash_on_delivery')}
-                          className={`p-2.5 rounded-xl border text-left text-xs font-bold transition-colors cursor-pointer ${
-                            customerPaymentMode === 'cash_on_delivery'
-                              ? 'bg-blue-600 text-white border-blue-600'
-                              : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-300'
-                          }`}
-                        >
-                          <div>Paiement physique au livreur</div>
-                          <div className={`text-[10px] font-normal mt-0.5 ${customerPaymentMode === 'cash_on_delivery' ? 'text-blue-100' : 'text-slate-500'}`}>
-                            Espèces ou Mobile Money à la remise
+                          {/* 3 Options de paiement client */}
+                          <div className="pt-3 border-t border-blue-200/60 dark:border-blue-800/60 space-y-2.5">
+                            <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block">
+                              Option de paiement du client (LivraLink &amp; SasPay)
+                            </span>
+                            <div className="grid grid-cols-1 gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setCustomerPaymentMode('cash_on_delivery')}
+                                className={`p-3 rounded-xl border text-left text-xs transition-colors cursor-pointer ${
+                                  customerPaymentMode === 'cash_on_delivery'
+                                    ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-300'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2 font-bold">
+                                  <span>Option 1 · Main à main (Produit + Livraison)</span>
+                                  <span className="font-mono text-[11px] shrink-0">
+                                    {(numericCodPreview + deliveryFee).toLocaleString('fr-FR')} F au livreur
+                                  </span>
+                                </div>
+                                <div className={`text-[10px] font-normal mt-1 ${customerPaymentMode === 'cash_on_delivery' ? 'text-blue-100' : 'text-slate-500 dark:text-slate-400'}`}>
+                                  Le client règle tout en main à main au livreur ; le livreur s&apos;acquitte ensuite de la commission LivraLink.
+                                </div>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => setCustomerPaymentMode('delivery_fee_online')}
+                                className={`p-3 rounded-xl border text-left text-xs transition-colors cursor-pointer ${
+                                  customerPaymentMode === 'delivery_fee_online'
+                                    ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-300'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2 font-bold">
+                                  <span>Option 2 · Livraison seule en ligne (SasPay)</span>
+                                  <span className="font-mono text-[11px] shrink-0">
+                                    {deliveryFee.toLocaleString('fr-FR')} F en ligne
+                                  </span>
+                                </div>
+                                <div className={`text-[10px] font-normal mt-1 ${customerPaymentMode === 'delivery_fee_online' ? 'text-blue-100' : 'text-slate-500 dark:text-slate-400'}`}>
+                                  Produit réglé au vendeur hors LivraLink. Le client paie uniquement la livraison via SasPay ; commission déduite automatiquement après confirmation (0 dette livreur).
+                                </div>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => setCustomerPaymentMode('full_online')}
+                                className={`p-3 rounded-xl border text-left text-xs transition-colors cursor-pointer ${
+                                  customerPaymentMode === 'full_online'
+                                    ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-300'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2 font-bold">
+                                  <span>Option 3 · Tout payer en ligne (Produit + Livraison)</span>
+                                  <span className="font-mono text-[11px] shrink-0">
+                                    {(numericCodPreview + deliveryFee).toLocaleString('fr-FR')} F en ligne
+                                  </span>
+                                </div>
+                                <div className={`text-[10px] font-normal mt-1 ${customerPaymentMode === 'full_online' ? 'text-blue-100' : 'text-slate-500 dark:text-slate-400'}`}>
+                                  Paiement intégral via SasPay. Après confirmation de livraison, la commission est déduite et le prix produit ({numericCodPreview.toLocaleString('fr-FR')} F) est crédité dans votre portefeuille vendeur.
+                                </div>
+                              </button>
+                            </div>
+
+                            {customerPaymentMode !== 'cash_on_delivery' && (
+                              <div className="rounded-xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 px-3 py-2 text-[11px] text-emerald-900 dark:text-emerald-200 space-y-1">
+                                <div className="font-bold">
+                                  Moyens acceptés via SasPay (selon activation du compte marchand)
+                                </div>
+                                <div className="text-[10px] opacity-90">
+                                  MTN MoMo · Moov Money · Celtiis Cash · Carte bancaire (XOF)
+                                </div>
+                                {customerPaymentMode === 'delivery_fee_online' ? (
+                                  <div className="text-[10px] font-semibold text-amber-800 dark:text-amber-300">
+                                    Rappel : le produit ({numericCodPreview.toLocaleString('fr-FR')} FCFA) est payé directement au vendeur hors LivraLink.
+                                  </div>
+                                ) : (
+                                  <div className="text-[10px] font-semibold text-emerald-800 dark:text-emerald-300">
+                                    Montant produit reversé au portefeuille vendeur après POD : {numericCodPreview.toLocaleString('fr-FR')} FCFA
+                                  </div>
+                                )}
+                              </div>
+                            )}
                           </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setCustomerPaymentMode('online')}
-                          className={`p-2.5 rounded-xl border text-left text-xs font-bold transition-colors cursor-pointer ${
-                            customerPaymentMode === 'online'
-                              ? 'bg-blue-600 text-white border-blue-600'
-                              : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-300'
-                          }`}
-                        >
-                          <div>Paiement en ligne</div>
-                          <div className={`text-[10px] font-normal mt-0.5 ${customerPaymentMode === 'online' ? 'text-blue-100' : 'text-slate-500'}`}>
-                            Règlement sécurisé via SasPay (Bénin · XOF)
-                          </div>
-                        </button>
-                      </div>
-                    </div>
+                        </>
+                      );
+                    })()}
                   </div>
                 </div>
 

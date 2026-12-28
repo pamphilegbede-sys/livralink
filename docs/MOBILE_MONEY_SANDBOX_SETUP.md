@@ -33,12 +33,18 @@ Tableau de bord marchand : https://app.saspay.me/
 - `transaction.cancelled` : mise à jour vers annulé après vérification S2S
 
 URL webhook à déclarer dans SasPay :
-`https://<votre-domaine>/api/webhooks/mobile-money`
+- URL principale : `https://<votre-domaine>/api/webhooks/saspay`
+- Alias historique compatible : `https://<votre-domaine>/api/webhooks/mobile-money`
 
-### Isolation PAYIN / PAYOUT
-- Les encaissements (PAYIN) pour les commandes clients en ligne et les recharges du portefeuille prépayé de commissions livreurs passent par SasPay `POST /api/v1/checkout-sessions/`.
-- Cet endpoint ne documentant pas d'en-tête `Idempotency-Key`, LivraLink verrouille la création de session via une transaction Firestore (`payment_sessions` et `commission_topups`).
-- Les paiements sortants (PAYOUT) via `POST /payouts/initialize/` exigent une **liste blanche IP marchand** chez SasPay (`403 ip_not_whitelisted`). Ils restent volontairement bloqués (`PAYOUT_REQUIRES_IP_WHITELIST`) jusqu'à activation et validation dédiée.
+### Isolation stricte PAYIN / PAYOUT
+- Les encaissements (PAYIN) pour les commandes clients en ligne et les recharges du portefeuille prépayé de commissions livreurs passent par SasPay `POST /api/v1/checkout-sessions/`, pilotés exclusivement par la configuration SasPay (`evaluateSasPayConfig(env)`), indépendamment de `PAYOUT_PROVIDER_MODE`.
+- Cet endpoint ne documentant pas d'en-tête `Idempotency-Key`, LivraLink verrouille la création de session via une transaction Firestore (`payment_sessions` / `pslock_*` et `commission_topups`).
+- En cas d'absence de `data.transaction` lors de la création, LivraLink conserve `providerTransactionId = undefined` et vérifie via `GET /api/v1/checkout-sessions/{sessionId}/status/` si nécessaire, sans confondre `sessionId` et `transactionId`.
+- Les paiements sortants (PAYOUT) via `POST /payouts/initialize/` exigent une **liste blanche IP marchand** chez SasPay (`403 ip_not_whitelisted`). Ils restent volontairement isolés et bloqués (`PAYOUT_REQUIRES_IP_WHITELIST`) jusqu'à activation et validation dédiée.
+
+### Règlement marchand & Remboursements manuels vérifiés
+- Tant qu'aucune API de règlement SasPay automatique n'est confirmée, les fonds encaissés en ligne passent d'abord en `pending_settlement` (`psp_settlement_tracking`). Les retraits sont bloqués (`409 UNSETTLED_FUNDS`) tant qu'un lot de règlement (`POST /api/admin/settlements`) n'a pas confirmé les fonds `settled_available`.
+- Tant qu'aucune API Refund SasPay n'est confirmée, les remboursements suivent le workflow manuel vérifié (`POST /api/admin/refunds/request`, puis `complete` avec référence externe unique et justificatif vérifié, ou `fail`).
 
 ### Tarifs dynamiques
 Ne jamais coder en dur des taux de frais exemples. Utilisez la route admin `GET /api/admin/saspay/rates` (qui interroge `GET /api/v1/pricing/my-rates/`) et respectez le `fee_charge_mode` retourné (`ADD_ON` ou `DEDUCTED`).
@@ -55,9 +61,12 @@ L'intégration exécutable FedaPay (API, création/vérification S2S, webhooks, 
 
 ## 4. Liste de vérification avant mise en production SasPay
 1. Créer et vérifier le compte marchand sur https://app.saspay.me/.
-2. Provisionner `SASPAY_API_KEY` et `SASPAY_WEBHOOK_SECRET` dans Secret Manager / variables serveur.
-3. Configurer l’URL webhook `https://<votre-domaine>/api/webhooks/mobile-money` avec les 4 événements `transaction.*`.
+2. Provisionner `SASPAY_API_KEY`, `SASPAY_WEBHOOK_SECRET`, `SASPAY_ENVIRONMENT` et `SASPAY_API_BASE_URL` dans Secret Manager / variables serveur.
+3. Configurer l’URL webhook `https://<votre-domaine>/api/webhooks/saspay` (ou l'alias `/api/webhooks/mobile-money`) avec les 4 événements `transaction.*`.
 4. Confirmer les réseaux Bénin actifs au-delà de `mtn_bj` avant de modifier `SASPAY_ENABLED_NETWORKS`.
 5. Vérifier les tarifs réels via le bouton **« Consulter mes tarifs SasPay »** dans l'administration.
-6. Valider des transactions réelles Sandbox puis une transaction Live avant ouverture générale.
-7. Pour activer éventuellement les PAYOUT, fournir une IP sortante statique et l'ajouter à la liste blanche SasPay.
+6. Exécuter `npx tsx scripts/reconcile-legacy-wallets.ts --dry-run` puis suivre `docs/LEGACY_WALLET_MIGRATION_PROCEDURE.md` pour geler les anciens soldes `walletBalanceFCFA`.
+7. Valider des transactions réelles Sandbox puis une transaction Live avant ouverture générale.
+8. Confirmer les délais réels de règlement SasPay vers compte marchand pour l'enregistrement des lots `psp_settlement_tracking`.
+9. Pour activer éventuellement les PAYOUT, fournir une IP sortante statique et l'ajouter à la liste blanche SasPay.
+

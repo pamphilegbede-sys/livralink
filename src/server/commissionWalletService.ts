@@ -86,7 +86,7 @@ export async function queryOpenCourierDebts(
     const q = col.where('courierId', '==', courierUid);
     const snap =
       tx && typeof tx.get === 'function'
-        ? await tx.get(q).catch(() => q.get())
+        ? await tx.get(q)
         : await q.get();
     for (const d of snap?.docs || []) {
       docs.push(d);
@@ -472,12 +472,20 @@ export async function initiateCommissionTopup(
         error: 'Cette clé d’idempotence a déjà été utilisée pour un montant différent.',
       };
     }
-    return {
-      ok: true,
-      status: 200,
-      duplicate: true,
-      topup: reservation.record,
-    };
+    if (reservation.record.status === 'failed') {
+      await topupRef.update({
+        status: 'pending',
+        failureReason: null,
+        updatedAt: nowMs,
+      });
+    } else {
+      return {
+        ok: true,
+        status: 200,
+        duplicate: true,
+        topup: reservation.record,
+      };
+    }
   }
 
   // Call SasPay API server-side (outside Firestore transaction; duplicate session creation is prevented by the Firestore transaction lock above)
@@ -1168,12 +1176,18 @@ export async function getAdminCommissionOverview(
   db: P0FirestoreLike,
   env: NodeJS.ProcessEnv = process.env
 ) {
+  const boundedGet = (col: any, lim = 250) => {
+    if (col && typeof col.limit === 'function') {
+      return col.limit(lim).get();
+    }
+    return typeof col?.get === 'function' ? col.get() : Promise.resolve({ docs: [] });
+  };
   const [{ bundle }, usersSnap, txSnap, topupsSnap, debtsSnap] = await Promise.all([
     loadPlatformConfigBundle(db),
-    (db.collection('users') as any).get?.() ?? Promise.resolve({ docs: [] }),
-    (db.collection(COMMISSION_COLLECTIONS.WALLET_TRANSACTIONS) as any).get?.() ?? Promise.resolve({ docs: [] }),
-    (db.collection(COMMISSION_COLLECTIONS.TOPUPS) as any).get?.() ?? Promise.resolve({ docs: [] }),
-    (db.collection(COMMISSION_COLLECTIONS.DEBTS) as any).get?.() ?? Promise.resolve({ docs: [] }),
+    boundedGet(db.collection('users'), 250),
+    boundedGet(db.collection(COMMISSION_COLLECTIONS.WALLET_TRANSACTIONS), 250),
+    boundedGet(db.collection(COMMISSION_COLLECTIONS.TOPUPS), 250),
+    boundedGet(db.collection(COMMISSION_COLLECTIONS.DEBTS), 250),
   ]);
 
   const couriers: any[] = [];

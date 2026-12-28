@@ -55,11 +55,11 @@ function runDirectorAndValidationTests() {
 
   // 3. Test Mode Directeur & Pilotage des Boutiques / Livreurs
   console.log('\n--- 3. Mode Directeur Général (Pilotage de compte) ---');
-  const merchantToPilot = INITIAL_MERCHANTS[0];
-  const courierToPilot = INITIAL_COURIERS[0];
+  const merchantToPilot = INITIAL_MERCHANTS[0] || createFreshMerchantEntity({ uid: 'm-test-1', fullName: 'Reine Agbo', storeName: 'Boutique Reine' });
+  const courierToPilot = INITIAL_COURIERS[0] || createFreshCourierEntity({ uid: 'c-test-1', fullName: 'Jean Dupont' });
   
-  assert(Boolean(merchantToPilot && merchantToPilot.id), 'Marchand cible identifié', merchantToPilot.storeName);
-  assert(Boolean(courierToPilot && courierToPilot.id), 'Livreur cible identifié', courierToPilot.name);
+  assert(Boolean(merchantToPilot && merchantToPilot.id), `Marchand cible identifié (${merchantToPilot?.storeName})`);
+  assert(Boolean(courierToPilot && courierToPilot.id), `Livreur cible identifié (${courierToPilot?.name})`);
 
   // Simulation état contextuel
   let isDirectorModeActive = false;
@@ -198,7 +198,7 @@ function runDirectorAndValidationTests() {
 
   const freshCourierEntity = createFreshCourierEntity(newCourierProfile);
   assert(freshCourierEntity.totalDeliveries === 0, 'Nouveau livreur démarre avec 0 course livrée');
-  assert(freshCourierEntity.walletBalanceFCFA === 0, 'Nouveau livreur démarre avec 0 FCFA dans son portefeuille (pas de solde résiduel)');
+  assert(freshCourierEntity.courierWalletBalanceFCFA === 0, 'Nouveau livreur démarre avec 0 FCFA dans son portefeuille (pas de solde résiduel)');
 
   // 6. Test Système d'E-mails Automatiques Transactionnels (Bienvenue, Réinitialisation, Alertes)
   console.log('\n--- 6. Système d\'E-mails Transactionnels Automatiques (Bienvenue & Sécurité) ---');

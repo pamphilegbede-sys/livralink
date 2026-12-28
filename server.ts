@@ -91,14 +91,25 @@ import {
   evaluatePayoutProviderConfig,
   evaluateSasPayConfig,
   fetchSasPayMerchantRates,
+  getSasPayCheckoutSessionOnServer,
+  getSasPayCheckoutSessionStatusOnServer,
   isSimulatedProviderReference,
+  listSasPayCheckoutSessionsOnServer,
   MobileMoneyHttpGetter,
+  MobileMoneyHttpPoster,
   resolvePayoutProviderAdapter,
+  verifyOfficialMobileMoneyWebhook,
 } from './src/server/mobileMoneyProvider';
 import {
+  cancelAdminSasPayCheckoutSession,
   confirmOrderPaymentFromServerCheck,
+  createAdminSasPayCheckoutSession,
   createSasPayOrderCheckout,
+  getAdminSasPayOverview,
+  getVendorWalletOverview,
   handleMobileMoneyWebhook,
+  PAYMENT_SESSIONS_COLLECTION,
+  verifyAdminSasPayCheckoutSession,
   verifySasPayOrderPayment,
 } from './src/server/paymentService';
 import {
@@ -109,9 +120,20 @@ import {
   verifyAndCreditCommissionTopup,
 } from './src/server/commissionWalletService';
 import {
+  computeNetSettledFromLedger,
+  executeVerifiedManualRefund,
+  FINANCIAL_COLLECTIONS,
+  recordManualSettlementBatch,
+  stageRefundRequestOnCancel,
+} from './src/server/financialLedgerService';
+import {
   COMMISSION_DEBT_BLOCK_MESSAGE,
   isCourierBlockedByCommissionDebt,
 } from './src/utils/pricingCalculator';
+import {
+  normalizeCustomerPaymentMode,
+  resolveOrderPaymentBreakdown,
+} from './src/utils/paymentModes';
 import {
   ADMIN_ROLE_LABELS,
   ADMIN_ROLE_PERMISSIONS,
@@ -304,13 +326,15 @@ app.use((req, res, next) => {
   const cspNonce = generateCspNonce();
   res.locals.cspNonce = cspNonce;
   const mobileMoneyOrigin = extractHttpsOrigin(process.env.MOBILE_MONEY_API_BASE_URL);
+  const saspayOrigin = extractHttpsOrigin(process.env.SASPAY_API_BASE_URL);
+  const extraConnectOrigins = Array.from(new Set([mobileMoneyOrigin, saspayOrigin].filter(Boolean) as string[]));
   const headers = buildHttpSecurityHeaders({
     reqPath: req.path,
     isProduction,
     cspNonce,
     allowPreviewEmbedding:
       !isProduction && String(process.env.DISABLE_PREVIEW_EMBEDDING || '').trim().toLowerCase() !== 'true',
-    extraConnectOrigins: mobileMoneyOrigin ? [mobileMoneyOrigin] : [],
+    extraConnectOrigins,
   });
   Object.entries(headers).forEach(([key, value]) => {
     res.setHeader(key, value);
@@ -326,7 +350,7 @@ const backupJsonParser = express.json({ limit: '512kb' });
 const mediaUploadJsonParser = express.json({ limit: '22mb' });
 const webhookRawBodyParser = express.raw({ type: '*/*', limit: '64kb' });
 app.use((req, res, next) => {
-  if (req.method === 'POST' && req.path === '/api/webhooks/mobile-money') {
+  if (req.method === 'POST' && (req.path === '/api/webhooks/mobile-money' || req.path === '/api/webhooks/saspay')) {
     return webhookRawBodyParser(req, res, next);
   }
   // P0-8: Defer large JSON body parsing until after rate limiting, auth, and RBAC checks on these routes.
@@ -1053,6 +1077,13 @@ let testPaymentHttpGetterOverride: MobileMoneyHttpGetter | null = null;
 export function setPaymentHttpGetterForTests(getter: MobileMoneyHttpGetter | null): void {
   if (process.env.NODE_ENV === 'test') {
     testPaymentHttpGetterOverride = getter;
+  }
+}
+
+let testPaymentHttpPosterOverride: MobileMoneyHttpPoster | null = null;
+export function setPaymentHttpPosterForTests(poster: MobileMoneyHttpPoster | null): void {
+  if (process.env.NODE_ENV === 'test') {
+    testPaymentHttpPosterOverride = poster;
   }
 }
 
@@ -3628,6 +3659,16 @@ app.post('/api/deliveries/:orderId/complete-pod', requireVerifiedUser as any, as
       statusNote: result.statusNote,
       walletCreditApplied: result.walletCreditApplied,
       walletCreditAmountFCFA: result.walletCreditAmountFCFA,
+      ...(result.vendorCreditApplied
+        ? {
+            vendorCreditApplied: result.vendorCreditApplied,
+            vendorCreditAmountFCFA: result.vendorCreditAmountFCFA,
+            vendorCreditTxId: result.vendorCreditTxId,
+          }
+        : {}),
+      ...(typeof result.vendorWalletBalanceAfterFCFA === 'number'
+        ? { vendorWalletBalanceAfterFCFA: result.vendorWalletBalanceAfterFCFA }
+        : {}),
       commissionApplied: result.commissionApplied,
       commissionAmountFCFA: result.commissionAmountFCFA,
       commissionRatePercent: result.commissionRatePercent,
@@ -3636,6 +3677,9 @@ app.post('/api/deliveries/:orderId/complete-pod', requireVerifiedUser as any, as
       ...(result.remunerationSnapshot ? { remunerationSnapshot: result.remunerationSnapshot } : {}),
       ...(typeof result.walletBalanceAfterFCFA === 'number'
         ? { walletBalanceAfterFCFA: result.walletBalanceAfterFCFA }
+        : {}),
+      ...(typeof result.courierWalletBalanceAfterFCFA === 'number'
+        ? { courierWalletBalanceAfterFCFA: result.courierWalletBalanceAfterFCFA }
         : {}),
       ...(result.walletCreditTxId ? { walletCreditTxId: result.walletCreditTxId } : {}),
       ...(result.commissionTxId ? { commissionTxId: result.commissionTxId } : {}),
@@ -3985,19 +4029,35 @@ app.post('/api/wallet/verify-idempotency', requireVerifiedUser as any, async (re
       });
     }
 
+    const rawWalletType = req.body?.walletType;
+    if (rawWalletType !== undefined && rawWalletType !== 'vendor' && rawWalletType !== 'courier') {
+      return res.status(400).json({
+        allowed: false,
+        code: 'INVALID_WALLET_TYPE',
+        error: 'Compartiment portefeuille invalide (vendor ou courier requis).',
+      });
+    }
+    const requestedWalletType = rawWalletType as 'vendor' | 'courier' | undefined;
+
+    // p0.verifyWalletPayoutIdempotency checks debts, active compartment (no legacy fallback),
+    // balance AND settled funds atomically BEFORE acquiring any payout lock (ANOM-01 / ANOM-07).
     const result = await p0.verifyWalletPayoutIdempotency({
       callerUid,
       idempotencyKey: idempotencyKey.trim(),
       amount,
+      walletType: requestedWalletType,
     });
 
     if (!result.ok) {
       return res.status(result.status).json({
         allowed: false,
+        code: result.code,
         alreadyProcessed: result.alreadyProcessed,
         inFlight: result.inFlight,
         insufficientBalance: result.insufficientBalance,
         availableBalance: result.availableBalance,
+        ...(typeof result.availableSettledFCFA === 'number' ? { availableSettledFCFA: result.availableSettledFCFA } : {}),
+        ...(typeof result.unsettledTotalFCFA === 'number' ? { unsettledTotalFCFA: result.unsettledTotalFCFA } : {}),
         error: result.error,
       });
     }
@@ -4007,6 +4067,7 @@ app.post('/api/wallet/verify-idempotency', requireVerifiedUser as any, async (re
       idempotencyKey: result.idempotencyKey,
       lockedUntil: result.lockedUntil,
       availableBalance: result.availableBalance,
+      walletType: result.walletType,
     });
   } catch (err: any) {
     console.error('[WALLET VERIFY IDEMPOTENCY ERROR]:', err?.message || err);
@@ -4063,6 +4124,7 @@ app.post('/api/wallet/commit-payout', requireVerifiedUser as any, async (req: Au
     if (!result.ok) {
       return res.status(result.status).json({
         success: false,
+        code: result.code,
         alreadyProcessed: result.alreadyProcessed,
         inFlight: result.inFlight,
         insufficientBalance: result.insufficientBalance,
@@ -4109,7 +4171,7 @@ app.post('/api/admin/wallet/reconcile-payout', requireAdminPermission('finance.m
     if (!p0) {
       return res.status(503).json({ success: false, error: 'Firestore Admin SDK indisponible.' });
     }
-    const { targetUid, idempotencyKey, resolution, providerReference, reason } = req.body || {};
+    const { targetUid, idempotencyKey, resolution, providerReference, reason, manualRegularization } = req.body || {};
     if (!targetUid || typeof targetUid !== 'string' || !idempotencyKey || typeof idempotencyKey !== 'string') {
       return res.status(400).json({ success: false, error: 'targetUid et idempotencyKey requis.' });
     }
@@ -4120,6 +4182,14 @@ app.post('/api/admin/wallet/reconcile-payout', requireAdminPermission('finance.m
       });
     }
 
+    const parsedManualReg =
+      manualRegularization && typeof manualRegularization === 'object'
+        ? {
+            targetCompartment: manualRegularization.targetCompartment,
+            justification: String(manualRegularization.justification || ''),
+          }
+        : undefined;
+
     const result = await p0.reconcileWalletPayout({
       adminUid: req.user!.uid,
       adminEmail: req.user?.email,
@@ -4128,10 +4198,17 @@ app.post('/api/admin/wallet/reconcile-payout', requireAdminPermission('finance.m
       resolution,
       providerReference: typeof providerReference === 'string' ? providerReference : undefined,
       reason: typeof reason === 'string' ? reason : undefined,
+      ...(parsedManualReg ? { manualRegularization: parsedManualReg } : {}),
     });
 
     if (!result.ok) {
-      return res.status(result.status).json({ success: false, error: result.error });
+      return res.status(result.status).json({
+        success: false,
+        error: result.error,
+        ...(result.code ? { code: result.code } : {}),
+        ...(result.requiresAdminRegularization ? { requiresAdminRegularization: true } : {}),
+        ...(result.regularizationProcedure ? { regularizationProcedure: result.regularizationProcedure } : {}),
+      });
     }
 
     const activeDb = getActiveDb();
@@ -4141,7 +4218,7 @@ app.post('/api/admin/wallet/reconcile-payout', requireAdminPermission('finance.m
         adminEmail: req.user?.email || 'admin',
         adminRole: req.adminContext?.roleId || 'admin',
         category: 'finance',
-        action: 'WALLET_PAYOUT_RECONCILED',
+        action: result.regularizedFromAnomaly ? 'WALLET_PAYOUT_REGULARIZED' : 'WALLET_PAYOUT_RECONCILED',
         targetType: 'user',
         targetId: targetUid.trim(),
         newValue: {
@@ -4150,6 +4227,12 @@ app.post('/api/admin/wallet/reconcile-payout', requireAdminPermission('finance.m
           statusAfter: result.statusAfter,
           restoredBalance: result.restoredBalance,
           providerReference: result.providerReference,
+          ...(result.regularizedFromAnomaly
+            ? {
+                regularizedFromAnomaly: true,
+                regularizationTargetCompartment: result.regularizationTargetCompartment,
+              }
+            : {}),
         },
         reason: typeof reason === 'string' ? reason.trim().slice(0, 256) : undefined,
       }).catch(() => {});
@@ -4160,6 +4243,12 @@ app.post('/api/admin/wallet/reconcile-payout', requireAdminPermission('finance.m
       statusAfter: result.statusAfter,
       restoredBalance: result.restoredBalance,
       providerReference: result.providerReference,
+      ...(result.regularizedFromAnomaly
+        ? {
+            regularizedFromAnomaly: true,
+            regularizationTargetCompartment: result.regularizationTargetCompartment,
+          }
+        : {}),
     });
   } catch (err: any) {
     console.error('[ADMIN RECONCILE PAYOUT ERROR]:', err?.message || err);
@@ -4170,7 +4259,7 @@ app.post('/api/admin/wallet/reconcile-payout', requireAdminPermission('finance.m
 // =========================================================================
 // FAILLE #6 : WEBHOOK MOBILE MONEY SIGNÉ + ANTI-CONFIANCE CLIENT
 // =========================================================================
-app.post('/api/webhooks/mobile-money', async (req: Request, res: Response) => {
+const handleIncomingPaymentWebhookRequest = async (req: Request, res: Response) => {
   try {
     const activeDb = getActiveDb();
     if (!activeDb) {
@@ -4203,8 +4292,11 @@ app.post('/api/webhooks/mobile-money', async (req: Request, res: Response) => {
       success: true,
       duplicate: Boolean(result.duplicate),
       alreadyTerminal: Boolean(result.alreadyTerminal),
+      code: result.code,
       type: result.type,
+      eventType: result.eventType,
       orderDocId: result.orderDocId,
+      sessionId: result.sessionId,
       topupId: result.topupId,
       topupStatus: result.topupStatus,
       paymentId: result.paymentId,
@@ -4217,7 +4309,10 @@ app.post('/api/webhooks/mobile-money', async (req: Request, res: Response) => {
     console.error('[MOBILE MONEY WEBHOOK ERROR]:', err?.message || err);
     return res.status(500).json({ success: false, error: 'Erreur lors du traitement sécurisé du webhook Mobile Money.' });
   }
-});
+};
+
+app.post('/api/webhooks/mobile-money', handleIncomingPaymentWebhookRequest);
+app.post('/api/webhooks/saspay', handleIncomingPaymentWebhookRequest);
 
 // =========================================================================
 // PORTEFEUILLE PRÉPAYÉ DE COMMISSIONS LIVREURS & RECHARGE SASPAY
@@ -4434,6 +4529,581 @@ app.get('/api/admin/saspay/rates', requireAdminPermission('finance.read') as any
   }
 });
 
+const SASPAY_IAM_DENIED_MESSAGE =
+  'Droits IAM Firestore insuffisants côté serveur pour cette opération locale. La configuration, l’API Live SasPay et les tarifs marchands restent disponibles.';
+
+// Dashboard Admin SasPay : vue d'ensemble (config sans secrets, KPIs, sessions locales, journal webhooks)
+app.get('/api/admin/saspay/overview', requireAdminPermission('finance.read') as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = getActiveDb();
+    const appOrigin =
+      extractHttpsOrigin(process.env.APP_URL) ||
+      extractHttpsOrigin(process.env.PUBLIC_SITE_URL) ||
+      extractHttpsOrigin(req.headers.origin) ||
+      undefined;
+    const overview = await getAdminSasPayOverview(
+      activeDb ? (activeDb as unknown as P0FirestoreLike) : null,
+      {
+        env: process.env,
+        appOrigin,
+        limit: Number(req.query?.limit || 50),
+      }
+    );
+    return res.json({ success: true, ...overview });
+  } catch (err: any) {
+    if (isFirestoreIamDeniedError(err)) {
+      const appOrigin =
+        extractHttpsOrigin(process.env.APP_URL) ||
+        extractHttpsOrigin(process.env.PUBLIC_SITE_URL) ||
+        extractHttpsOrigin(req.headers.origin) ||
+        undefined;
+      const fallbackOverview = await getAdminSasPayOverview(null, {
+        env: process.env,
+        appOrigin,
+        limit: Number(req.query?.limit || 50),
+      });
+      return res.json({
+        success: true,
+        ...fallbackOverview,
+        storageStatus: 'iam_permission_denied',
+        storageWarning: SASPAY_IAM_DENIED_MESSAGE,
+      });
+    }
+    if (isFirestoreQuotaExceededError(err)) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_QUOTA_EXCEEDED', error: FIRESTORE_QUOTA_ERROR_MESSAGE });
+    }
+    console.error('[ADMIN SASPAY OVERVIEW ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Impossible de charger la vue SasPay.' });
+  }
+});
+
+// Liste live des sessions Checkout via GET /api/v1/checkout-sessions/
+app.get('/api/admin/saspay/checkout-sessions', requireAdminPermission('finance.read') as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const statusFilter = typeof req.query?.status === 'string' ? req.query.status.trim().toUpperCase() : undefined;
+    const pageSize = Math.min(100, Math.max(1, Number(req.query?.pageSize || 50)));
+    const page = req.query?.page ? Math.max(1, Number(req.query.page)) : undefined;
+    const listRes = await listSasPayCheckoutSessionsOnServer({
+      status: statusFilter,
+      pageSize,
+      page,
+      env: process.env,
+      httpGet: process.env.NODE_ENV === 'test' && testPaymentHttpGetterOverride ? testPaymentHttpGetterOverride : undefined,
+    });
+    if (!listRes.ok) {
+      return res.status(listRes.status).json({
+        success: false,
+        code: listRes.code,
+        error: listRes.error,
+      });
+    }
+    return res.json({
+      success: true,
+      environment: listRes.environment,
+      count: listRes.count ?? (listRes.sessions?.length || 0),
+      sessions: listRes.sessions || [],
+    });
+  } catch (err: any) {
+    console.error('[ADMIN SASPAY LIST CHECKOUTS ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Impossible de lister les sessions checkout SasPay.' });
+  }
+});
+
+// Création admin d'une session Checkout via POST /api/v1/checkout-sessions/
+app.post('/api/admin/saspay/checkout-sessions', requireAdminPermission('finance.manage') as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = getActiveDb();
+    if (!activeDb) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_UNAVAILABLE', error: 'Base de données temporairement indisponible.' });
+    }
+    const ctx = req.adminContext!;
+    const body = req.body || {};
+    const appOrigin =
+      extractHttpsOrigin(process.env.APP_URL) ||
+      extractHttpsOrigin(process.env.PUBLIC_SITE_URL) ||
+      extractHttpsOrigin(req.headers.origin);
+    const customReturnUrl =
+      typeof body.returnUrl === 'string' && /^https:\/\//i.test(body.returnUrl.trim())
+        ? body.returnUrl.trim()
+        : appOrigin
+          ? `${appOrigin}/?view=admin&tab=saspay&payment=return`
+          : undefined;
+
+    const result = await createAdminSasPayCheckoutSession(activeDb as unknown as P0FirestoreLike, {
+      adminUid: ctx.uid,
+      amountFCFA: Number(body.amountFCFA ?? body.amount ?? 0),
+      description: String(body.description || ''),
+      customerEmail: typeof body.customerEmail === 'string' ? body.customerEmail : undefined,
+      customerName: typeof body.customerName === 'string' ? body.customerName : undefined,
+      customerPhone: typeof body.customerPhone === 'string' ? body.customerPhone : undefined,
+      orderDocId: typeof body.orderDocId === 'string' ? body.orderDocId : undefined,
+      returnUrl: customReturnUrl,
+      env: process.env,
+      httpPost: process.env.NODE_ENV === 'test' && testPaymentHttpPosterOverride ? testPaymentHttpPosterOverride : undefined,
+    });
+
+    if (!result.ok) {
+      return res.status(result.status).json({
+        success: false,
+        code: result.code,
+        error: result.error,
+      });
+    }
+
+    try {
+      await recordAdminAuditLog(activeDb, {
+        adminUid: ctx.uid,
+        adminEmail: ctx.email,
+        adminRole: ctx.roleId || 'admin',
+        category: 'finance',
+        action: 'SASPAY_CHECKOUT_SESSION_CREATED',
+        targetType: 'payment_sessions',
+        targetId: String(result.session?.sessionId || 'unknown'),
+        newValue: {
+          amountFCFA: result.session?.amountFCFA,
+          orderDocId: result.session?.orderDocId || null,
+          operationType: result.session?.operationType,
+          duplicate: Boolean(result.duplicate),
+        },
+      });
+    } catch (auditErr: any) {
+      if (!isFirestoreIamDeniedError(auditErr)) {
+        console.warn('[ADMIN SASPAY AUDIT WARNING]:', auditErr?.message || auditErr);
+      }
+    }
+
+    return res.status(result.status).json({
+      success: true,
+      duplicate: Boolean(result.duplicate),
+      session: result.session,
+    });
+  } catch (err: any) {
+    if (isFirestoreIamDeniedError(err)) {
+      return res.status(503).json({ success: false, code: 'IAM_PERMISSION_DENIED', error: SASPAY_IAM_DENIED_MESSAGE });
+    }
+    if (isFirestoreQuotaExceededError(err)) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_QUOTA_EXCEEDED', error: FIRESTORE_QUOTA_ERROR_MESSAGE });
+    }
+    console.error('[ADMIN SASPAY CREATE CHECKOUT ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Erreur lors de la création de la session checkout SasPay.' });
+  }
+});
+
+// Détail live d'une session Checkout via GET /api/v1/checkout-sessions/{id}/
+app.get('/api/admin/saspay/checkout-sessions/:sessionId', requireAdminPermission('finance.read') as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = getActiveDb();
+    const sessionId = String(req.params.sessionId || '').trim();
+    const remoteRes = await getSasPayCheckoutSessionOnServer({
+      sessionId,
+      env: process.env,
+      httpGet: process.env.NODE_ENV === 'test' && testPaymentHttpGetterOverride ? testPaymentHttpGetterOverride : undefined,
+    });
+
+    let localRecord: Record<string, any> | null = null;
+    let localWarning: string | undefined;
+    if (activeDb && sessionId) {
+      try {
+        const snap = await activeDb
+          .collection(PAYMENT_SESSIONS_COLLECTION)
+          .doc(`ps_${sessionId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80)}`)
+          .get();
+        if (snap?.exists) {
+          localRecord = { id: snap.id, ...(snap.data() || {}) };
+        }
+      } catch (dbErr: any) {
+        if (isFirestoreIamDeniedError(dbErr)) {
+          localWarning = SASPAY_IAM_DENIED_MESSAGE;
+        } else {
+          throw dbErr;
+        }
+      }
+    }
+
+    if (!remoteRes.ok) {
+      if (localRecord) {
+        return res.json({
+          success: true,
+          source: 'local_only',
+          warning: remoteRes.error,
+          session: localRecord,
+          remote: null,
+        });
+      }
+      return res.status(remoteRes.status).json({
+        success: false,
+        code: remoteRes.code,
+        error: remoteRes.error,
+      });
+    }
+
+    return res.json({
+      success: true,
+      source: 'saspay_api',
+      environment: remoteRes.environment,
+      remote: remoteRes.session,
+      local: localRecord,
+      ...(localWarning ? { warning: localWarning } : {}),
+    });
+  } catch (err: any) {
+    if (isFirestoreIamDeniedError(err)) {
+      return res.status(503).json({ success: false, code: 'IAM_PERMISSION_DENIED', error: SASPAY_IAM_DENIED_MESSAGE });
+    }
+    if (isFirestoreQuotaExceededError(err)) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_QUOTA_EXCEEDED', error: FIRESTORE_QUOTA_ERROR_MESSAGE });
+    }
+    console.error('[ADMIN SASPAY GET CHECKOUT ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Impossible de charger le détail de la session SasPay.' });
+  }
+});
+
+// Statut live d'une session Checkout via GET /api/v1/checkout-sessions/{id}/status/
+app.get('/api/admin/saspay/checkout-sessions/:sessionId/status', requireAdminPermission('finance.read') as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = getActiveDb();
+    const sessionId = String(req.params.sessionId || '').trim();
+    const statusRes = await getSasPayCheckoutSessionStatusOnServer({
+      sessionId,
+      env: process.env,
+      httpGet: process.env.NODE_ENV === 'test' && testPaymentHttpGetterOverride ? testPaymentHttpGetterOverride : undefined,
+    });
+
+    if (!statusRes.ok) {
+      return res.status(statusRes.status).json({
+        success: false,
+        code: statusRes.code,
+        error: statusRes.error,
+      });
+    }
+
+    // Met à jour le statut local pour EXPIRED/CANCELLED sans jamais créditer sur un simple GET
+    if (activeDb && ['EXPIRED', 'CANCELLED'].includes(String(statusRes.sessionStatus || '').toUpperCase())) {
+      try {
+        const ref = activeDb
+          .collection(PAYMENT_SESSIONS_COLLECTION)
+          .doc(`ps_${sessionId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80)}`);
+        const snap = await ref.get();
+        if (snap?.exists && ['pending', 'creating'].includes(String(snap.data()?.status || '').toLowerCase())) {
+          await ref.update({
+            status: String(statusRes.sessionStatus).toLowerCase(),
+            updatedAt: Date.now(),
+          });
+        }
+      } catch (dbErr: any) {
+        if (!isFirestoreIamDeniedError(dbErr)) {
+          throw dbErr;
+        }
+      }
+    }
+
+    return res.json({
+      success: true,
+      environment: statusRes.environment,
+      sessionId: statusRes.sessionId,
+      sessionStatus: statusRes.sessionStatus,
+      transaction: statusRes.transaction,
+      paidAt: statusRes.paidAt,
+      expiresAt: statusRes.expiresAt,
+    });
+  } catch (err: any) {
+    if (isFirestoreIamDeniedError(err)) {
+      return res.status(503).json({ success: false, code: 'IAM_PERMISSION_DENIED', error: SASPAY_IAM_DENIED_MESSAGE });
+    }
+    if (isFirestoreQuotaExceededError(err)) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_QUOTA_EXCEEDED', error: FIRESTORE_QUOTA_ERROR_MESSAGE });
+    }
+    console.error('[ADMIN SASPAY CHECKOUT STATUS ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Impossible de vérifier le statut de la session SasPay.' });
+  }
+});
+
+// Annulation d'une session Checkout via POST /api/v1/checkout-sessions/{id}/cancel/
+app.post('/api/admin/saspay/checkout-sessions/:sessionId/cancel', requireAdminPermission('finance.manage') as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = getActiveDb();
+    if (!activeDb) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_UNAVAILABLE', error: 'Base de données temporairement indisponible.' });
+    }
+    const ctx = req.adminContext!;
+    const sessionId = String(req.params.sessionId || '').trim();
+    const result = await cancelAdminSasPayCheckoutSession(activeDb as unknown as P0FirestoreLike, {
+      sessionId,
+      env: process.env,
+      httpPost: process.env.NODE_ENV === 'test' && testPaymentHttpPosterOverride ? testPaymentHttpPosterOverride : undefined,
+    });
+    if (!result.ok) {
+      return res.status(result.status).json({
+        success: false,
+        code: result.code,
+        error: result.error,
+      });
+    }
+
+    try {
+      await recordAdminAuditLog(activeDb, {
+        adminUid: ctx.uid,
+        adminEmail: ctx.email,
+        adminRole: ctx.roleId || 'admin',
+        category: 'finance',
+        action: 'SASPAY_CHECKOUT_SESSION_CANCELLED',
+        targetType: 'payment_sessions',
+        targetId: sessionId,
+        newValue: { sessionStatus: result.sessionStatus },
+      });
+    } catch (auditErr: any) {
+      if (!isFirestoreIamDeniedError(auditErr)) {
+        console.warn('[ADMIN SASPAY AUDIT WARNING]:', auditErr?.message || auditErr);
+      }
+    }
+
+    return res.json({
+      success: true,
+      sessionId: result.sessionId,
+      sessionStatus: result.sessionStatus,
+    });
+  } catch (err: any) {
+    if (isFirestoreIamDeniedError(err)) {
+      return res.status(503).json({ success: false, code: 'IAM_PERMISSION_DENIED', error: SASPAY_IAM_DENIED_MESSAGE });
+    }
+    if (isFirestoreQuotaExceededError(err)) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_QUOTA_EXCEEDED', error: FIRESTORE_QUOTA_ERROR_MESSAGE });
+    }
+    console.error('[ADMIN SASPAY CANCEL CHECKOUT ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Erreur lors de l’annulation de la session SasPay.' });
+  }
+});
+
+// Vérification serveur-à-serveur S2S d'une session Checkout via GET /api/v1/payments/{id}/verify/
+app.post('/api/admin/saspay/checkout-sessions/:sessionId/verify', requireAdminPermission('finance.manage') as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = getActiveDb();
+    if (!activeDb) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_UNAVAILABLE', error: 'Base de données temporairement indisponible.' });
+    }
+    const ctx = req.adminContext!;
+    const sessionId = String(req.params.sessionId || '').trim();
+    const result = await verifyAdminSasPayCheckoutSession(activeDb as unknown as P0FirestoreLike, {
+      adminUid: ctx.uid,
+      sessionId,
+      env: process.env,
+      httpGet: process.env.NODE_ENV === 'test' && testPaymentHttpGetterOverride ? testPaymentHttpGetterOverride : undefined,
+      onAnomaly: (type, details) => recordSecurityAnomaly(getClientIp(req), type, details),
+    });
+    if (!result.ok) {
+      return res.status(result.status).json({
+        success: false,
+        code: result.code,
+        error: result.error,
+      });
+    }
+
+    try {
+      await recordAdminAuditLog(activeDb, {
+        adminUid: ctx.uid,
+        adminEmail: ctx.email,
+        adminRole: ctx.roleId || 'admin',
+        category: 'finance',
+        action: 'SASPAY_PAYMENT_VERIFIED',
+        targetType: 'payment_sessions',
+        targetId: sessionId,
+        newValue: {
+          paymentStatus: result.paymentStatus,
+          sessionStatus: result.sessionStatus,
+          providerReference: result.providerReference,
+          orderDocId: result.orderDocId || null,
+        },
+      });
+    } catch (auditErr: any) {
+      if (!isFirestoreIamDeniedError(auditErr)) {
+        console.warn('[ADMIN SASPAY AUDIT WARNING]:', auditErr?.message || auditErr);
+      }
+    }
+
+    return res.json({
+      success: true,
+      sessionId: result.sessionId,
+      sessionStatus: result.sessionStatus,
+      paymentStatus: result.paymentStatus,
+      orderDocId: result.orderDocId,
+      providerReference: result.providerReference,
+      amountFCFA: result.amountFCFA,
+      currency: result.currency,
+    });
+  } catch (err: any) {
+    if (isFirestoreIamDeniedError(err)) {
+      return res.status(503).json({ success: false, code: 'IAM_PERMISSION_DENIED', error: SASPAY_IAM_DENIED_MESSAGE });
+    }
+    if (isFirestoreQuotaExceededError(err)) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_QUOTA_EXCEEDED', error: FIRESTORE_QUOTA_ERROR_MESSAGE });
+    }
+    console.error('[ADMIN SASPAY VERIFY CHECKOUT ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Erreur lors de la vérification serveur SasPay.' });
+  }
+});
+
+// Journal des webhooks reçus (filtrable par provider / eventType)
+app.get('/api/admin/saspay/webhooks', requireAdminPermission('finance.read') as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = getActiveDb();
+    if (!activeDb) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_UNAVAILABLE', error: 'Base de données temporairement indisponible.' });
+    }
+    const maxItems = Math.min(100, Math.max(10, Number(req.query?.limit || 60)));
+    const providerFilter = typeof req.query?.provider === 'string' ? req.query.provider.trim().toLowerCase() : '';
+    const eventFilter = typeof req.query?.eventType === 'string' ? req.query.eventType.trim().toLowerCase() : '';
+
+    const snap = await activeDb.collection('webhook_events').limit(maxItems).get();
+    let webhooks = (snap?.docs || [])
+      .map((doc: any) => ({ id: doc.id, ...(doc.data() || {}) }))
+      .sort((a: any, b: any) => Number(b.processedAt || b.createdAt || 0) - Number(a.processedAt || a.createdAt || 0));
+
+    if (providerFilter) {
+      webhooks = webhooks.filter((w: any) => String(w.provider || '').toLowerCase() === providerFilter);
+    }
+    if (eventFilter) {
+      webhooks = webhooks.filter((w: any) => String(w.eventType || '').toLowerCase() === eventFilter);
+    }
+
+    return res.json({
+      success: true,
+      count: webhooks.length,
+      webhooks,
+    });
+  } catch (err: any) {
+    if (isFirestoreIamDeniedError(err)) {
+      return res.status(503).json({ success: false, code: 'IAM_PERMISSION_DENIED', error: SASPAY_IAM_DENIED_MESSAGE });
+    }
+    if (isFirestoreQuotaExceededError(err)) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_QUOTA_EXCEEDED', error: FIRESTORE_QUOTA_ERROR_MESSAGE });
+    }
+    console.error('[ADMIN SASPAY WEBHOOKS ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Impossible de charger le journal des webhooks.' });
+  }
+});
+
+// Test interne bout-en-bout du pipeline webhook SasPay (HMAC-SHA256 + anti-rejeu + rejet signature altérée)
+app.post('/api/admin/saspay/webhooks/test', requireAdminPermission('finance.manage') as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = getActiveDb();
+    if (!activeDb) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_UNAVAILABLE', error: 'Base de données temporairement indisponible.' });
+    }
+    const ctx = req.adminContext!;
+    const secret = (process.env.SASPAY_WEBHOOK_SECRET || process.env.MOBILE_MONEY_WEBHOOK_SECRET || '').trim();
+    if (!secret || secret.length < 16) {
+      return res.status(503).json({
+        success: false,
+        code: 'WEBHOOK_SECRET_MISSING',
+        error: 'SASPAY_WEBHOOK_SECRET (>= 16 caractères) doit être configuré côté serveur pour exécuter ce test.',
+      });
+    }
+
+    const nowMs = Date.now();
+    const tsSeconds = String(Math.floor(nowMs / 1000));
+    const eventId = `admtest_${nowMs}_${crypto.randomBytes(4).toString('hex')}`;
+    const rawBody = JSON.stringify({
+      event: 'webhook.test',
+      event_id: eventId,
+      timestamp: new Date(nowMs).toISOString(),
+      data: {
+        id: eventId,
+        reference: 'admin_diagnostic_test',
+        source: 'livralink_admin_dashboard',
+        message: 'Test interne de validation HMAC-SHA256 SasPay',
+      },
+    });
+    const signature = crypto
+      .createHmac('sha256', secret)
+      .update(`${tsSeconds}.${rawBody}`, 'utf8')
+      .digest('hex');
+
+    const result = await handleMobileMoneyWebhook(activeDb as unknown as P0FirestoreLike, {
+      rawBody,
+      headers: {
+        'x-webhook-event': 'webhook.test',
+        'x-webhook-timestamp': tsSeconds,
+        'x-webhook-signature': signature,
+      },
+      env: process.env,
+      nowMs,
+    });
+
+    // Contrôle négatif en mémoire : vérifie qu'une signature altérée est immédiatement rejetée
+    const tamperedRejected = !verifyOfficialMobileMoneyWebhook({
+      configuredMode: 'saspay',
+      rawBody,
+      headers: {
+        'x-webhook-event': 'webhook.test',
+        'x-webhook-timestamp': tsSeconds,
+        'x-webhook-signature': '0'.repeat(64),
+      },
+      secret,
+      nowSeconds: Number(tsSeconds),
+    }).valid;
+
+    // Contrôle négatif anti-rejeu : vérifie qu'un horodatage > 300s est rejeté
+    const expiredTs = String(Math.floor(nowMs / 1000) - 360);
+    const expiredSig = crypto
+      .createHmac('sha256', secret)
+      .update(`${expiredTs}.${rawBody}`, 'utf8')
+      .digest('hex');
+    const replayRejected = !verifyOfficialMobileMoneyWebhook({
+      configuredMode: 'saspay',
+      rawBody,
+      headers: {
+        'x-webhook-event': 'webhook.test',
+        'x-webhook-timestamp': expiredTs,
+        'x-webhook-signature': expiredSig,
+      },
+      secret,
+      nowSeconds: Number(tsSeconds),
+    }).valid;
+
+    try {
+      await recordAdminAuditLog(activeDb, {
+        adminUid: ctx.uid,
+        adminEmail: ctx.email,
+        adminRole: ctx.roleId || 'admin',
+        category: 'finance',
+        action: 'SASPAY_WEBHOOK_TEST_EXECUTED',
+        targetType: 'webhook_events',
+        targetId: eventId,
+        newValue: {
+          acceptedValid: result.ok,
+          tamperedRejected,
+          replayRejected,
+        },
+      });
+    } catch (auditErr: any) {
+      if (!isFirestoreIamDeniedError(auditErr)) {
+        console.warn('[ADMIN SASPAY AUDIT WARNING]:', auditErr?.message || auditErr);
+      }
+    }
+
+    return res.status(result.ok ? 200 : result.status).json({
+      success: result.ok,
+      eventId,
+      eventType: 'webhook.test',
+      checks: {
+        validSignatureAccepted: result.ok,
+        tamperedSignatureRejected: tamperedRejected,
+        expiredTimestampRejected: replayRejected,
+        loggedInFirestore: result.ok,
+      },
+      error: result.error,
+    });
+  } catch (err: any) {
+    if (isFirestoreIamDeniedError(err)) {
+      return res.status(503).json({ success: false, code: 'IAM_PERMISSION_DENIED', error: SASPAY_IAM_DENIED_MESSAGE });
+    }
+    if (isFirestoreQuotaExceededError(err)) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_QUOTA_EXCEEDED', error: FIRESTORE_QUOTA_ERROR_MESSAGE });
+    }
+    console.error('[ADMIN SASPAY WEBHOOK TEST ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Erreur lors du test du webhook SasPay.' });
+  }
+});
+
 app.post('/api/payments/saspay/checkout', requireVerifiedUser as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const activeDb = getActiveDb();
@@ -4518,8 +5188,93 @@ app.post('/api/payments/saspay/:sessionId/verify', requireVerifiedUser as any, a
       providerReference: result.providerReference,
     });
   } catch (err: any) {
+    if (isFirestoreIamDeniedError(err)) {
+      return res.status(503).json({ success: false, code: 'IAM_PERMISSION_DENIED', error: SASPAY_IAM_DENIED_MESSAGE });
+    }
     console.error('[SASPAY VERIFY ERROR]:', err?.message || err);
     return res.status(500).json({ success: false, error: 'Erreur lors de la vérification serveur SasPay.' });
+  }
+});
+
+// Portefeuille vendeur : solde disponible (Option 3 `full_online` après POD), fonds en séquestre & historique
+app.get('/api/vendor/wallet', requireVerifiedUser as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = getActiveDb();
+    if (!activeDb) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_UNAVAILABLE', error: 'Base de données temporairement indisponible.' });
+    }
+    const callerUid = req.user!.uid;
+    const isAdmin = await resolveAndAttachAdminContext(req);
+    const requestedUid =
+      isAdmin && typeof req.query?.merchantId === 'string' && req.query.merchantId.trim()
+        ? req.query.merchantId.trim().replace(/[^a-zA-Z0-9_-]/g, '')
+        : callerUid;
+
+    const overview = await getVendorWalletOverview(activeDb as unknown as P0FirestoreLike, {
+      merchantUid: requestedUid,
+      limit: Number(req.query?.limit || 40),
+    });
+
+    const cfg = evaluateSasPayConfig(process.env);
+    return res.json({
+      success: true,
+      ...overview,
+      saspayReady: cfg.ready,
+      enabledNetworks: cfg.enabledNetworks,
+    });
+  } catch (err: any) {
+    if (isFirestoreIamDeniedError(err)) {
+      return res.status(503).json({ success: false, code: 'IAM_PERMISSION_DENIED', error: SASPAY_IAM_DENIED_MESSAGE });
+    }
+    if (isFirestoreQuotaExceededError(err)) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_QUOTA_EXCEEDED', error: FIRESTORE_QUOTA_ERROR_MESSAGE });
+    }
+    console.error('[VENDOR WALLET ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Impossible de charger le portefeuille vendeur.' });
+  }
+});
+
+// Dernière session SasPay associée à une commande (pour bouton "Vérifier le paiement" côté vendeur)
+app.get('/api/payments/saspay/order/:orderId/latest', requireVerifiedUser as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = getActiveDb();
+    if (!activeDb) {
+      return res.status(503).json({ success: false, code: 'FIRESTORE_UNAVAILABLE', error: 'Base de données temporairement indisponible.' });
+    }
+    const callerUid = req.user!.uid;
+    const isAdmin = await resolveAndAttachAdminContext(req);
+    const cleanDocId = String(req.params.orderId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+    if (!cleanDocId) {
+      return res.status(400).json({ success: false, error: 'Identifiant de commande invalide.' });
+    }
+    const delivSnap = await activeDb.collection('deliveries').doc(cleanDocId).get();
+    if (!delivSnap?.exists) {
+      return res.status(404).json({ success: false, error: 'Commande introuvable.' });
+    }
+    const delivData = delivSnap.data() || {};
+    if (!isAdmin && delivData.merchantId !== callerUid && delivData.clientId !== callerUid) {
+      return res.status(403).json({ success: false, error: 'Accès refusé à cette commande.' });
+    }
+    const lockSnap = await activeDb.collection(PAYMENT_SESSIONS_COLLECTION).doc(`pslock_${cleanDocId}`).get();
+    if (!lockSnap?.exists) {
+      return res.json({ success: true, session: null });
+    }
+    const lockData = lockSnap.data() || {};
+    return res.json({
+      success: true,
+      session: {
+        sessionId: lockData.sessionId || null,
+        checkoutUrl: typeof lockData.checkoutUrl === 'string' && /^https:\/\//i.test(lockData.checkoutUrl) ? lockData.checkoutUrl : null,
+        amountFCFA: Number(lockData.amountFCFA || 0),
+        status: String(lockData.status || 'none'),
+      },
+    });
+  } catch (err: any) {
+    if (isFirestoreIamDeniedError(err)) {
+      return res.status(503).json({ success: false, code: 'IAM_PERMISSION_DENIED', error: SASPAY_IAM_DENIED_MESSAGE });
+    }
+    console.error('[SASPAY ORDER LATEST ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Impossible de consulter la session SasPay.' });
   }
 });
 
@@ -6859,10 +7614,17 @@ app.post('/api/admin/wallet/adjust', requireAdminPermission('finance.manage') as
     if (!activeDb) {
       return res.status(503).json({ success: false, error: 'Firestore Admin SDK indisponible.' });
     }
-    const { targetUid, amount, type, note, idempotencyKey } = req.body || {};
+    const { targetUid, walletType, amount, type, note, idempotencyKey, markSettled } = req.body || {};
     const cleanUid = String(targetUid || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
     if (!cleanUid) {
       return res.status(400).json({ success: false, error: 'Identifiant utilisateur requis.' });
+    }
+    if (walletType !== 'vendor' && walletType !== 'courier') {
+      return res.status(400).json({
+        success: false,
+        code: 'WALLET_TYPE_REQUIRED',
+        error: 'Compartiment obligatoire : walletType doit être "vendor" ou "courier". Les ajustements sur l’ancien walletBalanceFCFA sont désactivés.',
+      });
     }
     if (type !== 'credit' && type !== 'debit') {
       return res.status(400).json({ success: false, error: 'Type d\'opération invalide ("credit" ou "debit").' });
@@ -6872,23 +7634,37 @@ app.post('/api/admin/wallet/adjust', requireAdminPermission('finance.manage') as
       return res.status(400).json({ success: false, error: 'Montant invalide (entier > 0 requis).' });
     }
     const numericAmount = rawNum;
-    const cleanNote = String(note || `Ajustement administratif (${type === 'credit' ? 'Crédit' : 'Débit'})`).trim().slice(0, 256);
+    const cleanNote = String(note || `Ajustement administratif ${walletType} (${type === 'credit' ? 'Crédit' : 'Débit'})`).trim().slice(0, 256);
+    if (cleanNote.length < 3) {
+      return res.status(400).json({ success: false, error: 'Motif d’ajustement requis (min 3 caractères).' });
+    }
     const cleanIdemKey =
       typeof idempotencyKey === 'string' && idempotencyKey.trim().length >= 6
         ? idempotencyKey.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 96)
         : '';
 
+    const targetBalanceField =
+      walletType === 'vendor' ? 'vendorWalletBalanceFCFA' : 'courierWalletBalanceFCFA';
+    const targetLedgerCol =
+      walletType === 'vendor'
+        ? FINANCIAL_COLLECTIONS.VENDOR_WALLET_TRANSACTIONS
+        : FINANCIAL_COLLECTIONS.COURIER_WALLET_TRANSACTIONS;
+    const txPrefix = walletType === 'vendor' ? 'vwt_adm' : 'crwt_adm';
+
     const userRef = activeDb.collection('users').doc(cleanUid);
-    const idemTxId = cleanIdemKey ? `wtx_adm_${crypto.createHash('sha256').update(`${cleanUid}:${cleanIdemKey}`).digest('hex').slice(0, 28)}` : '';
+    const idemTxId = cleanIdemKey
+      ? `${txPrefix}_${crypto.createHash('sha256').update(`${cleanUid}:${walletType}:${cleanIdemKey}`).digest('hex').slice(0, 28)}`
+      : '';
     const txResult = await activeDb.runTransaction(async (tx: any) => {
       if (idemTxId) {
-        const existingTxSnap = await tx.get(activeDb.collection('wallet_transactions').doc(idemTxId));
+        const existingTxSnap = await tx.get(activeDb.collection(targetLedgerCol).doc(idemTxId));
         if (existingTxSnap.exists) {
           const existingData = existingTxSnap.data() || {};
           return {
             ok: true as const,
             duplicate: true as const,
             txId: idemTxId,
+            walletType,
             balanceBefore: Number(existingData.balanceBefore ?? 0),
             balanceAfter: Number(existingData.balanceAfter ?? 0),
             email: '',
@@ -6902,65 +7678,78 @@ app.post('/api/admin/wallet/adjust', requireAdminPermission('finance.manage') as
         return { ok: false as const, status: 404, error: 'Compte utilisateur introuvable.' };
       }
       const userData = snap.data() || {};
-      const currentBalance = typeof userData.walletBalanceFCFA === 'number' && Number.isFinite(userData.walletBalanceFCFA)
-        ? userData.walletBalanceFCFA
-        : 0;
+      const currentBalance =
+        typeof userData[targetBalanceField] === 'number' && Number.isFinite(userData[targetBalanceField])
+          ? Math.round(userData[targetBalanceField])
+          : 0;
 
       if (type === 'debit' && currentBalance < numericAmount) {
         return {
           ok: false as const,
           status: 400,
-          error: `Solde insuffisant (${currentBalance.toLocaleString('fr-FR')} FCFA disponibles).`,
+          error: `Solde ${walletType} insuffisant (${currentBalance.toLocaleString('fr-FR')} FCFA disponibles).`,
         };
       }
 
       const newBalance = type === 'credit' ? currentBalance + numericAmount : currentBalance - numericAmount;
-      const nowIso = new Date().toISOString();
-      const txId = idemTxId || `wtx_adm_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const txId = idemTxId || `${txPrefix}_${nowMs}_${crypto.randomBytes(4).toString('hex')}`;
+      const isExplicitlySettled = type === 'credit' && markSettled === true;
 
+      // Never mutate frozen legacy walletBalanceFCFA (ANOM-06)
       tx.update(userRef, {
-        walletBalanceFCFA: newBalance,
+        [targetBalanceField]: newBalance,
         updatedAt: nowIso,
       });
 
-      tx.set(activeDb.collection('wallet_transactions').doc(txId), {
+      tx.set(activeDb.collection(targetLedgerCol).doc(txId), {
         id: txId,
         uid: cleanUid,
-        type: type === 'credit' ? 'admin_credit' : 'admin_debit',
+        walletType,
+        type: type === 'credit' ? 'admin_adjustment_credit' : 'admin_adjustment_debit',
         direction: type,
         amountFCFA: numericAmount,
         balanceBefore: currentBalance,
         balanceAfter: newBalance,
+        currency: 'XOF',
+        status: 'committed',
+        settlementStatus: isExplicitlySettled ? 'settled' : 'unsettled',
+        withdrawableEligible: isExplicitlySettled,
         note: cleanNote,
         ...(cleanIdemKey ? { idempotencyKey: cleanIdemKey } : {}),
         adminUid: req.user!.uid,
         adminEmail: req.user?.email || 'admin',
-        createdAt: Date.now(),
+        createdAt: nowMs,
         createdAtIso: nowIso,
       });
 
-      const notifId = `notif_wtx_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+      const notifId = `notif_wtx_${nowMs}_${crypto.randomBytes(4).toString('hex')}`;
       tx.set(activeDb.collection('notifications').doc(notifId), {
         id: notifId,
         senderId: req.user!.uid,
         recipientId: cleanUid,
         type: 'system',
-        title: type === 'credit' ? `Crédit de ${numericAmount.toLocaleString('fr-FR')} FCFA` : `Débit de ${numericAmount.toLocaleString('fr-FR')} FCFA`,
-        message: `${cleanNote} — Nouveau solde : ${newBalance.toLocaleString('fr-FR')} FCFA.`,
+        title:
+          type === 'credit'
+            ? `Crédit portefeuille ${walletType === 'vendor' ? 'vendeur' : 'livreur'} : ${numericAmount.toLocaleString('fr-FR')} FCFA`
+            : `Débit portefeuille ${walletType === 'vendor' ? 'vendeur' : 'livreur'} : ${numericAmount.toLocaleString('fr-FR')} FCFA`,
+        message: `${cleanNote} — Nouveau solde (${walletType === 'vendor' ? 'vendeur' : 'livreur'}) : ${newBalance.toLocaleString('fr-FR')} FCFA.`,
         isRead: false,
         read: false,
-        createdAt: Date.now(),
-        timestamp: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
+        createdAt: nowMs,
+        timestamp: new Date(nowMs).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
       });
 
       return {
         ok: true as const,
         duplicate: false as const,
         txId,
+        walletType,
         balanceBefore: currentBalance,
         balanceAfter: newBalance,
         email: String(userData.email || '').trim().toLowerCase(),
-        fullName: String(userData.fullName || 'Livreur LivraLink').trim(),
+        fullName: String(userData.fullName || (walletType === 'vendor' ? 'Vendeur LivraLink' : 'Livreur LivraLink')).trim(),
       };
     });
 
@@ -6977,8 +7766,15 @@ app.post('/api/admin/wallet/adjust', requireAdminPermission('finance.manage') as
         action: type === 'credit' ? 'WALLET_ADMIN_CREDIT' : 'WALLET_ADMIN_DEBIT',
         targetType: 'user',
         targetId: cleanUid,
-        oldValue: { balanceBefore: txResult.balanceBefore },
-        newValue: { amountFCFA: numericAmount, balanceAfter: txResult.balanceAfter, txId: txResult.txId },
+        oldValue: { walletType, balanceBefore: txResult.balanceBefore },
+        newValue: {
+          walletType,
+          ledgerCollection: targetLedgerCol,
+          amountFCFA: numericAmount,
+          balanceAfter: txResult.balanceAfter,
+          markSettled: type === 'credit' && markSettled === true,
+          txId: txResult.txId,
+        },
         reason: cleanNote,
       }).catch(() => {});
     }
@@ -7000,6 +7796,7 @@ app.post('/api/admin/wallet/adjust', requireAdminPermission('finance.manage') as
       success: true,
       duplicate: txResult.duplicate,
       txId: txResult.txId,
+      walletType: txResult.walletType,
       balanceBefore: txResult.balanceBefore,
       balanceAfter: txResult.balanceAfter,
     });
@@ -8111,7 +8908,11 @@ app.post('/api/admin/directory/user', requireAdminAuthorization as any, async (r
       });
     }
 
-    if (body.walletBalanceFCFA !== undefined && Number(body.walletBalanceFCFA) !== 0) {
+    if (
+      (body.walletBalanceFCFA !== undefined && Number(body.walletBalanceFCFA) !== 0) ||
+      (body.vendorWalletBalanceFCFA !== undefined && Number(body.vendorWalletBalanceFCFA) !== 0) ||
+      (body.courierWalletBalanceFCFA !== undefined && Number(body.courierWalletBalanceFCFA) !== 0)
+    ) {
       await recordAdminAuditLog(activeDb, {
         adminUid: adminCtx.uid,
         adminEmail: adminCtx.email,
@@ -8120,7 +8921,11 @@ app.post('/api/admin/directory/user', requireAdminAuthorization as any, async (r
         action: 'DIRECTORY_WALLET_TAMPER_REJECTED',
         targetType: role === 'livreur' ? 'courier' : 'vendor',
         targetId: String(body.uid || body.id || 'new'),
-        newValue: { walletBalanceFCFA: body.walletBalanceFCFA },
+        newValue: {
+          ...(body.walletBalanceFCFA !== undefined ? { walletBalanceFCFA: body.walletBalanceFCFA } : {}),
+          ...(body.vendorWalletBalanceFCFA !== undefined ? { vendorWalletBalanceFCFA: body.vendorWalletBalanceFCFA } : {}),
+          ...(body.courierWalletBalanceFCFA !== undefined ? { courierWalletBalanceFCFA: body.courierWalletBalanceFCFA } : {}),
+        },
         result: 'denied',
       });
       return res.status(400).json({
@@ -8210,10 +9015,11 @@ app.post('/api/admin/directory/user', requireAdminAuthorization as any, async (r
       docPayload.storeCommune = String(body.commune || body.storeCommune || 'Cotonou').trim().slice(0, 128);
       docPayload.storeAddress = String(body.address || body.storeAddress || '').trim().slice(0, 256);
       docPayload.channel = body.channel || 'WhatsApp';
-    } else {
+      docPayload.vendorWalletBalanceFCFA = 0;
+    } else if (role === 'livreur') {
       docPayload.vehicleType = String(body.vehicle || body.vehicleType || 'Moto 125cc').trim().slice(0, 64);
       docPayload.locationCommune = String(body.zone || body.locationCommune || 'Cotonou').trim().slice(0, 128);
-      docPayload.walletBalanceFCFA = 0;
+      docPayload.courierWalletBalanceFCFA = 0;
     }
 
     await activeDb.collection('users').doc(uid).set(docPayload, { merge: true });
@@ -8230,7 +9036,11 @@ app.post('/api/admin/directory/user', requireAdminAuthorization as any, async (r
         fullName: docPayload.fullName,
         email: docPayload.email,
         isKycVerified: docPayload.isKycVerified,
-        ...(role === 'livreur' ? { walletBalanceFCFA: 0 } : {}),
+        ...(role === 'livreur'
+          ? { courierWalletBalanceFCFA: 0 }
+          : role === 'vendeur'
+          ? { vendorWalletBalanceFCFA: 0 }
+          : {}),
       },
       result: 'success',
     });
@@ -8663,20 +9473,17 @@ app.post('/api/platform/config', requireAdminAuthorization as any, async (req: A
     }
 
     const before = (await loadPlatformConfigBundle(activeDb)).bundle;
-    let effectiveCommissionsPatch = commissions;
-    if (commissions && typeof commissions === 'object' && commissions.commissionCollectionMode === undefined) {
-      const existingRawSnap = await activeDb.collection('system_config').doc('platform_settings').get();
-      const existingMode = existingRawSnap.exists
-        ? existingRawSnap.data()?.commissions?.commissionCollectionMode
+    const effectiveCommissionsPatch =
+      commissions && typeof commissions === 'object'
+        ? {
+            ...commissions,
+            vendorCommissionEnabled: false,
+            vendorCommissionPercent: 0,
+            serviceFeeEnabled: false,
+            serviceFeePercent: 0,
+            commissionCollectionMode: 'prepaid_wallet' as const,
+          }
         : undefined;
-      effectiveCommissionsPatch = {
-        ...commissions,
-        commissionCollectionMode:
-          existingMode === 'prepaid_wallet' || existingMode === 'earnings_deduction'
-            ? existingMode
-            : 'earnings_deduction',
-      };
-    }
     const saved = await savePlatformConfigSection(
       activeDb,
       { pricingRules, featureFlags, general, contacts, emails, pricing, courierRemuneration, commissions: effectiveCommissionsPatch },
@@ -8958,6 +9765,13 @@ app.post('/api/deliveries', requireVerifiedUser as any, async (req: Authenticate
           error: COMMISSION_DEBT_BLOCK_MESSAGE,
         });
       }
+      if (!isAdmin && (cData.regularizationBlocked === true || Number(cData.regularizationDebtFCFA || 0) > 0)) {
+        return res.status(403).json({
+          success: false,
+          code: 'REGULARIZATION_DEBT_BLOCKED',
+          error: `Ce livreur a une dette de régularisation ouverte de ${Math.round(Number(cData.regularizationDebtFCFA || 0)).toLocaleString('fr-FR')} FCFA.`,
+        });
+      }
       validatedCourierData = cData;
     }
 
@@ -9002,7 +9816,13 @@ app.post('/api/deliveries', requireVerifiedUser as any, async (req: Authenticate
       );
     }
 
-    const totalCustomerPayable = rawCod + finalFee;
+    const normalizedPaymentMode = normalizeCustomerPaymentMode(body.customerPaymentMode);
+    const paymentBreakdown = resolveOrderPaymentBreakdown({
+      customerPaymentMode: normalizedPaymentMode,
+      itemValueCOD: rawCod,
+      deliveryFee: finalFee,
+    });
+    const totalCustomerPayable = paymentBreakdown.totalCustomerPayableFCFA;
     const randPart = crypto.randomInt(1000, 10000);
     const timePart = Date.now().toString(36).toUpperCase().slice(-4);
     const orderId = `#LL-${timePart}${randPart}`;
@@ -9087,7 +9907,10 @@ app.post('/api/deliveries', requireVerifiedUser as any, async (req: Authenticate
       itemValueCOD: rawCod,
       deliveryFee: finalFee,
       totalCustomerPayable,
-      customerPaymentMode: body.customerPaymentMode === 'online' ? 'online' : 'cash_on_delivery',
+      customerPaymentMode: paymentBreakdown.normalizedMode,
+      onlinePayableFCFA: paymentBreakdown.onlinePayableFCFA,
+      cashToCollectByCourierFCFA: paymentBreakdown.cashToCollectByCourierFCFA,
+      productPaidExternally: paymentBreakdown.productPaidExternally,
       distanceKm: validatedRoute.distanceKm,
       deliveryType,
       vehicleCategory,
@@ -9493,6 +10316,45 @@ app.patch('/api/deliveries/:orderId', requireVerifiedUser as any, async (req: Au
         adminManualFeeApplied = true;
       }
 
+      if (
+        orderData.paymentStatus === 'paid' &&
+        (body.itemValueCOD !== undefined && Math.round(Number(body.itemValueCOD)) !== Math.round(Number(orderData.itemValueCOD || 0)) ||
+          (body.customerPaymentMode !== undefined && body.customerPaymentMode !== orderData.customerPaymentMode) ||
+          adminManualFeeApplied)
+      ) {
+        return res.status(409).json({
+          success: false,
+          code: 'PAID_ORDER_FINANCIAL_LOCKED',
+          error: 'Cette commande est déjà payée en ligne : les montants et le mode de paiement ne peuvent plus être modifiés.',
+        });
+      }
+
+      if (body.customerPaymentMode !== undefined && body.customerPaymentMode !== orderData.customerPaymentMode) {
+        const lockSnap = await activeDb
+          .collection(PAYMENT_SESSIONS_COLLECTION)
+          .doc(`pslock_${cleanDocId}`)
+          .get();
+        if (lockSnap.exists && ['creating', 'ready'].includes(String(lockSnap.data()?.status || ''))) {
+          return res.status(409).json({
+            success: false,
+            code: 'CHECKOUT_SESSION_ACTIVE',
+            error: 'Une session de paiement SasPay est active pour cette commande : impossible de changer le mode de paiement.',
+          });
+        }
+      }
+
+      const nextModeRaw =
+        body.customerPaymentMode === 'cash_on_delivery' ||
+        body.customerPaymentMode === 'delivery_fee_online' ||
+        body.customerPaymentMode === 'full_online'
+          ? body.customerPaymentMode
+          : orderData.customerPaymentMode;
+      const nextBreakdown = resolveOrderPaymentBreakdown({
+        ...orderData,
+        customerPaymentMode: nextModeRaw,
+        itemValueCOD: nextCod,
+        deliveryFee: finalFee,
+      });
       const totalCustomerPayable = nextCod + finalFee;
       patch = {
         clientName: nextClientName,
@@ -9506,6 +10368,10 @@ app.patch('/api/deliveries/:orderId', requireVerifiedUser as any, async (req: Au
         itemValueCOD: nextCod,
         deliveryFee: finalFee,
         totalCustomerPayable,
+        customerPaymentMode: nextBreakdown.normalizedMode,
+        onlinePayableFCFA: nextBreakdown.onlinePayableFCFA,
+        cashToCollectByCourierFCFA: nextBreakdown.cashToCollectByCourierFCFA,
+        productPaidExternally: nextBreakdown.productPaidExternally,
         deliveryType: nextDeliveryType,
         vehicleCategory: nextVehicleCategory,
         ...(typeof nextPromoCode === 'string' ? { promoCode: nextPromoCode || null } : {}),
@@ -10159,6 +11025,110 @@ app.get('/api/admin/audit-logs', requireAdminPermission('audit.read') as any, as
 // =========================================================================
 // VENDORS, COURIERS (WITH INDIVIDUAL REMUNERATION) & CLIENTS MANAGEMENT
 // =========================================================================
+const SENSITIVE_DETAIL_USER_FIELDS = new Set([
+  'passwordHash',
+  'passwordSalt',
+  'mfaSecret',
+  'totpSecret',
+  'resetToken',
+  'resetTokenHash',
+  'otpHash',
+  'authTokens',
+  'sessionTokens',
+  'privateKey',
+  'apiKey',
+  'secret',
+  'internalSecret',
+  'walletBalanceFCFA',
+]);
+
+function sanitizeAdminDetailUserDoc(raw: Record<string, any> | undefined, uid: string): Record<string, any> {
+  const out: Record<string, any> = { id: uid };
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [key, value] of Object.entries(raw)) {
+    if (SENSITIVE_DETAIL_USER_FIELDS.has(key)) continue;
+    out[key] = value;
+  }
+  return out;
+}
+
+function collectSnapDocs(snap: any): Array<{ id: string; data: Record<string, any> }> {
+  const rows: Array<{ id: string; data: Record<string, any> }> = [];
+  if (snap && typeof snap.forEach === 'function') {
+    snap.forEach((doc: any) => rows.push({ id: doc.id, data: doc.data() || {} }));
+  } else if (Array.isArray(snap?.docs)) {
+    for (const doc of snap.docs) {
+      rows.push({ id: doc.id, data: doc.data() || {} });
+    }
+  }
+  return rows;
+}
+
+async function fetchScopedDocs(
+  col: any,
+  field: string,
+  value: string,
+  pageSize = 250,
+  maxPages = 8
+): Promise<{ rows: Array<{ id: string; data: Record<string, any> }>; truncated: boolean }> {
+  if (typeof col.where !== 'function') {
+    const snap = await col.get();
+    return { rows: collectSnapDocs(snap), truncated: false };
+  }
+  const baseQuery = col.where(field, '==', value);
+  if (typeof baseQuery.startAfter === 'function') {
+    const rows: Array<{ id: string; data: Record<string, any> }> = [];
+    let lastSnap: any = null;
+    let truncated = false;
+    for (let page = 0; page < maxPages; page++) {
+      let q = typeof baseQuery.limit === 'function' ? baseQuery.limit(pageSize) : baseQuery;
+      if (lastSnap) q = q.startAfter(lastSnap);
+      const snap = await q.get();
+      const docs = snap?.docs || [];
+      rows.push(...collectSnapDocs(snap));
+      if (docs.length < pageSize) break;
+      if (page === maxPages - 1) truncated = true;
+      lastSnap = docs[docs.length - 1];
+    }
+    return { rows, truncated };
+  }
+  const cap = pageSize * maxPages;
+  const snap = await (typeof baseQuery.limit === 'function' ? baseQuery.limit(cap) : baseQuery).get();
+  const rows = collectSnapDocs(snap);
+  return { rows, truncated: rows.length >= cap };
+}
+
+async function fetchScopedInChunks(
+  col: any,
+  field: string,
+  values: string[],
+  chunkSize = 10,
+  perChunkLimit = 500
+): Promise<{ rows: Array<{ id: string; data: Record<string, any> }>; truncated: boolean }> {
+  if (values.length === 0) return { rows: [], truncated: false };
+  if (typeof col.where !== 'function') {
+    const snap = await col.get();
+    return { rows: collectSnapDocs(snap), truncated: false };
+  }
+  const chunks: string[][] = [];
+  for (let i = 0; i < values.length; i += chunkSize) {
+    chunks.push(values.slice(i, i + chunkSize));
+  }
+  const chunkResults = await Promise.all(
+    chunks.map(async (chunk) => {
+      let q = col.where(field, 'in', chunk);
+      if (typeof q.limit === 'function') q = q.limit(perChunkLimit);
+      const snap = await q.get();
+      const rows = collectSnapDocs(snap);
+      return { rows, truncated: rows.length >= perChunkLimit };
+    })
+  );
+  return {
+    rows: chunkResults.flatMap((r) => r.rows),
+    truncated: chunkResults.some((r) => r.truncated),
+  };
+}
+
 app.get('/api/admin/merchants/:uid/details', requireAdminPermission('vendors.read') as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const activeDb = getActiveDb();
@@ -10168,33 +11138,212 @@ app.get('/api/admin/merchants/:uid/details', requireAdminPermission('vendors.rea
 
     const delivCol: any = activeDb.collection('deliveries');
     const dispCol: any = activeDb.collection('disputes');
-    let mDelivQuery: any = typeof delivCol.where === 'function' ? delivCol.where('merchantId', '==', uid) : delivCol;
-    if (typeof mDelivQuery.limit === 'function') mDelivQuery = mDelivQuery.limit(200);
-    let mDispQuery: any = typeof dispCol.where === 'function' ? dispCol.where('merchantId', '==', uid) : dispCol;
-    if (typeof mDispQuery.limit === 'function') mDispQuery = mDispQuery.limit(100);
+    const vendorTxCol: any = activeDb.collection(FINANCIAL_COLLECTIONS.VENDOR_WALLET_TRANSACTIONS);
+    const settleCol: any = activeDb.collection(FINANCIAL_COLLECTIONS.PSP_SETTLEMENT_TRACKING);
+    const refundsCol: any = activeDb.collection(FINANCIAL_COLLECTIONS.REFUNDS);
+    const regDebtsCol: any = activeDb.collection(FINANCIAL_COLLECTIONS.REGULARIZATION_DEBTS);
+    const escrowCol: any = activeDb.collection(FINANCIAL_COLLECTIONS.ORDER_ESCROW_LEDGER);
 
-    const [userSnap, deliveriesSnap, disputesSnap] = await Promise.all([
+    const [
+      userSnap,
+      deliveriesRes,
+      disputesRes,
+      vendorTxRes,
+      settleRes,
+      refundsByMerchantRes,
+      refundsByTargetRes,
+      regDebtsRes,
+      escrowRes,
+    ] = await Promise.all([
       activeDb.collection('users').doc(uid).get(),
-      mDelivQuery.get(),
-      mDispQuery.get().catch(() => ({ docs: [] })),
+      fetchScopedDocs(delivCol, 'merchantId', uid, 250, 8),
+      fetchScopedDocs(dispCol, 'merchantId', uid, 250, 4),
+      fetchScopedDocs(vendorTxCol, 'uid', uid, 250, 8),
+      fetchScopedDocs(settleCol, 'merchantId', uid, 250, 8),
+      fetchScopedDocs(refundsCol, 'merchantId', uid, 250, 8),
+      fetchScopedDocs(refundsCol, 'targetUid', uid, 250, 8),
+      fetchScopedDocs(regDebtsCol, 'uid', uid, 250, 4),
+      fetchScopedDocs(escrowCol, 'merchantId', uid, 250, 8),
     ]);
 
     if (!userSnap.exists) {
       return res.status(404).json({ success: false, error: 'Vendeur introuvable.' });
     }
-    const vendor = { id: uid, ...(userSnap.data() || {}) };
+
+    const truncatedCollections: string[] = [];
+    if (deliveriesRes.truncated) truncatedCollections.push('deliveries');
+    if (disputesRes.truncated) truncatedCollections.push('disputes');
+    if (vendorTxRes.truncated) truncatedCollections.push(FINANCIAL_COLLECTIONS.VENDOR_WALLET_TRANSACTIONS);
+    if (settleRes.truncated) truncatedCollections.push(FINANCIAL_COLLECTIONS.PSP_SETTLEMENT_TRACKING);
+    if (refundsByMerchantRes.truncated || refundsByTargetRes.truncated) truncatedCollections.push(FINANCIAL_COLLECTIONS.REFUNDS);
+    if (regDebtsRes.truncated) truncatedCollections.push(FINANCIAL_COLLECTIONS.REGULARIZATION_DEBTS);
+    if (escrowRes.truncated) truncatedCollections.push(FINANCIAL_COLLECTIONS.ORDER_ESCROW_LEDGER);
+
+    const rawVendorData = userSnap.data() || {};
+    const vendor = sanitizeAdminDetailUserDoc(rawVendorData, uid);
+
     const vendorOrders: any[] = [];
-    deliveriesSnap.forEach((d: any) => {
-      const data = d.data() || {};
-      if (data.merchantId === uid) vendorOrders.push({ id: data.id || d.id, ...data });
-    });
+    const vendorOrderDocIds = new Set<string>();
+    const vendorOrderDisplayIds = new Set<string>();
+    const seenOrderIds = new Set<string>();
+
+    for (const { id: docId, data } of deliveriesRes.rows) {
+      if (data.merchantId !== uid || seenOrderIds.has(docId)) continue;
+      seenOrderIds.add(docId);
+      vendorOrderDocIds.add(docId);
+      if (typeof data.id === 'string' && data.id.trim()) vendorOrderDisplayIds.add(data.id.trim());
+      vendorOrders.push({ id: data.id || docId, _docId: docId, ...data });
+    }
 
     const disputes: any[] = [];
-    if (disputesSnap && typeof (disputesSnap as any).forEach === 'function') {
-      (disputesSnap as any).forEach((d: any) => {
-        const data = d.data() || {};
-        if (data.merchantId === uid) disputes.push({ id: d.id, ...data });
-      });
+    const seenDisputeIds = new Set<string>();
+    for (const { id: docId, data } of disputesRes.rows) {
+      if (data.merchantId !== uid || seenDisputeIds.has(docId)) continue;
+      seenDisputeIds.add(docId);
+      disputes.push({ id: docId, ...data });
+    }
+
+    // Isolated vendor wallet transactions (deduplicated)
+    const walletTransactions: any[] = [];
+    const seenTxIds = new Set<string>();
+    for (const { id: docId, data } of vendorTxRes.rows) {
+      if (data.uid !== uid || seenTxIds.has(docId)) continue;
+      seenTxIds.add(docId);
+      walletTransactions.push({ id: docId, ledgerSource: 'vendor_wallet_transactions', ...data });
+    }
+    walletTransactions.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+
+    // PSP settlement tracking (by merchantId + any orderDocId referenced in vendor wallet credits)
+    const settleByOrder = new Map<string, Record<string, any>>();
+    const settlements: any[] = [];
+    const seenSettlementIds = new Set<string>();
+    for (const { id: docId, data } of settleRes.rows) {
+      const orderKey = typeof data.orderDocId === 'string' ? data.orderDocId.trim() : '';
+      const belongs = data.merchantId === uid || (orderKey && vendorOrderDocIds.has(orderKey));
+      if (!belongs || seenSettlementIds.has(docId)) continue;
+      seenSettlementIds.add(docId);
+      const entry = { id: docId, ...data };
+      settlements.push(entry);
+      if (orderKey) settleByOrder.set(orderKey, entry);
+    }
+
+    const missingOrderSettlementIds = Array.from(
+      new Set(
+        walletTransactions
+          .filter(
+            (tx) =>
+              String(tx.direction || '').toLowerCase() === 'credit' &&
+              typeof tx.orderDocId === 'string' &&
+              tx.orderDocId.trim()
+          )
+          .map((tx) => String(tx.orderDocId).trim())
+          .filter((oid) => !settleByOrder.has(oid))
+      )
+    );
+    if (missingOrderSettlementIds.length > 0) {
+      await Promise.all(
+        missingOrderSettlementIds.map(async (oid) => {
+          const snap = await settleCol.doc(`stl_ord_${oid}`).get();
+          if (snap?.exists) {
+            const sData = snap.data() || {};
+            const entry = { id: snap.id, ...sData };
+            settleByOrder.set(oid, entry);
+            if (!seenSettlementIds.has(snap.id)) {
+              seenSettlementIds.add(snap.id);
+              settlements.push(entry);
+            }
+          }
+        })
+      );
+    }
+
+    const netSettled = computeNetSettledFromLedger({
+      entries: walletTransactions,
+      trackingByOrder: settleByOrder,
+    });
+
+    // Order escrow ledger (Option 3 pending POD)
+    const escrowEntries: any[] = [];
+    const seenEscrowIds = new Set<string>();
+    for (const { id: docId, data } of escrowRes.rows) {
+      const orderKey = typeof data.orderDocId === 'string' ? data.orderDocId.trim() : '';
+      const belongs = data.merchantId === uid || (orderKey && vendorOrderDocIds.has(orderKey));
+      if (!belongs || seenEscrowIds.has(docId)) continue;
+      seenEscrowIds.add(docId);
+      escrowEntries.push({ id: docId, ...data });
+    }
+    let pendingEscrowFCFA = 0;
+    const escrowOrderIds = new Set<string>();
+    for (const esc of escrowEntries) {
+      if (esc.orderDocId) escrowOrderIds.add(String(esc.orderDocId));
+      if (String(esc.status || '').toLowerCase() === 'pending_pod') {
+        pendingEscrowFCFA += Math.max(
+          0,
+          Math.round(
+            Number(
+              esc.vendorPendingAmountFCFA ??
+                esc.vendorProductAmountFCFA ??
+                esc.productAmountFCFA ??
+                0
+            ) || 0
+          )
+        );
+      }
+    }
+    for (const ord of vendorOrders) {
+      if (escrowOrderIds.has(ord._docId)) continue;
+      const breakdown = resolveOrderPaymentBreakdown(ord);
+      const st = String(ord.status || '').toLowerCase();
+      if (
+        breakdown.normalizedMode === 'full_online' &&
+        ord.paymentStatus === 'paid' &&
+        ord.vendorCreditApplied !== true &&
+        st !== 'echec' &&
+        st !== 'retourne_vendeur' &&
+        st !== 'annulee'
+      ) {
+        pendingEscrowFCFA += breakdown.itemValueCOD;
+      }
+    }
+
+    // Refunds associated with this merchant's orders or uid (scoped & paginated, zero global limit(250))
+    const [refundsByOrderDocRes, refundsByOrderDisplayRes] = await Promise.all([
+      fetchScopedInChunks(refundsCol, 'orderDocId', Array.from(vendorOrderDocIds)),
+      fetchScopedInChunks(refundsCol, 'orderId', Array.from(vendorOrderDisplayIds)),
+    ]);
+    if (
+      (refundsByOrderDocRes.truncated || refundsByOrderDisplayRes.truncated) &&
+      !truncatedCollections.includes(FINANCIAL_COLLECTIONS.REFUNDS)
+    ) {
+      truncatedCollections.push(FINANCIAL_COLLECTIONS.REFUNDS);
+    }
+
+    const refunds: any[] = [];
+    const seenRefundIds = new Set<string>();
+    for (const { id: docId, data } of [
+      ...refundsByMerchantRes.rows,
+      ...refundsByTargetRes.rows,
+      ...refundsByOrderDocRes.rows,
+      ...refundsByOrderDisplayRes.rows,
+    ]) {
+      const belongs =
+        data.merchantId === uid ||
+        data.targetUid === uid ||
+        (typeof data.orderDocId === 'string' && vendorOrderDocIds.has(data.orderDocId)) ||
+        (typeof data.orderId === 'string' && vendorOrderDisplayIds.has(data.orderId));
+      if (!belongs || seenRefundIds.has(docId)) continue;
+      seenRefundIds.add(docId);
+      refunds.push({ id: docId, ...data });
+    }
+    refunds.sort((a, b) => Number(b.completedAt || b.createdAt || 0) - Number(a.completedAt || a.createdAt || 0));
+
+    // Regularization debts associated with this merchant (deduplicated)
+    const regularizationDebts: any[] = [];
+    const seenDebtIds = new Set<string>();
+    for (const { id: docId, data } of regDebtsRes.rows) {
+      if (data.uid !== uid || seenDebtIds.has(docId)) continue;
+      seenDebtIds.add(docId);
+      regularizationDebts.push({ id: docId, ...data });
     }
 
     const totalOrders = vendorOrders.length;
@@ -10216,6 +11365,22 @@ app.get('/api/admin/merchants/:uid/details', requireAdminPermission('vendors.rea
       return acc + Math.max(0, Math.round(Number(o.commissionSnapshot.serviceFeeFCFA || 0)));
     }, 0);
 
+    const totalRefundsFCFA = refunds.reduce((sum, r) => {
+      const st = String(r.status || '').toLowerCase();
+      if (st === 'cancelled' || st === 'failed') return sum;
+      return sum + Math.max(0, Math.round(Number(r.amountFCFA || 0)));
+    }, 0);
+    const openRegularizationDebtsFCFA = regularizationDebts.reduce((sum, d) => {
+      const st = String(d.status || 'open').toLowerCase();
+      if (st === 'settled' || st === 'paid' || st === 'cancelled') return sum;
+      return sum + Math.max(0, Math.round(Number(d.remainingAmountFCFA ?? d.amountFCFA ?? 0)));
+    }, 0);
+
+    const vendorWalletBalanceFCFA = Math.max(0, Math.round(Number(rawVendorData.vendorWalletBalanceFCFA ?? 0) || 0));
+    const settledAvailableFCFA = Math.min(vendorWalletBalanceFCFA, netSettled.availableSettledFCFA);
+    const unsettledBalanceFCFA = Math.max(0, vendorWalletBalanceFCFA - settledAvailableFCFA);
+    const sanitizedOrders = vendorOrders.slice(0, 50).map(({ _docId, ...rest }) => rest);
+
     return res.json({
       success: true,
       vendor,
@@ -10230,11 +11395,37 @@ app.get('/api/admin/merchants/:uid/details', requireAdminPermission('vendors.rea
         totalCommissions,
         totalServiceFees,
         netVendorRevenue: Math.max(0, totalSalesCOD - totalCommissions - totalServiceFees),
+        vendorWalletBalanceFCFA,
+        settledAvailableFCFA,
+        unsettledBalanceFCFA,
+        pendingEscrowFCFA,
+        regularizationDebtFCFA: Math.max(
+          0,
+          Math.round(Number(rawVendorData.regularizationDebtFCFA ?? openRegularizationDebtsFCFA) || 0)
+        ),
+        regularizationBlocked: Boolean(rawVendorData.regularizationBlocked || openRegularizationDebtsFCFA > 0),
+        openRegularizationDebtsFCFA,
+        legacyWalletBalanceFCFA: Math.max(
+          0,
+          Math.round(Number(rawVendorData.legacyWalletBalanceFCFA ?? rawVendorData.walletBalanceFCFA ?? 0) || 0)
+        ),
+        legacyWalletFrozen: Boolean(rawVendorData.legacyWalletFrozen),
+        totalRefundsFCFA,
+        refundsCount: refunds.length,
+        settlementsCount: settlements.length,
       },
-      orders: vendorOrders.slice(0, 50),
+      orders: sanitizedOrders,
       disputes,
+      walletTransactions: walletTransactions.slice(0, 60),
+      settlements: settlements.slice(0, 60),
+      refunds: refunds.slice(0, 60),
+      regularizationDebts: regularizationDebts.slice(0, 40),
+      escrowEntries: escrowEntries.slice(0, 60),
+      truncated: truncatedCollections.length > 0,
+      ...(truncatedCollections.length > 0 ? { truncatedCollections } : {}),
     });
   } catch (err: any) {
+    console.error('[ADMIN MERCHANT DETAILS ERROR]:', err?.message || err);
     return res.status(500).json({ success: false, error: 'Erreur lors du chargement de la fiche vendeur.' });
   }
 });
@@ -10465,55 +11656,114 @@ app.get('/api/admin/couriers/:uid/details', requireAdminPermission('couriers.rea
     if (!uid) return res.status(400).json({ success: false, error: 'UID livreur requis.' });
 
     const cDelivCol: any = activeDb.collection('deliveries');
-    const cTxCol: any = activeDb.collection('wallet_transactions');
-    let cDelivQuery: any = typeof cDelivCol.where === 'function' ? cDelivCol.where('courierId', '==', uid) : cDelivCol;
-    if (typeof cDelivQuery.limit === 'function') cDelivQuery = cDelivQuery.limit(200);
-    let cTxQuery: any = typeof cTxCol.where === 'function' ? cTxCol.where('uid', '==', uid) : cTxCol;
-    if (typeof cTxQuery.limit === 'function') cTxQuery = cTxQuery.limit(200);
+    const cLegacyTxCol: any = activeDb.collection('wallet_transactions');
+    const cIsolatedTxCol: any = activeDb.collection(FINANCIAL_COLLECTIONS.COURIER_WALLET_TRANSACTIONS);
+    const cCashCol: any = activeDb.collection(FINANCIAL_COLLECTIONS.COURIER_CASH_EVENTS);
+    const cCommTxCol: any = activeDb.collection('commission_wallet_transactions');
+    const cCommDebtCol: any = activeDb.collection('commission_debts');
 
-    const [userSnap, deliveriesSnap, txSnap] = await Promise.all([
+    const [
+      userSnap,
+      deliveriesRes,
+      isolatedTxRes,
+      legacyTxRes,
+      cashRes,
+      commTxRes,
+      commDebtRes,
+    ] = await Promise.all([
       activeDb.collection('users').doc(uid).get(),
-      cDelivQuery.get(),
-      cTxQuery.get().catch(() => ({ docs: [] })),
+      fetchScopedDocs(cDelivCol, 'courierId', uid, 250, 8),
+      fetchScopedDocs(cIsolatedTxCol, 'uid', uid, 250, 8),
+      fetchScopedDocs(cLegacyTxCol, 'uid', uid, 250, 8),
+      fetchScopedDocs(cCashCol, 'courierId', uid, 250, 8),
+      fetchScopedDocs(cCommTxCol, 'uid', uid, 250, 8),
+      fetchScopedDocs(cCommDebtCol, 'courierId', uid, 250, 4),
     ]);
 
     if (!userSnap.exists) return res.status(404).json({ success: false, error: 'Livreur introuvable.' });
-    const courier = { id: uid, ...(userSnap.data() || {}) };
-    const ordersWithDocId: any[] = [];
-    deliveriesSnap.forEach((d: any) => {
-      const data = d.data() || {};
-      if (getAssignedCourierIdFromOrder(data) === uid) {
-        ordersWithDocId.push({ _docId: d.id, id: data.id || d.id, ...data });
-      }
-    });
 
-    const ledger: any[] = [];
-    if (txSnap && typeof (txSnap as any).forEach === 'function') {
-      (txSnap as any).forEach((t: any) => {
-        const data = t.data() || {};
-        if (data.uid === uid) ledger.push({ id: t.id, ...data });
-      });
-    } else if (Array.isArray((txSnap as any)?.docs)) {
-      for (const t of (txSnap as any).docs) {
-        const data = t.data() || {};
-        if (data.uid === uid) ledger.push({ id: t.id, ...data });
+    const truncatedCollections: string[] = [];
+    if (deliveriesRes.truncated) truncatedCollections.push('deliveries');
+    if (isolatedTxRes.truncated) truncatedCollections.push(FINANCIAL_COLLECTIONS.COURIER_WALLET_TRANSACTIONS);
+    if (legacyTxRes.truncated) truncatedCollections.push('wallet_transactions');
+    if (cashRes.truncated) truncatedCollections.push(FINANCIAL_COLLECTIONS.COURIER_CASH_EVENTS);
+    if (commTxRes.truncated) truncatedCollections.push('commission_wallet_transactions');
+    if (commDebtRes.truncated) truncatedCollections.push('commission_debts');
+
+    const rawCourierData = userSnap.data() || {};
+    const courier = sanitizeAdminDetailUserDoc(rawCourierData, uid);
+    const ordersWithDocId: any[] = [];
+    const seenOrderDocIds = new Set<string>();
+
+    for (const { id: docId, data } of deliveriesRes.rows) {
+      if (getAssignedCourierIdFromOrder(data) === uid && !seenOrderDocIds.has(docId)) {
+        seenOrderDocIds.add(docId);
+        ordersWithDocId.push({ _docId: docId, id: data.id || docId, ...data });
       }
     }
 
-    const computedStats = computeCourierDetailStats(ordersWithDocId, ledger);
+    const collectRows = (rows: Array<{ id: string; data: Record<string, any> }>, extras: Record<string, any> = {}) => {
+      const out: any[] = [];
+      const seenIds = new Set<string>();
+      for (const { id: docId, data } of rows) {
+        if (!seenIds.has(docId)) {
+          seenIds.add(docId);
+          out.push({ id: docId, ...extras, ...data });
+        }
+      }
+      return out;
+    };
+
+    const isolatedLedger = collectRows(isolatedTxRes.rows, { ledgerSource: 'courier_wallet_transactions' })
+      .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+    const legacyLedger = collectRows(legacyTxRes.rows, { ledgerSource: 'legacy_wallet_transactions', isLegacyFrozen: true })
+      .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+    const cashEvents = collectRows(cashRes.rows, { ledgerSource: 'courier_cash_events' });
+    const commissionTransactions = collectRows(commTxRes.rows, { ledgerSource: 'commission_wallet_transactions' });
+    const commissionDebts = collectRows(commDebtRes.rows);
+
+    // NEW-07 : les statistiques et transactions actives excluent strictement l'historique legacy
+    const computedStats = computeCourierDetailStats(ordersWithDocId, isolatedLedger);
     const sanitizedOrders = ordersWithDocId.slice(0, 50).map(({ _docId, ...rest }) => rest);
+    const isolatedCourierWalletBalanceFCFA = Number(rawCourierData.courierWalletBalanceFCFA || 0);
 
     return res.json({
       success: true,
       courier,
       stats: {
         ...computedStats,
-        walletBalanceFCFA: Number(courier.walletBalanceFCFA || 0),
+        courierWalletBalanceFCFA: isolatedCourierWalletBalanceFCFA,
+        commissionWalletBalanceFCFA: Number(rawCourierData.commissionWalletBalanceFCFA || 0),
+        commissionDebtFCFA: Number(rawCourierData.commissionDebtFCFA || 0),
+        regularizationDebtFCFA: Number(rawCourierData.regularizationDebtFCFA || 0),
+        legacyWalletBalanceFCFA: Number(rawCourierData.legacyWalletBalanceFCFA ?? rawCourierData.walletBalanceFCFA ?? 0),
+        legacyWalletFrozen: Boolean(rawCourierData.legacyWalletFrozen),
+        // Exposé uniquement sur le compartiment isolé (jamais de fallback vers walletBalanceFCFA legacy)
+        walletBalanceFCFA: isolatedCourierWalletBalanceFCFA,
+        cashCollectedOption1FCFA: cashEvents.reduce((sum, ce) => {
+          if (ce.isWithdrawableWalletCredit === true) return sum;
+          const pm = String(ce.paymentMode || '').toLowerCase();
+          if (pm === 'delivery_fee_online' || pm === 'full_online') return sum;
+          return (
+            sum +
+            Math.max(
+              0,
+              Math.round(Number(ce.totalCollectedFCFA ?? ce.totalCashCollectedFCFA ?? ce.amountFCFA ?? 0))
+            )
+          );
+        }, 0),
       },
       orders: sanitizedOrders,
-      walletTransactions: ledger.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 40),
+      walletTransactions: isolatedLedger.slice(0, 60),
+      legacyTransactions: legacyLedger.slice(0, 40),
+      cashEvents: cashEvents.slice(0, 40),
+      commissionTransactions: commissionTransactions.slice(0, 40),
+      commissionDebts: commissionDebts.slice(0, 40),
+      truncated: truncatedCollections.length > 0,
+      ...(truncatedCollections.length > 0 ? { truncatedCollections } : {}),
     });
   } catch (err: any) {
+    console.error('[ADMIN COURIER DETAILS ERROR]:', err?.message || err);
     return res.status(500).json({ success: false, error: 'Erreur lors du chargement de la fiche livreur.' });
   }
 });
@@ -10954,10 +12204,36 @@ app.post('/api/admin/deliveries/:orderId/cancel', requireAdminPermission('delive
         tx.update(tourRef, buildTourCleanupPatch(tourSnap.data() || {}, cleanDocId, orderData.id, nowIso));
       }
 
+      const stagedRefundId = stageRefundRequestOnCancel({
+        tx,
+        db: activeDb as unknown as P0FirestoreLike,
+        orderDocId: cleanDocId,
+        orderDisplayId: String(orderData.id || cleanDocId),
+        orderData,
+        adminUid: req.adminContext!.uid,
+        adminEmail: req.adminContext!.email,
+        reason,
+        nowMs: Date.now(),
+        nowIso,
+      });
+
+      if (stagedRefundId) {
+        tx.set(
+          deliveryRef,
+          {
+            refundLock: true,
+            refundLockId: stagedRefundId,
+            refundStatus: 'requested',
+          },
+          { merge: true }
+        );
+      }
+
       return {
         ok: true as const,
         orderId: orderData.id || cleanDocId,
         previousStatus: orderData.status,
+        stagedRefundId,
       };
     });
 
@@ -10970,15 +12246,27 @@ app.post('/api/admin/deliveries/:orderId/cancel', requireAdminPermission('delive
       adminEmail: req.adminContext!.email,
       adminRole: req.adminContext!.roleId || 'admin',
       category: 'delivery',
-      action: 'DELIVERY_CANCELLED',
+      action: txResult.stagedRefundId ? 'DELIVERY_CANCELLED_REFUND_STAGED' : 'DELIVERY_CANCELLED',
       targetType: 'delivery',
       targetId: cleanDocId,
       oldValue: { status: txResult.previousStatus },
-      newValue: { status: 'echec', cancelledAt: nowIso },
+      newValue: { status: 'echec', cancelledAt: nowIso, stagedRefundId: txResult.stagedRefundId || null },
       reason,
     });
 
-    return res.json({ success: true, orderId: txResult.orderId, status: 'echec', cancellationReason: reason });
+    return res.json({
+      success: true,
+      orderId: txResult.orderId,
+      status: 'echec',
+      cancellationReason: reason,
+      ...(txResult.stagedRefundId
+        ? {
+            refundRequestId: txResult.stagedRefundId,
+            refundStatus: 'requested',
+            refundNote: 'Une demande de remboursement manuel vérifié a été ouverte. Aucun virement SasPay n’a été exécuté automatiquement.',
+          }
+        : {}),
+    });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: 'Erreur lors de l’annulation administrative.' });
   }
@@ -11023,6 +12311,23 @@ app.post('/api/admin/deliveries/:orderId/reassign', requireAdminPermission('deli
       }
       if (courierData.accountStatus === 'suspendu' || courierData.accountStatus === 'bloque' || courierData.status === 'suspendu') {
         return { ok: false as const, status: 403, error: 'Le livreur sélectionné est actuellement suspendu ou bloqué.' };
+      }
+
+      const isIndebted = isCourierBlockedByCommissionDebt(courierData);
+      const debtAmountFCFA = Math.max(0, Math.round(Number(courierData.commissionDebtFCFA || 0)));
+      const allowIndebtedOverride = Boolean(req.body?.allowIndebtedOverride === true);
+      let usedDebtOverride = false;
+      if (isIndebted) {
+        if (!allowIndebtedOverride || reason.length < 10) {
+          return {
+            ok: false as const,
+            status: 409,
+            code: 'COURIER_BLOCKED_COMMISSION_DEBT',
+            commissionDebtFCFA: debtAmountFCFA,
+            error: `Livreur bloqué pour dette de commission (${debtAmountFCFA.toLocaleString('fr-FR')} FCFA, tolérance 0 FCFA). Pour une réattribution exceptionnelle, confirmez allowIndebtedOverride: true avec un motif détaillé (min 10 caractères).`,
+          };
+        }
+        usedDebtOverride = true;
       }
 
       const prevCourierId = getAssignedCourierIdFromOrder(deliveryData);
@@ -11146,11 +12451,18 @@ app.post('/api/admin/deliveries/:orderId/reassign', requireAdminPermission('deli
         remunerationSnapshot: snapshots.remunerationSnapshot,
         commissionSnapshot: snapshots.commissionSnapshot,
         netCourierEarningFCFA: snapshots.netCourierEarningFCFA,
+        usedDebtOverride,
+        debtAmountFCFA,
       };
     });
 
     if (!txResult.ok) {
-      return res.status(txResult.status).json({ success: false, error: txResult.error });
+      return res.status(txResult.status).json({
+        success: false,
+        code: (txResult as any).code,
+        commissionDebtFCFA: (txResult as any).commissionDebtFCFA,
+        error: txResult.error,
+      });
     }
 
     await recordAdminAuditLog(activeDb, {
@@ -11158,7 +12470,7 @@ app.post('/api/admin/deliveries/:orderId/reassign', requireAdminPermission('deli
       adminEmail: req.adminContext!.email,
       adminRole: req.adminContext!.roleId || 'admin',
       category: 'delivery',
-      action: 'DELIVERY_REASSIGNED',
+      action: txResult.usedDebtOverride ? 'COURIER_DEBT_OVERRIDE_ASSIGNMENT' : 'DELIVERY_REASSIGNED',
       targetType: 'delivery',
       targetId: cleanDocId,
       oldValue: { courierId: txResult.previousCourierId, courierName: txResult.previousCourierName },
@@ -11167,6 +12479,8 @@ app.post('/api/admin/deliveries/:orderId/reassign', requireAdminPermission('deli
         courierName: txResult.courierName,
         netCourierEarningFCFA: txResult.netCourierEarningFCFA,
         usedGeneralTariff: txResult.remunerationSnapshot.usedGeneralTariff,
+        debtOverrideUsed: txResult.usedDebtOverride,
+        commissionDebtAtOverrideFCFA: txResult.usedDebtOverride ? txResult.debtAmountFCFA : 0,
       },
       reason,
     });
@@ -11177,6 +12491,11 @@ app.post('/api/admin/deliveries/:orderId/reassign', requireAdminPermission('deli
       courier: txResult.courier,
       remunerationSnapshot: txResult.remunerationSnapshot,
       commissionSnapshot: txResult.commissionSnapshot,
+      ...(txResult.usedDebtOverride
+        ? {
+            warning: `Attribution exceptionnelle effectuée malgré une dette de commission active (${txResult.debtAmountFCFA.toLocaleString('fr-FR')} FCFA). La dette reste intégralement due et tracée.`,
+          }
+        : {}),
     });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: 'Erreur lors de la réattribution de la course.' });
@@ -11292,45 +12611,86 @@ app.get('/api/admin/finance/summary', requireAdminPermission('finance.read') as 
     const activeDb = getActiveDb();
     if (!activeDb) return res.status(503).json({ success: false, error: 'Firestore Admin SDK indisponible.' });
 
-    const fDelivCol: any = activeDb.collection('deliveries');
-    const fTxCol: any = activeDb.collection('wallet_transactions');
-    const fRefCol: any = activeDb.collection('refunds');
-    const fUsersCol: any = activeDb.collection('users');
-    const [deliveriesSnap, txSnap, refundsSnap, usersSnap, cfgRes] = await Promise.all([
-      (typeof fDelivCol.limit === 'function' ? fDelivCol.limit(1000) : fDelivCol).get(),
-      (typeof fTxCol.limit === 'function' ? fTxCol.limit(500) : fTxCol).get().catch(() => ({ forEach: () => {} })),
-      (typeof fRefCol.limit === 'function' ? fRefCol.limit(300) : fRefCol).get().catch(() => ({ forEach: () => {} })),
-      (typeof fUsersCol.limit === 'function' ? fUsersCol.limit(500) : fUsersCol).get().catch(() => ({ forEach: () => {} })),
+    const readCollection = (colName: string, lim: number) => {
+      const col: any = activeDb.collection(colName);
+      return (typeof col.limit === 'function' ? col.limit(lim) : col).get();
+    };
+
+    const [
+      deliveriesSnap,
+      legacyTxSnap,
+      vendorTxSnap,
+      courierTxSnap,
+      cashSnap,
+      commTxSnap,
+      commDebtSnap,
+      regDebtSnap,
+      platformLedgerSnap,
+      escrowSnap,
+      settlementSnap,
+      refundsSnap,
+      usersSnap,
+      cfgRes,
+    ] = await Promise.all([
+      readCollection('deliveries', 1000),
+      readCollection('wallet_transactions', 500),
+      readCollection(FINANCIAL_COLLECTIONS.VENDOR_WALLET_TRANSACTIONS, 500),
+      readCollection(FINANCIAL_COLLECTIONS.COURIER_WALLET_TRANSACTIONS, 500),
+      readCollection(FINANCIAL_COLLECTIONS.COURIER_CASH_EVENTS, 500),
+      readCollection('commission_wallet_transactions', 500),
+      readCollection('commission_debts', 300),
+      readCollection(FINANCIAL_COLLECTIONS.REGULARIZATION_DEBTS, 300),
+      readCollection(FINANCIAL_COLLECTIONS.PLATFORM_LEDGER, 500),
+      readCollection(FINANCIAL_COLLECTIONS.ORDER_ESCROW_LEDGER, 500),
+      readCollection(FINANCIAL_COLLECTIONS.PSP_SETTLEMENT_TRACKING, 500),
+      readCollection(FINANCIAL_COLLECTIONS.REFUNDS, 300),
+      readCollection('users', 500),
       loadPlatformConfigBundle(activeDb),
     ]);
+
     const truncatedCollections: string[] = [];
-    if (Array.isArray((deliveriesSnap as any)?.docs) && (deliveriesSnap as any).docs.length >= 1000) truncatedCollections.push('deliveries');
-    if (Array.isArray((txSnap as any)?.docs) && (txSnap as any).docs.length >= 500) truncatedCollections.push('wallet_transactions');
-    if (Array.isArray((refundsSnap as any)?.docs) && (refundsSnap as any).docs.length >= 300) truncatedCollections.push('refunds');
-    if (Array.isArray((usersSnap as any)?.docs) && (usersSnap as any).docs.length >= 500) truncatedCollections.push('users');
+    const checkTrunc = (name: string, snap: any, lim: number) => {
+      if (Array.isArray(snap?.docs) && snap.docs.length >= lim) truncatedCollections.push(name);
+    };
+    checkTrunc('deliveries', deliveriesSnap, 1000);
+    checkTrunc('wallet_transactions', legacyTxSnap, 500);
+    checkTrunc(FINANCIAL_COLLECTIONS.VENDOR_WALLET_TRANSACTIONS, vendorTxSnap, 500);
+    checkTrunc(FINANCIAL_COLLECTIONS.COURIER_WALLET_TRANSACTIONS, courierTxSnap, 500);
+    checkTrunc(FINANCIAL_COLLECTIONS.COURIER_CASH_EVENTS, cashSnap, 500);
+    checkTrunc('commission_wallet_transactions', commTxSnap, 500);
+    checkTrunc('commission_debts', commDebtSnap, 300);
+    checkTrunc(FINANCIAL_COLLECTIONS.REGULARIZATION_DEBTS, regDebtSnap, 300);
+    checkTrunc(FINANCIAL_COLLECTIONS.PLATFORM_LEDGER, platformLedgerSnap, 500);
+    checkTrunc(FINANCIAL_COLLECTIONS.ORDER_ESCROW_LEDGER, escrowSnap, 500);
+    checkTrunc(FINANCIAL_COLLECTIONS.PSP_SETTLEMENT_TRACKING, settlementSnap, 500);
+    checkTrunc(FINANCIAL_COLLECTIONS.REFUNDS, refundsSnap, 300);
+    checkTrunc('users', usersSnap, 500);
+
+    const extractDocs = (snap: any): Array<{ id: string; data: Record<string, any> }> => {
+      const out: Array<{ id: string; data: Record<string, any> }> = [];
+      if (typeof snap?.forEach === 'function') {
+        snap.forEach((doc: any) => out.push({ id: doc.id, data: doc.data() || {} }));
+      } else if (Array.isArray(snap?.docs)) {
+        for (const doc of snap.docs) out.push({ id: doc.id, data: doc.data() || {} });
+      }
+      return out;
+    };
 
     const usersById = new Map<string, Record<string, any>>();
-    if (typeof (usersSnap as any)?.forEach === 'function') {
-      (usersSnap as any).forEach((u: any) => {
-        usersById.set(u.id, u.data() || {});
-      });
-    } else if (Array.isArray((usersSnap as any)?.docs)) {
-      for (const u of (usersSnap as any).docs) {
-        usersById.set(u.id, u.data() || {});
-      }
-    }
+    for (const u of extractDocs(usersSnap)) usersById.set(u.id, u.data);
 
-    const transactions: any[] = [];
-    const collectTx = (t: any) => {
-      const raw = t.data() || {};
+    const normalizeTx = (doc: { id: string; data: Record<string, any> }, ledgerSource: string, extra: Record<string, any> = {}) => {
+      const raw = doc.data;
       const inferredDirection =
         raw.direction === 'credit' || raw.direction === 'debit'
           ? raw.direction
-          : raw.type === 'payout_debit' || raw.type === 'payout' || raw.type === 'withdrawal' || raw.type === 'admin_debit'
+          : raw.type === 'payout_debit' || raw.type === 'payout' || raw.type === 'withdrawal' || raw.type === 'admin_debit' || raw.type === 'admin_adjustment_debit' || raw.type === 'refund_reversal'
           ? 'debit'
           : 'credit';
-      transactions.push({
-        id: t.id,
+      return {
+        id: doc.id,
+        ledgerSource,
+        ...extra,
         ...raw,
         direction: inferredDirection,
         createdAtIso:
@@ -11338,35 +12698,24 @@ app.get('/api/admin/finance/summary', requireAdminPermission('finance.read') as 
           (typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt)
             ? new Date(raw.createdAt).toISOString()
             : ''),
-      });
+      };
     };
-    if (typeof (txSnap as any)?.forEach === 'function') {
-      (txSnap as any).forEach(collectTx);
-    } else if (Array.isArray((txSnap as any)?.docs)) {
-      for (const t of (txSnap as any).docs) collectTx(t);
-    }
 
-    const deliveries: Array<{ docId: string; data: Record<string, any> }> = [];
-    if (typeof (deliveriesSnap as any)?.forEach === 'function') {
-      (deliveriesSnap as any).forEach((d: any) => {
-        deliveries.push({ docId: d.id, data: d.data() || {} });
-      });
-    } else if (Array.isArray((deliveriesSnap as any)?.docs)) {
-      for (const d of (deliveriesSnap as any).docs) {
-        deliveries.push({ docId: d.id, data: d.data() || {} });
-      }
-    }
+    const transactions: any[] = [
+      ...extractDocs(vendorTxSnap).map((d) => normalizeTx(d, FINANCIAL_COLLECTIONS.VENDOR_WALLET_TRANSACTIONS)),
+      ...extractDocs(courierTxSnap).map((d) => normalizeTx(d, FINANCIAL_COLLECTIONS.COURIER_WALLET_TRANSACTIONS)),
+      ...extractDocs(commTxSnap).map((d) => normalizeTx(d, 'commission_wallet_transactions')),
+      ...extractDocs(legacyTxSnap).map((d) => normalizeTx(d, 'wallet_transactions', { isLegacyFrozen: true })),
+    ];
 
-    const refunds: any[] = [];
-    if (typeof (refundsSnap as any)?.forEach === 'function') {
-      (refundsSnap as any).forEach((r: any) => {
-        refunds.push({ id: r.id, ...(r.data() || {}) });
-      });
-    } else if (Array.isArray((refundsSnap as any)?.docs)) {
-      for (const r of (refundsSnap as any).docs) {
-        refunds.push({ id: r.id, ...(r.data() || {}) });
-      }
-    }
+    const deliveries = extractDocs(deliveriesSnap).map((d) => ({ docId: d.id, data: d.data }));
+    const refunds: Array<{ id: string } & Record<string, any>> = extractDocs(refundsSnap).map((r) => ({ id: r.id, ...r.data }));
+    const cashEvents: Array<{ id: string } & Record<string, any>> = extractDocs(cashSnap).map((c) => ({ id: c.id, ...c.data }));
+    const escrowEntries: Array<{ id: string } & Record<string, any>> = extractDocs(escrowSnap).map((e) => ({ id: e.id, ...e.data }));
+    const settlementEntries: Array<{ id: string } & Record<string, any>> = extractDocs(settlementSnap).map((s) => ({ id: s.id, ...s.data }));
+    const commissionDebts: Array<{ id: string } & Record<string, any>> = extractDocs(commDebtSnap).map((d) => ({ id: d.id, ...d.data }));
+    const regularizationDebts: Array<{ id: string } & Record<string, any>> = extractDocs(regDebtSnap).map((d) => ({ id: d.id, ...d.data }));
+    const platformLedger: Array<{ id: string } & Record<string, any>> = extractDocs(platformLedgerSnap).map((p) => ({ id: p.id, ...p.data }));
 
     const kpis = computeFinanceSummaryMetrics({
       deliveries,
@@ -11374,114 +12723,122 @@ app.get('/api/admin/finance/summary', requireAdminPermission('finance.read') as 
       refunds,
       bundle: cfgRes.bundle,
       usersById,
+      cashEvents,
+      escrowEntries,
+      settlementEntries,
+      commissionDebts,
+      regularizationDebts,
+      platformLedger,
     });
 
-    transactions.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-    refunds.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    transactions.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+    refunds.sort((a, b) => String(b.createdAtIso || b.createdAt || '').localeCompare(String(a.createdAtIso || a.createdAt || '')));
 
     return res.json({
       success: true,
       kpis,
       commissions: cfgRes.bundle.commissions,
       courierRemuneration: cfgRes.bundle.courierRemuneration,
-      transactions: transactions.slice(0, 60),
-      refunds: refunds.slice(0, 40),
+      transactions: transactions.slice(0, 80),
+      refunds: refunds.slice(0, 50),
       truncated: truncatedCollections.length > 0,
       ...(truncatedCollections.length > 0 ? { truncatedCollections } : {}),
     });
   } catch (err: any) {
-    return res.status(500).json({ success: false, error: 'Erreur lors du calcul du bilan financier.' });
+    console.error('[ADMIN FINANCE SUMMARY ERROR]:', err?.message || err);
+    return res.status(500).json({
+      success: false,
+      code: 'FINANCE_SUMMARY_READ_ERROR',
+      error: 'Erreur lors du calcul du bilan financier.',
+    });
   }
 });
 
-app.post('/api/admin/refunds', requireAdminPermission('finance.refund') as any, async (req: AuthenticatedRequest, res: Response) => {
+app.get('/api/admin/refunds', requireAdminPermission('finance.read') as any, async (_req: AuthenticatedRequest, res: Response) => {
   try {
     const activeDb = getActiveDb();
     if (!activeDb) return res.status(503).json({ success: false, error: 'Firestore Admin SDK indisponible.' });
+    const snap = await activeDb.collection(FINANCIAL_COLLECTIONS.REFUNDS).limit(100).get();
+    const items = (snap?.docs || [])
+      .map((d: any) => ({ id: d.id, ...(d.data() || {}) }))
+      .sort((a: any, b: any) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+    return res.json({ success: true, count: items.length, items });
+  } catch (err: any) {
+    console.error('[ADMIN LIST REFUNDS ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Erreur lors du chargement des remboursements.' });
+  }
+});
 
-    const cfg = await loadPlatformConfigBundle(activeDb);
-    if (!cfg.bundle.featureFlags.allowPayments) {
-      return res.status(403).json({
-        success: false,
-        code: 'PAYMENTS_DISABLED',
-        error: 'Les opérations financières et remboursements sont temporairement désactivés.',
-      });
-    }
+function parseStrictOptionalIntegerFCFA(raw: unknown): { provided: boolean; valid: boolean; value?: number } {
+  if (raw === undefined || raw === null) return { provided: false, valid: true };
+  if (typeof raw === 'string' && raw.trim() === '') return { provided: false, valid: true };
+  const n = Number(raw);
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0) return { provided: true, valid: false };
+  return { provided: true, valid: true, value: n };
+}
 
+app.post('/api/admin/refunds/request', requireAdminPermission('finance.refund') as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = getActiveDb();
+    if (!activeDb) return res.status(503).json({ success: false, error: 'Firestore Admin SDK indisponible.' });
     const body = req.body || {};
+    const cleanOrderDocId = String(body.orderId || body.orderDocId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
     const targetUid = String(body.targetUid || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
-    const orderIdRaw = typeof body.orderId === 'string' ? body.orderId.trim().slice(0, 64) : '';
-    const orderDocId = orderIdRaw.replace(/[^a-zA-Z0-9_-]/g, '');
+    const amountFCFA = Number(body.amountFCFA);
     const reason = String(body.reason || '').trim().slice(0, 300);
-    const rawAmount = Number(body.amountFCFA);
-    const amountFCFA = Number.isInteger(rawAmount) ? rawAmount : Math.round(rawAmount);
-    const idempotencyKey = String(body.idempotencyKey || `refund_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`)
-      .trim()
-      .replace(/[^a-zA-Z0-9_-]/g, '')
-      .slice(0, 96);
-
-    if (!targetUid || !Number.isFinite(rawAmount) || !Number.isInteger(rawAmount) || amountFCFA <= 0 || amountFCFA > 50_000_000 || reason.length < 3) {
+    if (!cleanOrderDocId || !targetUid || !Number.isInteger(amountFCFA) || amountFCFA <= 0 || reason.length < 3) {
       return res.status(400).json({
         success: false,
-        error: 'Bénéficiaire, montant entier > 0 et motif explicite (min 3 caractères) requis pour le remboursement.',
+        error: 'orderId, targetUid, montant entier XOF > 0 et motif (min 3 caractères) requis.',
       });
     }
 
-    if (!orderDocId) {
+    const vSplit = parseStrictOptionalIntegerFCFA(body.vendorReversalFCFA);
+    const cSplit = parseStrictOptionalIntegerFCFA(body.courierReversalFCFA);
+    const pSplit = parseStrictOptionalIntegerFCFA(body.commissionReversalFCFA);
+    if (!vSplit.valid || !cSplit.valid || !pSplit.valid) {
       return res.status(400).json({
         success: false,
-        code: 'ORDER_REQUIRED_FOR_REFUND',
-        error: 'Une référence de commande payée (orderId) est obligatoire pour exécuter un remboursement.',
+        code: 'INVALID_REVERSAL_SPLIT',
+        error: 'Les montants de ventilation post-POD doivent être des entiers FCFA positifs ou nuls.',
+      });
+    }
+    const anySplitProvided = vSplit.provided || cSplit.provided || pSplit.provided;
+    const allSplitProvided = vSplit.provided && cSplit.provided && pSplit.provided;
+    if (anySplitProvided && !allSplitProvided) {
+      return res.status(400).json({
+        success: false,
+        code: 'INCOMPLETE_REVERSAL_SPLIT',
+        error: 'Saisissez les trois champs de ventilation (vendeur, livreur, commission) ou laissez-les tous vides.',
+      });
+    }
+    if (allSplitProvided && (vSplit.value! + cSplit.value! + pSplit.value!) !== amountFCFA) {
+      return res.status(400).json({
+        success: false,
+        code: 'INVALID_REVERSAL_SPLIT_SUM',
+        error: `La ventilation (${vSplit.value} + ${cSplit.value} + ${pSplit.value}) doit être égale à ${amountFCFA} FCFA.`,
       });
     }
 
-    let resolvedDeliveryDocId = orderDocId;
-    const directDeliverySnap = await activeDb.collection('deliveries').doc(orderDocId).get();
-    if (!directDeliverySnap.exists && orderIdRaw) {
-      const byDisplayId = await activeDb
-        .collection('deliveries')
-        .where('id', '==', orderIdRaw)
-        .limit(1)
-        .get()
-        .catch(() => null);
-      if (byDisplayId && !byDisplayId.empty && byDisplayId.docs[0]?.id) {
-        resolvedDeliveryDocId = byDisplayId.docs[0].id;
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const refundId = `ref_req_${cleanOrderDocId}_${nowMs}_${crypto.randomBytes(3).toString('hex')}`;
+    const deliveryRef = activeDb.collection('deliveries').doc(cleanOrderDocId);
+    const refundRef = activeDb.collection(FINANCIAL_COLLECTIONS.REFUNDS).doc(refundId);
+
+    const txResult = await activeDb.runTransaction(async (tx: any) => {
+      const delivSnap = await tx.get(deliveryRef);
+      if (!delivSnap.exists) {
+        return { ok: false as const, status: 404, error: 'Commande introuvable.' };
       }
-    }
+      const dData = delivSnap.data() || {};
 
-    const refundDocId = idempotencyKey;
-    const refundRef = activeDb.collection('refunds').doc(refundDocId);
-    const userRef = activeDb.collection('users').doc(targetUid);
-    const deliveryRef = activeDb.collection('deliveries').doc(resolvedDeliveryDocId);
-    const isProduction = String(process.env.NODE_ENV || '').trim().toLowerCase() === 'production';
-
-    const txRes = await activeDb.runTransaction(async (tx: any) => {
-      const [existingRefundSnap, userSnap, deliverySnap] = await Promise.all([
-        tx.get(refundRef),
-        tx.get(userRef),
-        tx.get(deliveryRef),
-      ]);
-
-      if (existingRefundSnap.exists) {
-        return { ok: true as const, duplicate: true, refund: existingRefundSnap.data() };
-      }
-
-      if (!deliverySnap.exists) {
-        return {
-          ok: false as const,
-          status: 404,
-          code: 'ORDER_NOT_FOUND',
-          error: 'Commande associée introuvable. Remboursement refusé.',
-        };
-      }
-
-      const dData = deliverySnap.data() || {};
+      // Enforce participant check (ANOM-11)
       const participants = [
-        String(dData.merchantId || ''),
-        String(dData.courierId || ''),
-        String(dData.clientId || ''),
+        String(dData.merchantId || '').trim(),
+        String(dData.courierId || '').trim(),
+        String(dData.clientId || '').trim(),
       ].filter(Boolean);
-
       if (!participants.includes(targetUid)) {
         return {
           ok: false as const,
@@ -11491,179 +12848,460 @@ app.post('/api/admin/refunds', requireAdminPermission('finance.refund') as any, 
         };
       }
 
-      const paidStatus = String(dData.paymentStatus || '').toLowerCase();
-      if (paidStatus !== 'paid' && paidStatus !== 'partially_refunded') {
+      if (dData.paymentStatus !== 'paid' && dData.paymentStatus !== 'partially_refunded') {
         return {
           ok: false as const,
           status: 409,
           code: 'PAYMENT_NOT_CONFIRMED',
-          error: 'Remboursement refusé : aucun paiement confirmé pour cette commande.',
+          error: 'Aucun paiement confirmé pour cette commande.',
         };
       }
-
-      const paidAmountFCFA = Math.round(Number(dData.paidAmountFCFA ?? 0));
-      if (!Number.isFinite(paidAmountFCFA) || paidAmountFCFA <= 0) {
+      if (dData.refundLock === true) {
         return {
           ok: false as const,
           status: 409,
-          code: 'INVALID_CONFIRMED_PAYMENT',
-          error: 'Remboursement refusé : montant encaissé confirmé manquant ou invalide.',
+          code: 'REFUND_LOCKED_CONCURRENT',
+          error: 'Une autre demande de remboursement est déjà verrouillée sur cette commande.',
         };
       }
 
-      if (isProduction && isSimulatedProviderReference(dData.paymentProviderRef)) {
-        return {
-          ok: false as const,
-          status: 403,
-          code: 'SIMULATED_PAYMENT_REFUND_FORBIDDEN',
-          error: 'Remboursement refusé en production sur une référence simulée.',
-        };
-      }
-
-      if (typeof dData.paymentId === 'string' && dData.paymentId.trim()) {
-        const paySnap = await tx.get(activeDb.collection('payments').doc(dData.paymentId.trim()));
-        if (!paySnap.exists) {
-          return {
-            ok: false as const,
-            status: 409,
-            code: 'PAYMENT_RECORD_MISSING',
-            error: 'Preuve de transaction introuvable dans le grand livre /payments.',
-          };
-        }
-        const payData = paySnap.data() || {};
-        if (payData.status !== 'paid' || payData.currency !== 'XOF' || payData.orderDocId !== resolvedDeliveryDocId) {
-          return {
-            ok: false as const,
-            status: 409,
-            code: 'PAYMENT_RECORD_INVALID',
-            error: 'Enregistrement de paiement incompatible ou non confirmé en XOF.',
-          };
-        }
-      }
-
+      const paidAmountFCFA = Math.round(Number(dData.paidAmountFCFA || 0));
       const alreadyRefunded = Math.round(Number(dData.refundedAmountFCFA || 0));
-      if (dData.refundStatus === 'refunded' || alreadyRefunded >= paidAmountFCFA) {
+      const remaining = Math.max(0, paidAmountFCFA - alreadyRefunded);
+      if (remaining <= 0) {
         return {
           ok: false as const,
           status: 409,
           code: 'DOUBLE_REFUND_BLOCKED',
-          error: 'Double remboursement bloqué : cette commande a déjà été intégralement remboursée.',
+          error: 'Cette commande a déjà été intégralement remboursée.',
         };
       }
-
-      const nextRefundedTotal = alreadyRefunded + amountFCFA;
-      if (nextRefundedTotal > paidAmountFCFA) {
+      if (amountFCFA > remaining) {
         return {
           ok: false as const,
           status: 400,
           code: 'REFUND_EXCEEDS_PAID_AMOUNT',
-          error: `Le montant demandé (${amountFCFA} FCFA) dépasse le solde remboursable restant (${paidAmountFCFA - alreadyRefunded} FCFA).`,
+          error: `Le montant demandé (${amountFCFA} FCFA) dépasse le solde remboursable restant (${remaining} FCFA).`,
         };
       }
 
-      if (!userSnap.exists) {
-        return { ok: false as const, status: 404, error: 'Compte bénéficiaire introuvable.' };
+      const isPostPod = dData.status === 'livree';
+      const isFullRefund = alreadyRefunded + amountFCFA >= paidAmountFCFA;
+      if (isPostPod && !isFullRefund && !allSplitProvided) {
+        return {
+          ok: false as const,
+          status: 400,
+          code: 'EXPLICIT_REVERSAL_SPLIT_REQUIRED',
+          error: 'Remboursement partiel post-POD : saisissez explicitement vendorReversalFCFA, courierReversalFCFA et commissionReversalFCFA.',
+        };
       }
 
-      const uData = userSnap.data() || {};
-      const currentBalance = typeof uData.walletBalanceFCFA === 'number' ? uData.walletBalanceFCFA : 0;
-      const newBalance = currentBalance + amountFCFA;
-      const nowEpoch = Date.now();
-      const nowIso = new Date(nowEpoch).toISOString();
-      const walletTxId = `wtx_ref_${nowEpoch}_${crypto.randomBytes(4).toString('hex')}`;
+      const record: Record<string, any> = {
+        id: refundId,
+        orderId: String(dData.id || cleanOrderDocId),
+        orderDocId: cleanOrderDocId,
+        paymentId: dData.paymentId || null,
+        provider: dData.paymentProvider || 'saspay',
+        providerReference: dData.paymentProviderRef || '',
+        targetUid,
+        amountFCFA,
+        paidAmountFCFA,
+        remainingRefundableBeforeFCFA: remaining,
+        isPostPod,
+        refundType: isFullRefund ? 'full' : 'partial',
+        ...(allSplitProvided
+          ? {
+              vendorReversalFCFA: vSplit.value,
+              courierReversalFCFA: cSplit.value,
+              commissionReversalFCFA: pSplit.value,
+            }
+          : {}),
+        status: 'requested',
+        reason,
+        externalRefundRef: null,
+        proofUrl: null,
+        createdByUid: req.adminContext!.uid,
+        createdByEmail: req.adminContext!.email,
+        createdAt: nowMs,
+        createdAtIso: nowIso,
+        updatedAt: nowMs,
+      };
 
-      const isFullyRefunded = nextRefundedTotal >= paidAmountFCFA;
-      const nextRefundStatus = isFullyRefunded ? 'refunded' : 'partial';
-      const nextPaymentStatus = isFullyRefunded ? 'refunded' : 'partially_refunded';
-
-      tx.update(userRef, {
-        walletBalanceFCFA: newBalance,
+      tx.set(refundRef, record);
+      // Lock delivery against concurrent POD completion or duplicate refund request (ANOM-04)
+      tx.update(deliveryRef, {
+        refundLock: true,
+        refundLockId: refundId,
+        refundStatus: 'requested',
         updatedAt: nowIso,
       });
 
-      tx.update(deliveryRef, {
-        refundedAmountFCFA: nextRefundedTotal,
-        refundStatus: nextRefundStatus,
-        paymentStatus: nextPaymentStatus,
-        lastRefundId: refundDocId,
-        lastRefundedAt: nowEpoch,
-        updatedAt: nowEpoch,
-      });
-
-      const targetRole = uData.role === 'livreur' ? 'livreur' : uData.role === 'client' ? 'client' : 'vendeur';
-      const refundRecord = {
-        id: refundDocId,
-        orderId: orderIdRaw,
-        orderDocId: resolvedDeliveryDocId,
-        ...(dData.paymentId ? { paymentId: dData.paymentId } : {}),
-        targetUid,
-        targetName: String(uData.storeName || uData.fullName || 'Utilisateur'),
-        targetRole,
-        amountFCFA,
-        paidAmountFCFA,
-        refundedTotalAfterFCFA: nextRefundedTotal,
-        reason,
-        status: 'valide',
-        idempotencyKey: refundDocId,
-        walletTxId,
-        createdByUid: req.adminContext!.uid,
-        createdByEmail: req.adminContext!.email,
-        createdAt: nowIso,
-      };
-
-      tx.set(refundRef, refundRecord);
-      tx.set(activeDb.collection('wallet_transactions').doc(walletTxId), {
-        id: walletTxId,
-        uid: targetUid,
-        type: 'refund_credit',
-        direction: 'credit',
-        amountFCFA,
-        balanceBefore: currentBalance,
-        balanceAfter: newBalance,
-        orderDocId: resolvedDeliveryDocId,
-        note: `Remboursement admin (${orderIdRaw}) : ${reason}`,
-        adminUid: req.adminContext!.uid,
-        adminEmail: req.adminContext!.email,
-        createdAt: nowEpoch,
-        createdAtIso: nowIso,
-      });
-
-      return {
-        ok: true as const,
-        duplicate: false,
-        refund: refundRecord,
-        balanceAfter: newBalance,
-        email: String(uData.email || ''),
-      };
+      return { ok: true as const, record };
     });
 
-    if (!txRes.ok) {
-      return res.status(txRes.status).json({ success: false, code: (txRes as any).code, error: txRes.error });
+    if (!txResult.ok) {
+      return res.status(txResult.status).json({
+        success: false,
+        code: (txResult as any).code,
+        error: txResult.error,
+      });
     }
 
-    if (!txRes.duplicate) {
+    await recordAdminAuditLog(activeDb, {
+      adminUid: req.adminContext!.uid,
+      adminEmail: req.adminContext!.email,
+      adminRole: req.adminContext!.roleId || 'admin',
+      category: 'refund',
+      action: 'REFUND_REQUESTED',
+      targetType: 'delivery',
+      targetId: cleanOrderDocId,
+      newValue: { refundId, amountFCFA, targetUid },
+      reason,
+    });
+    return res.status(201).json({ success: true, refund: txResult.record });
+  } catch (err: any) {
+    console.error('[ADMIN REFUND REQUEST ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Erreur lors de la création de la demande de remboursement.' });
+  }
+});
+
+app.post('/api/admin/refunds/:refundId/complete', requireAdminPermission('finance.refund') as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = getActiveDb();
+    if (!activeDb) return res.status(503).json({ success: false, error: 'Firestore Admin SDK indisponible.' });
+    const refundId = String(req.params.refundId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+    const reqSnap = await activeDb.collection(FINANCIAL_COLLECTIONS.REFUNDS).doc(refundId).get();
+    if (!reqSnap.exists) {
+      return res.status(404).json({ success: false, error: 'Demande de remboursement introuvable.' });
+    }
+    const existing = reqSnap.data() || {};
+    const body = req.body || {};
+    const isProduction = String(process.env.NODE_ENV || '').trim().toLowerCase() === 'production';
+
+    const vSplit = parseStrictOptionalIntegerFCFA(body.vendorReversalFCFA);
+    const cSplit = parseStrictOptionalIntegerFCFA(body.courierReversalFCFA);
+    const pSplit = parseStrictOptionalIntegerFCFA(body.commissionReversalFCFA);
+    if (!vSplit.valid || !cSplit.valid || !pSplit.valid) {
+      return res.status(400).json({
+        success: false,
+        code: 'INVALID_REVERSAL_SPLIT',
+        error: 'Les montants de ventilation post-POD doivent être des entiers FCFA positifs ou nuls.',
+      });
+    }
+
+    const result = await executeVerifiedManualRefund(activeDb as unknown as P0FirestoreLike, {
+      refundId,
+      orderDocId: String(body.orderDocId || existing.orderDocId || ''),
+      amountFCFA: Number(body.amountFCFA ?? existing.amountFCFA),
+      targetUid: String(body.targetUid || existing.targetUid || ''),
+      reason: String(body.reason || existing.reason || ''),
+      externalRefundRef: String(body.externalRefundRef || ''),
+      proofUrl: String(body.proofUrl || ''),
+      idempotencyKey: refundId,
+      vendorReversalFCFA: vSplit.provided ? vSplit.value : existing.vendorReversalFCFA,
+      courierReversalFCFA: cSplit.provided ? cSplit.value : existing.courierReversalFCFA,
+      commissionReversalFCFA: pSplit.provided ? pSplit.value : existing.commissionReversalFCFA,
+      allowLegacyMissingPaymentRecord: body.allowLegacyMissingPaymentRecord === true,
+      legacyOverrideReason: typeof body.legacyOverrideReason === 'string' ? body.legacyOverrideReason : undefined,
+      adminUid: req.adminContext!.uid,
+      adminEmail: req.adminContext!.email,
+      isProduction,
+    });
+    if (!result.ok) {
+      return res.status(result.status).json({ success: false, code: result.code, error: result.error });
+    }
+    if (!result.duplicate) {
       await recordAdminAuditLog(activeDb, {
         adminUid: req.adminContext!.uid,
         adminEmail: req.adminContext!.email,
         adminRole: req.adminContext!.roleId || 'admin',
         category: 'refund',
-        action: 'REFUND_EXECUTED',
-        targetType: 'user',
-        targetId: targetUid,
-        newValue: { amountFCFA, orderId: orderIdRaw, orderDocId: resolvedDeliveryDocId, refundId: refundDocId },
-        reason,
+        action: 'REFUND_MANUAL_COMPLETED',
+        targetType: 'delivery',
+        targetId: String(existing.orderDocId || refundId),
+        newValue: {
+          refundId,
+          externalRefundRef: String(body.externalRefundRef || '').trim(),
+          amountFCFA: result.refund?.amountFCFA,
+          regularizationDebtsCreated: result.regularizationDebtsCreated || [],
+        },
+        reason: String(body.reason || existing.reason || ''),
+      });
+    }
+    return res.status(result.duplicate ? 200 : 201).json({
+      success: true,
+      duplicate: result.duplicate,
+      refund: result.refund,
+      regularizationDebtsCreated: result.regularizationDebtsCreated,
+    });
+  } catch (err: any) {
+    console.error('[ADMIN REFUND COMPLETE ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Erreur lors de la clôture vérifiée du remboursement.' });
+  }
+});
+
+app.post('/api/admin/refunds/:refundId/fail', requireAdminPermission('finance.refund') as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = getActiveDb();
+    if (!activeDb) return res.status(503).json({ success: false, error: 'Firestore Admin SDK indisponible.' });
+    const refundId = String(req.params.refundId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+    const reason = String(req.body?.reason || '').trim().slice(0, 300);
+    if (!refundId || reason.length < 3) {
+      return res.status(400).json({ success: false, error: 'refundId et motif d’échec (min 3 caractères) requis.' });
+    }
+    const refDoc = activeDb.collection(FINANCIAL_COLLECTIONS.REFUNDS).doc(refundId);
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+
+    const txRes = await activeDb.runTransaction(async (tx: any) => {
+      const snap = await tx.get(refDoc);
+      if (!snap.exists) return { ok: false as const, status: 404, error: 'Demande de remboursement introuvable.' };
+      const data = snap.data() || {};
+      if (['completed', 'refunded', 'partially_refunded'].includes(String(data.status || ''))) {
+        return { ok: false as const, status: 409, error: 'Impossible de marquer en échec un remboursement déjà exécuté et vérifié.' };
+      }
+
+      const orderDocId = String(data.orderDocId || '').trim();
+      const delivRef = orderDocId ? activeDb.collection('deliveries').doc(orderDocId) : null;
+      const delivSnap = delivRef ? await tx.get(delivRef) : null;
+
+      tx.update(refDoc, {
+        status: 'failed',
+        failureReason: reason,
+        failedByUid: req.adminContext!.uid,
+        failedByEmail: req.adminContext!.email,
+        failedAt: nowMs,
+        updatedAt: nowMs,
+      });
+
+      // Release refundLock on the delivery doc if owned by this failed refund request (ANOM-04)
+      if (delivRef && delivSnap?.exists) {
+        const dData = delivSnap.data() || {};
+        if (dData.refundLock === true && String(dData.refundLockId || '') === refundId) {
+          const prevRefunded = Math.round(Number(dData.refundedAmountFCFA || 0));
+          tx.update(delivRef, {
+            refundLock: false,
+            refundLockId: null,
+            refundStatus: prevRefunded > 0 ? 'partial' : 'none',
+            updatedAt: nowIso,
+          });
+        }
+      }
+
+      return { ok: true as const, orderDocId };
+    });
+
+    if (!txRes.ok) {
+      return res.status(txRes.status).json({ success: false, error: txRes.error });
+    }
+
+    await recordAdminAuditLog(activeDb, {
+      adminUid: req.adminContext!.uid,
+      adminEmail: req.adminContext!.email,
+      adminRole: req.adminContext!.roleId || 'admin',
+      category: 'refund',
+      action: 'REFUND_MARKED_FAILED',
+      targetType: 'delivery',
+      targetId: txRes.orderDocId || refundId,
+      newValue: { refundId, status: 'failed', refundLockReleased: true },
+      reason,
+    });
+    return res.json({ success: true, refundId, status: 'failed', refundLockReleased: true });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: 'Erreur lors de la mise à jour de la demande.' });
+  }
+});
+
+app.post('/api/admin/refunds', requireAdminPermission('finance.refund') as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = getActiveDb();
+    if (!activeDb) return res.status(503).json({ success: false, error: 'Firestore Admin SDK indisponible.' });
+    const cfg = await loadPlatformConfigBundle(activeDb);
+    if (!cfg.bundle.featureFlags.allowPayments) {
+      return res.status(403).json({
+        success: false,
+        code: 'PAYMENTS_DISABLED',
+        error: 'Les opérations financières et remboursements sont temporairement désactivés.',
+      });
+    }
+    const body = req.body || {};
+    const isProduction = String(process.env.NODE_ENV || '').trim().toLowerCase() === 'production';
+    const orderIdRaw = typeof body.orderId === 'string' ? body.orderId.trim() : typeof body.orderDocId === 'string' ? body.orderDocId.trim() : '';
+    const idempotencyKey = String(body.idempotencyKey || `refund_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`)
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, 96);
+
+    const vSplit = parseStrictOptionalIntegerFCFA(body.vendorReversalFCFA);
+    const cSplit = parseStrictOptionalIntegerFCFA(body.courierReversalFCFA);
+    const pSplit = parseStrictOptionalIntegerFCFA(body.commissionReversalFCFA);
+    if (!vSplit.valid || !cSplit.valid || !pSplit.valid) {
+      return res.status(400).json({
+        success: false,
+        code: 'INVALID_REVERSAL_SPLIT',
+        error: 'Les montants de ventilation post-POD doivent être des entiers FCFA positifs ou nuls.',
       });
     }
 
-    return res.status(txRes.duplicate ? 200 : 201).json({
+    const result = await executeVerifiedManualRefund(activeDb as unknown as P0FirestoreLike, {
+      orderDocId: orderIdRaw,
+      amountFCFA: Number(body.amountFCFA),
+      targetUid: String(body.targetUid || ''),
+      reason: String(body.reason || ''),
+      externalRefundRef: String(body.externalRefundRef || ''),
+      proofUrl: String(body.proofUrl || ''),
+      idempotencyKey,
+      vendorReversalFCFA: vSplit.provided ? vSplit.value : undefined,
+      courierReversalFCFA: cSplit.provided ? cSplit.value : undefined,
+      commissionReversalFCFA: pSplit.provided ? pSplit.value : undefined,
+      allowLegacyMissingPaymentRecord: body.allowLegacyMissingPaymentRecord === true,
+      legacyOverrideReason: typeof body.legacyOverrideReason === 'string' ? body.legacyOverrideReason : undefined,
+      adminUid: req.adminContext!.uid,
+      adminEmail: req.adminContext!.email,
+      isProduction,
+    });
+
+    if (!result.ok) {
+      return res.status(result.status).json({ success: false, code: result.code, error: result.error });
+    }
+    if (!result.duplicate) {
+      await recordAdminAuditLog(activeDb, {
+        adminUid: req.adminContext!.uid,
+        adminEmail: req.adminContext!.email,
+        adminRole: req.adminContext!.roleId || 'admin',
+        category: 'refund',
+        action: 'REFUND_MANUAL_COMPLETED',
+        targetType: 'delivery',
+        targetId: String(orderIdRaw || idempotencyKey),
+        newValue: {
+          refundId: idempotencyKey,
+          amountFCFA: result.refund?.amountFCFA,
+          externalRefundRef: String(body.externalRefundRef || '').trim(),
+          regularizationDebtsCreated: result.regularizationDebtsCreated || [],
+        },
+        reason: String(body.reason || ''),
+      });
+    }
+    return res.status(result.duplicate ? 200 : 201).json({
       success: true,
-      duplicate: txRes.duplicate,
-      refund: txRes.refund,
-      balanceAfter: txRes.balanceAfter,
+      duplicate: result.duplicate,
+      refund: result.refund,
+      regularizationDebtsCreated: result.regularizationDebtsCreated,
     });
   } catch (err: any) {
     console.error('[ADMIN REFUND ERROR]:', err?.message || err);
     return res.status(500).json({ success: false, error: 'Erreur lors du traitement du remboursement.' });
+  }
+});
+
+app.get('/api/admin/settlements', requireAdminPermission('finance.read') as any, async (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = getActiveDb();
+    if (!activeDb) return res.status(503).json({ success: false, error: 'Firestore Admin SDK indisponible.' });
+    const snap = await activeDb.collection(FINANCIAL_COLLECTIONS.PSP_SETTLEMENT_TRACKING).limit(150).get();
+    const items = (snap?.docs || [])
+      .map((d: any) => ({ id: d.id, ...(d.data() || {}) }))
+      .sort((a: any, b: any) => Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0));
+    return res.json({ success: true, count: items.length, items });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: 'Erreur lors du chargement des règlements PSP.' });
+  }
+});
+
+app.post('/api/admin/settlements', requireAdminPermission('finance.manage') as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = getActiveDb();
+    if (!activeDb) return res.status(503).json({ success: false, error: 'Firestore Admin SDK indisponible.' });
+    const adminCtx = req.adminContext!;
+    const body = req.body || {};
+    const requestedAllowNetExceedingGross = body.allowNetExceedingGross === true;
+    const canOverrideNetExceedingGross =
+      Boolean(adminCtx.isSuperAdmin || adminCtx.roleId === 'super_admin') &&
+      hasAdminPermission(adminCtx, 'finance.settlement_override');
+
+    if (requestedAllowNetExceedingGross && !canOverrideNetExceedingGross) {
+      recordSecurityAnomaly(
+        getClientIp(req),
+        'SETTLEMENT_OVERRIDE_FORBIDDEN',
+        `${adminCtx.email} (${adminCtx.roleId}) a tenté allowNetExceedingGross sans habilitation super_admin / finance.settlement_override`
+      );
+      await recordAdminAuditLog(activeDb, {
+        adminUid: adminCtx.uid,
+        adminEmail: adminCtx.email,
+        adminRole: adminCtx.roleId || 'unknown',
+        category: 'finance',
+        action: 'PSP_SETTLEMENT_OVERRIDE_DENIED',
+        targetType: 'settlement_batch',
+        targetId: String(body.batchReference || 'unknown').slice(0, 128),
+        newValue: {
+          batchReference: String(body.batchReference || ''),
+          grossAmountFCFA: Number(body.grossAmountFCFA),
+          netReceivedAmountFCFA: Number(body.netReceivedAmountFCFA),
+          allowNetExceedingGross: true,
+        },
+        result: 'denied',
+      });
+      return res.status(403).json({
+        success: false,
+        code: 'SETTLEMENT_OVERRIDE_FORBIDDEN',
+        error:
+          'Seul le Super-Administrateur disposant de la permission finance.settlement_override peut autoriser un montant net supérieur au brut.',
+      });
+    }
+
+    const result = await recordManualSettlementBatch(activeDb as unknown as P0FirestoreLike, {
+      adminUid: adminCtx.uid,
+      adminEmail: adminCtx.email,
+      adminRole: adminCtx.roleId || 'admin',
+      canOverrideNetExceedingGross,
+      batchReference: String(body.batchReference || ''),
+      settledDateIso: typeof body.settledDateIso === 'string' ? body.settledDateIso : '',
+      grossAmountFCFA: Number(body.grossAmountFCFA),
+      netReceivedAmountFCFA: Number(body.netReceivedAmountFCFA),
+      proofUrl: String(body.proofUrl || ''),
+      orderDocIds: Array.isArray(body.orderDocIds) ? body.orderDocIds.map(String) : [],
+      notes: typeof body.notes === 'string' ? body.notes : undefined,
+      allowNetExceedingGross: requestedAllowNetExceedingGross,
+      netExceedingGrossReason: typeof body.netExceedingGrossReason === 'string' ? body.netExceedingGrossReason : undefined,
+    });
+    if (!result.ok) {
+      return res.status(result.status).json({ success: false, code: result.code, error: result.error });
+    }
+    const grossNum = Number(body.grossAmountFCFA);
+    const netNum = Number(body.netReceivedAmountFCFA);
+    const isNetGtGross = requestedAllowNetExceedingGross && netNum > grossNum;
+    await recordAdminAuditLog(activeDb, {
+      adminUid: adminCtx.uid,
+      adminEmail: adminCtx.email,
+      adminRole: adminCtx.roleId || 'admin',
+      category: 'finance',
+      action: 'PSP_SETTLEMENT_BATCH_RECORDED',
+      targetType: 'settlement_batch',
+      targetId: String(result.batchId || body.batchReference),
+      newValue: {
+        batchReference: String(body.batchReference || '').trim(),
+        settledDateIso: result.settledDateIso,
+        grossAmountFCFA: grossNum,
+        netReceivedAmountFCFA: netNum,
+        observedFeeDeltaFCFA: grossNum - netNum,
+        netExceedingGrossJustified: isNetGtGross,
+        ...(isNetGtGross && typeof body.netExceedingGrossReason === 'string'
+          ? { netExceedingGrossReason: body.netExceedingGrossReason.trim().slice(0, 300) }
+          : {}),
+        adminRole: adminCtx.roleId || 'admin',
+        settledOrders: result.settledOrders,
+      },
+      reason: typeof body.notes === 'string' ? body.notes.slice(0, 200) : 'Rapprochement manuel SasPay',
+    });
+    return res.status(201).json({
+      success: true,
+      batchId: result.batchId,
+      settledDateIso: result.settledDateIso,
+      settledOrders: result.settledOrders,
+    });
+  } catch (err: any) {
+    console.error('[ADMIN SETTLEMENT BATCH ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Erreur lors de l’enregistrement du lot de règlement PSP.' });
   }
 });
 

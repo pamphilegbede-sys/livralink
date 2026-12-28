@@ -6,6 +6,7 @@ import {
   isValidGpsCoordinate,
   resolveOrderPickupCoords,
 } from './dispatchEngine';
+import { resolveOrderPaymentBreakdown } from './paymentModes';
 
 export const DEFAULT_MAX_PICKUP_DETOUR_KM = 2.0;
 export const DEFAULT_MAX_DIRECTION_ANGLE_DEG = 45;
@@ -561,7 +562,7 @@ export function sanitizeOrderForCompatibleDiscovery(params: {
     itemFormat,
     itemWeightKg: geometry.itemWeightKg,
     isFragile: Boolean(rawOrder.isFragile),
-    hasCOD: Number(rawOrder.itemValueCOD || 0) > 0,
+    hasCOD: resolveOrderPaymentBreakdown(rawOrder).cashToCollectByCourierFCFA > 0,
     deliveryFeeFCFA: Math.round(Number(rawOrder.deliveryFee || 0)),
     estimatedNetEarningFCFA: geometry.estimatedNetEarningFCFA,
     isTargetedToCaller,

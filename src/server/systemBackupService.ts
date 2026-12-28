@@ -6,6 +6,20 @@ export const MAX_BACKUP_PAYLOAD_BYTES = 750 * 1024; // 750 KB (< 1 MiB Firestore
 export const MAX_DOCS_PER_EXPORTED_COLLECTION = 250;
 
 /**
+ * Collection active canonique des rapprochements et lots de règlement SasPay.
+ * Remplace l'ancienne collection dépréciée `payout_settlement_batches`.
+ */
+export const ACTIVE_SETTLEMENT_BACKUP_COLLECTION = 'psp_settlement_tracking' as const;
+
+/**
+ * Collections historiques dépréciées conservées uniquement en lecture/sauvegarde
+ * afin de ne supprimer aucune donnée historique antérieure à l'unification sur `psp_settlement_tracking`.
+ */
+export const DEPRECATED_LEGACY_BACKUP_COLLECTIONS = [
+  'payout_settlement_batches',
+] as const;
+
+/**
  * Collections opérationnelles exportées par défaut lorsqu'aucun instantané explicite `data` n'est fourni.
  * Les collections d'administration racine et de secrets internes (`admins`, `system_config`, `auth_reset_*`,
  * `pod_otp_*`, `payout_*`, `email_*`, `ai_usage_guards`, `system_backups`) sont strictement exclues.
@@ -18,6 +32,23 @@ export const SAFE_BACKUP_COLLECTIONS = [
   'notifications',
   'announcements',
   'wallet_transactions',
+  'vendor_wallet_transactions',
+  'courier_wallet_transactions',
+  'courier_cash_events',
+  'platform_ledger',
+  'order_escrow_ledger',
+  ACTIVE_SETTLEMENT_BACKUP_COLLECTION,
+  'commission_wallet_transactions',
+  'commission_debts',
+  'commission_topups',
+  'payments',
+  'payment_sessions',
+  'refunds',
+  'refund_external_refs',
+  'regularization_debts',
+  'legacy_wallet_archives',
+  // Alias historique déprécié conservé pour sauvegarde en lecture seule (données actives dans psp_settlement_tracking)
+  ...DEPRECATED_LEGACY_BACKUP_COLLECTIONS,
 ] as const;
 
 export const SAFE_RESTORE_COLLECTIONS = [
@@ -31,9 +62,26 @@ export const SAFE_RESTORE_COLLECTIONS = [
 
 export const SENSITIVE_USER_RESTORE_FIELDS = new Set<string>([
   'walletBalanceFCFA',
+  'vendorWalletBalanceFCFA',
+  'courierWalletBalanceFCFA',
+  'legacyWalletBalanceFCFA',
+  'legacyWalletFrozen',
+  'legacyWalletFrozenAt',
   'totalEarningsFCFA',
   'pendingBalanceFCFA',
   'totalPaidOutFCFA',
+  'commissionWalletBalanceFCFA',
+  'commissionDebtFCFA',
+  'commissionBlocked',
+  'commissionTotalTopupsFCFA',
+  'commissionTotalPaidFCFA',
+  'commissionTotalDueFCFA',
+  'commissionWalletUpdatedAt',
+  'regularizationDebtFCFA',
+  'regularizationBlocked',
+  'cashCollectedTotalFCFA',
+  'cashProductToReturnTotalFCFA',
+  'cashDeliveryFeesCollectedTotalFCFA',
   'role',
   'isKycVerified',
   'kycStatus',
@@ -45,6 +93,11 @@ export const SENSITIVE_USER_RESTORE_FIELDS = new Set<string>([
 ]);
 
 export const SENSITIVE_DELIVERY_RESTORE_FIELDS = new Set<string>([
+  'customerPaymentMode',
+  'onlinePayableFCFA',
+  'cashToCollectByCourierFCFA',
+  'productPaidExternally',
+  'totalCustomerPayable',
   'paymentStatus',
   'paidAmountFCFA',
   'paidAt',
@@ -54,10 +107,31 @@ export const SENSITIVE_DELIVERY_RESTORE_FIELDS = new Set<string>([
   'paymentProviderRef',
   'refundedAmountFCFA',
   'refundStatus',
+  'lastRefundId',
+  'escrowStatus',
+  'settlementStatus',
+  'settlementBatchId',
+  'settledAt',
+  'vendorCreditApplied',
+  'vendorCreditAmountFCFA',
+  'vendorCreditTxId',
+  'vendorCreditedAt',
+  'vendorCommissionDeductedFCFA',
   'walletCreditApplied',
-  'commissionApplied',
+  'walletCreditAmountFCFA',
   'walletCreditTxId',
+  'walletCreditedAt',
+  'commissionApplied',
+  'commissionAmountFCFA',
+  'commissionRatePercent',
+  'commissionEnabled',
+  'commissionCollectionMode',
+  'commissionSettlementStatus',
+  'commissionDebtId',
+  'commissionDebtFCFA',
   'commissionTxId',
+  'cashEventRecorded',
+  'cashEventId',
 ]);
 
 function stripFields(
@@ -135,6 +209,8 @@ export interface SystemBackupMetadata {
   note?: string;
   collectionsSummary?: Record<string, number>;
   truncatedCollections?: string[];
+  activeSettlementCollection?: string;
+  deprecatedCollectionsIncluded?: string[];
   warning?: string;
 }
 
@@ -326,6 +402,11 @@ export async function createSystemBackup(
         ? `Sauvegarde partielle : plafond de ${MAX_DOCS_PER_EXPORTED_COLLECTION} documents atteint pour [${truncatedCollections.join(', ')}].`
         : undefined;
 
+    const includedDeprecatedCols =
+      mode === 'operational_collections'
+        ? DEPRECATED_LEGACY_BACKUP_COLLECTIONS.filter((c) => c in collectionsSummary)
+        : [];
+
     const record: Record<string, any> = {
       backupId,
       timestamp,
@@ -340,6 +421,14 @@ export async function createSystemBackup(
       createdAtMs: nowMs,
       ...(cleanNote ? { note: cleanNote } : {}),
       ...(Object.keys(collectionsSummary).length > 0 ? { collectionsSummary } : {}),
+      ...(mode === 'operational_collections'
+        ? {
+            activeSettlementCollection: ACTIVE_SETTLEMENT_BACKUP_COLLECTION,
+            ...(includedDeprecatedCols.length > 0
+              ? { deprecatedCollectionsIncluded: includedDeprecatedCols }
+              : {}),
+          }
+        : {}),
       ...(truncatedCollections.length > 0 ? { truncatedCollections, warning: truncationWarning } : {}),
     };
 
@@ -378,6 +467,14 @@ export async function createSystemBackup(
       createdByEmail: record.createdByEmail,
       ...(cleanNote ? { note: cleanNote } : {}),
       ...(Object.keys(collectionsSummary).length > 0 ? { collectionsSummary } : {}),
+      ...(mode === 'operational_collections'
+        ? {
+            activeSettlementCollection: ACTIVE_SETTLEMENT_BACKUP_COLLECTION,
+            ...(includedDeprecatedCols.length > 0
+              ? { deprecatedCollectionsIncluded: includedDeprecatedCols }
+              : {}),
+          }
+        : {}),
       ...(truncatedCollections.length > 0 ? { truncatedCollections, warning: truncationWarning } : {}),
     };
   } catch (err: any) {

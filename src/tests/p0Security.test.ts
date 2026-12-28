@@ -293,8 +293,8 @@ test('P0-B Multi-Instance Delivery POD OTP & Single-Use POD Token', async (t) =>
     now: () => currentNow,
   });
 
-  const validPhoto = 'https://firebasestorage.googleapis.com/v0/b/test/o/pod%2Fphoto.jpg';
-  const validSig = 'https://firebasestorage.googleapis.com/v0/b/test/o/pod%2Fsig.png';
+  const validPhoto = 'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0654978401.firebasestorage.app/o/pod%2FLL-101%2Fphoto.jpg?alt=media';
+  const validSig = 'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0654978401.firebasestorage.app/o/pod%2FLL-101%2Fsig.png?alt=media';
 
   const seedDelivery = async (id: string, status: string, courierId = 'courier_1') => {
     await sharedDb.collection('deliveries').doc(id).set({
@@ -489,17 +489,45 @@ test('P0-C Multi-Instance Wallet Payout Transactions, Concurrency, Provider Fail
     payoutProvider: (req) => mockProviderBehavior(req),
   });
 
-  await t.test('1. Valid payout updates balance atomically and creates ledger; insufficient balance rejected', async () => {
-    await sharedDb.collection('users').doc('courier_w1').set({
-      uid: 'courier_w1',
+  const seedSettledCourier = async (uid: string, amountFCFA: number) => {
+    const ordId = `ord_stl_${uid}`;
+    await sharedDb.collection('users').doc(uid).set({
+      uid,
       role: 'livreur',
-      walletBalanceFCFA: 10000,
+      courierWalletBalanceFCFA: amountFCFA,
+      regularizationDebtFCFA: 0,
+      regularizationBlocked: false,
+      commissionDebtFCFA: 0,
+      commissionBlocked: false,
     });
+    await sharedDb.collection('psp_settlement_tracking').doc(`stl_ord_${ordId}`).set({
+      id: `stl_ord_${ordId}`,
+      orderDocId: ordId,
+      settlementStatus: 'settled',
+      withdrawableEligible: true,
+      netSettledAmountFCFA: amountFCFA,
+      grossAmountFCFA: amountFCFA,
+    });
+    await sharedDb.collection('courier_wallet_transactions').doc(`cwt_pod_${ordId}`).set({
+      id: `cwt_pod_${ordId}`,
+      uid,
+      orderDocId: ordId,
+      type: 'delivery_earning',
+      direction: 'credit',
+      amountFCFA,
+      status: 'committed',
+      createdAt: currentNow - 1000,
+    });
+  };
+
+  await t.test('1. Valid payout updates balance atomically and creates ledger; insufficient balance rejected', async () => {
+    await seedSettledCourier('courier_w1', 10000);
 
     const tooMuch = await instanceA.verifyWalletPayoutIdempotency({
       callerUid: 'courier_w1',
       idempotencyKey: 'key_too_much_1',
       amount: 15000,
+      walletType: 'courier',
     });
     assert.equal(tooMuch.ok, false);
     if (!tooMuch.ok) assert.equal(tooMuch.status, 400);
@@ -508,6 +536,7 @@ test('P0-C Multi-Instance Wallet Payout Transactions, Concurrency, Provider Fail
       callerUid: 'courier_w1',
       idempotencyKey: 'key_valid_1',
       amount: 4000,
+      walletType: 'courier',
     });
     assert.equal(vOk.ok, true);
 
@@ -524,13 +553,14 @@ test('P0-C Multi-Instance Wallet Payout Transactions, Concurrency, Provider Fail
     }
 
     const userAfter = await sharedDb.collection('users').doc('courier_w1').get();
-    assert.equal(userAfter.data()?.walletBalanceFCFA, 6000);
+    assert.equal(userAfter.data()?.courierWalletBalanceFCFA, 6000);
 
     // Reusing committed idempotency key is rejected (409)
     const reuseVerify = await instanceA.verifyWalletPayoutIdempotency({
       callerUid: 'courier_w1',
       idempotencyKey: 'key_valid_1',
       amount: 4000,
+      walletType: 'courier',
     });
     assert.equal(reuseVerify.ok, false);
     if (!reuseVerify.ok) assert.equal(reuseVerify.status, 409);
@@ -545,11 +575,7 @@ test('P0-C Multi-Instance Wallet Payout Transactions, Concurrency, Provider Fail
   });
 
   await t.test('2. Two simultaneous incompatible payouts across instances cannot overdraft', async () => {
-    await sharedDb.collection('users').doc('courier_w2').set({
-      uid: 'courier_w2',
-      role: 'livreur',
-      walletBalanceFCFA: 10000,
-    });
+    await seedSettledCourier('courier_w2', 10000);
 
     // Two concurrent verify calls with DIFFERENT idempotencyKeys for 7000 each (sum 14000 > 10000)
     const [r1, r2] = await Promise.all([
@@ -557,11 +583,13 @@ test('P0-C Multi-Instance Wallet Payout Transactions, Concurrency, Provider Fail
         callerUid: 'courier_w2',
         idempotencyKey: 'concurrent_key_1',
         amount: 7000,
+        walletType: 'courier',
       }),
       instanceB.verifyWalletPayoutIdempotency({
         callerUid: 'courier_w2',
         idempotencyKey: 'concurrent_key_2',
         amount: 7000,
+        walletType: 'courier',
       }),
     ]);
 
@@ -570,11 +598,7 @@ test('P0-C Multi-Instance Wallet Payout Transactions, Concurrency, Provider Fail
   });
 
   await t.test('3. Provider failure compensates exact balance and marks ledger reversed; uncertain response recovers safely', async () => {
-    await sharedDb.collection('users').doc('courier_w3').set({
-      uid: 'courier_w3',
-      role: 'livreur',
-      walletBalanceFCFA: 12000,
-    });
+    await seedSettledCourier('courier_w3', 12000);
 
     // Case A: Provider fails -> balance must be restored to 12000
     mockProviderBehavior = async () => ({ outcome: 'failed', error: 'MOMO_INSUFFICIENT_LIQUIDITY' });
@@ -582,6 +606,7 @@ test('P0-C Multi-Instance Wallet Payout Transactions, Concurrency, Provider Fail
       callerUid: 'courier_w3',
       idempotencyKey: 'key_provider_fail',
       amount: 5000,
+      walletType: 'courier',
     });
     assert.equal(vFail.ok, true);
 
@@ -595,7 +620,7 @@ test('P0-C Multi-Instance Wallet Payout Transactions, Concurrency, Provider Fail
       assert.equal(cFail.status, 502);
       assert.equal(cFail.compensated, true);
     }
-    const balAfterFail = (await sharedDb.collection('users').doc('courier_w3').get()).data()?.walletBalanceFCFA;
+    const balAfterFail = (await sharedDb.collection('users').doc('courier_w3').get()).data()?.courierWalletBalanceFCFA;
     assert.equal(balAfterFail, 12000);
 
     // Case B: Provider times out (uncertain) -> funds held (7000 left), concurrent payout blocked, then recovery succeeds ONCE
@@ -604,6 +629,7 @@ test('P0-C Multi-Instance Wallet Payout Transactions, Concurrency, Provider Fail
       callerUid: 'courier_w3',
       idempotencyKey: 'key_provider_uncertain',
       amount: 5000,
+      walletType: 'courier',
     });
     assert.equal(vUncertain.ok, true);
 
@@ -623,32 +649,40 @@ test('P0-C Multi-Instance Wallet Payout Transactions, Concurrency, Provider Fail
       callerUid: 'courier_w3',
       idempotencyKey: 'key_another_attempt',
       amount: 2000,
+      walletType: 'courier',
     });
     assert.equal(blockedWhileUncertain.ok, false);
     if (!blockedWhileUncertain.ok) assert.equal(blockedWhileUncertain.status, 429);
 
-    // Now provider resolves as succeeded on retry with SAME idempotencyKey -> NO double debit (balance stays 7000!)
-    mockProviderBehavior = async () => ({ outcome: 'succeeded', providerReference: 'MOMO_RECOVERED_999' });
-    const cRecovered = await instanceB.commitWalletPayout({
+    // Lot P0-C: Blind retry on 'uncertain' MUST be refused (UNCERTAIN_REQUIRES_STATUS_CHECK)
+    const cBlockedRetry = await instanceB.commitWalletPayout({
       callerUid: 'courier_w3',
       idempotencyKey: 'key_provider_uncertain',
       amount: 5000,
     });
-    assert.equal(cRecovered.ok, true);
-    if (cRecovered.ok) {
-      assert.equal(cRecovered.recoveredFromInterruption, true);
-      assert.equal(cRecovered.balanceAfter, 7000);
+    assert.equal(cBlockedRetry.ok, false);
+    if (!cBlockedRetry.ok) {
+      assert.equal(cBlockedRetry.status, 409);
+      assert.equal(cBlockedRetry.code, 'UNCERTAIN_REQUIRES_STATUS_CHECK');
     }
-    const finalBal = (await sharedDb.collection('users').doc('courier_w3').get()).data()?.walletBalanceFCFA;
+
+    // Explicit administrative reconciliation confirms success ONCE (balance stays 7000!)
+    const reconciled = await instanceB.reconcileWalletPayout({
+      adminUid: 'admin_test_1',
+      targetUid: 'courier_w3',
+      idempotencyKey: 'key_provider_uncertain',
+      resolution: 'confirm_succeeded',
+      providerReference: 'MOMO_RECOVERED_999',
+      adminEmail: 'admin@livralink.bj',
+      reason: 'Confirmation manuelle PSP après timeout',
+    });
+    assert.equal(reconciled.ok, true);
+    const finalBal = (await sharedDb.collection('users').doc('courier_w3').get()).data()?.courierWalletBalanceFCFA;
     assert.equal(finalBal, 7000);
   });
 
   await t.test('4. Parallel commitWalletPayout on same processing key is blocked by exclusive lease (provider runs once)', async () => {
-    await sharedDb.collection('users').doc('courier_w4').set({
-      uid: 'courier_w4',
-      role: 'livreur',
-      walletBalanceFCFA: 15000,
-    });
+    await seedSettledCourier('courier_w4', 15000);
 
     let providerExecutions = 0;
     let releaseProvider!: () => void;
@@ -677,6 +711,7 @@ test('P0-C Multi-Instance Wallet Payout Transactions, Concurrency, Provider Fail
       callerUid: 'courier_w4',
       idempotencyKey: 'key_lease_parallel',
       amount: 5000,
+      walletType: 'courier',
     });
     assert.equal(lockRes.ok, true);
 
@@ -705,7 +740,7 @@ test('P0-C Multi-Instance Wallet Payout Transactions, Concurrency, Provider Fail
     const firstCommit = await firstCommitPromise;
     assert.equal(firstCommit.ok, true);
     assert.equal(providerExecutions, 1);
-    const bal = (await sharedDb.collection('users').doc('courier_w4').get()).data()?.walletBalanceFCFA;
+    const bal = (await sharedDb.collection('users').doc('courier_w4').get()).data()?.courierWalletBalanceFCFA;
     assert.equal(bal, 10000);
   });
 
@@ -863,8 +898,9 @@ test('P0 HTTP Route Integration against Express server.ts with injected Firestor
   }
 });
 
-test('isTrustedFirebaseStorageUrl rejects non-POD paths and traversal', async () => {
+test('isTrustedFirebaseStorageUrl rejects non-POD paths, foreign buckets, wrong orderId, and traversal', async () => {
   const { isTrustedFirebaseStorageUrl } = await import('../server/p0Security');
+  const officialBucket = 'gen-lang-client-0654978401.firebasestorage.app';
 
   assert.equal(
     isTrustedFirebaseStorageUrl('/api/pod/media?path=pod%2FLL-101%2Fphoto_1.jpg', 'LL-101'),
@@ -879,15 +915,23 @@ test('isTrustedFirebaseStorageUrl rejects non-POD paths and traversal', async ()
     false
   );
   assert.equal(
-    isTrustedFirebaseStorageUrl('https://firebasestorage.googleapis.com/v0/b/test/o/pod%2FLL-101%2Fp.jpg', 'LL-101'),
+    isTrustedFirebaseStorageUrl(`https://firebasestorage.googleapis.com/v0/b/${officialBucket}/o/pod%2FLL-101%2Fp.jpg`, 'LL-101'),
     true
   );
   assert.equal(
-    isTrustedFirebaseStorageUrl('https://firebasestorage.googleapis.com/v0/b/test/o/avatars%2Fu1%2Fp.jpg', 'LL-101'),
+    isTrustedFirebaseStorageUrl('https://firebasestorage.googleapis.com/v0/b/test/o/pod%2FLL-101%2Fp.jpg', 'LL-101'),
     false
   );
   assert.equal(
-    isTrustedFirebaseStorageUrl('https://firebasestorage.googleapis.com/v0/b/test/o/pod%2F..%2Fkyc%2Fsecret.jpg', 'LL-101'),
+    isTrustedFirebaseStorageUrl(`https://firebasestorage.googleapis.com/v0/b/${officialBucket}/o/pod%2FLL-OTHER%2Fp.jpg`, 'LL-101'),
+    false
+  );
+  assert.equal(
+    isTrustedFirebaseStorageUrl(`https://firebasestorage.googleapis.com/v0/b/${officialBucket}/o/avatars%2Fu1%2Fp.jpg`, 'LL-101'),
+    false
+  );
+  assert.equal(
+    isTrustedFirebaseStorageUrl(`https://firebasestorage.googleapis.com/v0/b/${officialBucket}/o/pod%2F..%2Fkyc%2Fsecret.jpg`, 'LL-101'),
     false
   );
   assert.equal(isTrustedFirebaseStorageUrl('https://evil.example.com/pod/LL-101/photo.jpg', 'LL-101'), false);

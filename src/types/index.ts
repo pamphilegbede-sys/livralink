@@ -68,7 +68,17 @@ export interface Courier {
   accountStatus?: AccountLifecycleStatus;
   blockedReason?: string;
   isAvailable?: boolean;
-  walletBalanceFCFA?: number;
+  walletBalanceFCFA?: number; // Legacy frozen balance archive (read-only)
+  vendorWalletBalanceFCFA?: number;
+  courierWalletBalanceFCFA?: number;
+  legacyWalletBalanceFCFA?: number;
+  legacyWalletFrozen?: boolean;
+  legacyWalletFrozenAt?: string;
+  regularizationDebtFCFA?: number;
+  regularizationBlocked?: boolean;
+  cashCollectedTotalFCFA?: number;
+  cashProductToReturnTotalFCFA?: number;
+  cashDeliveryFeesCollectedTotalFCFA?: number;
   commissionWalletBalanceFCFA?: number;
   commissionDebtFCFA?: number;
   commissionBlocked?: boolean;
@@ -115,6 +125,9 @@ export interface Merchant {
   isVerified: boolean;
   preferredRateDiscountPercent?: number;
   commercialConfig?: VendorCommercialConfig;
+  vendorWalletBalanceFCFA?: number;
+  legacyWalletBalanceFCFA?: number;
+  legacyWalletFrozen?: boolean;
   createdAt: string;
 }
 
@@ -241,11 +254,38 @@ export interface DeliveryOrder {
   commissionRatePercent?: number;
   commissionEnabled?: boolean;
   commissionCollectionMode?: CommissionCollectionMode;
-  commissionSettlementStatus?: 'not_applicable' | 'paid_from_wallet' | 'debt_created' | 'already_settled';
+  commissionSettlementStatus?:
+    | 'not_applicable'
+    | 'paid_from_wallet'
+    | 'debt_created'
+    | 'already_settled'
+    | 'deducted_from_online_payment';
   commissionDebtId?: string;
   customerPaymentMode?: CustomerPaymentMode;
+  onlinePayableFCFA?: number;
+  cashToCollectByCourierFCFA?: number;
+  productPaidExternally?: boolean;
+  paymentStatus?: 'unpaid' | 'pending' | 'paid' | 'failed' | 'cancelled' | 'refunded' | 'partially_refunded';
+  paymentProvider?: string;
+  paymentProviderRef?: string;
+  paidAmountFCFA?: number;
+  paidAt?: number | string;
+  escrowStatus?: 'none' | 'pending_pod' | 'released_to_vendor_ledger' | 'cancelled' | 'reversed';
+  settlementStatus?: 'not_applicable' | 'unsettled' | 'pending_review' | 'settled' | 'disputed';
+  settlementBatchId?: string;
+  settledAt?: number | string;
+  refundStatus?: 'none' | 'requested' | 'partial' | 'refunded' | 'failed';
+  refundedAmountFCFA?: number;
+  lastRefundId?: string;
+  vendorCreditApplied?: boolean;
+  vendorCreditAmountFCFA?: number;
+  vendorCreditTxId?: string;
+  vendorCreditedAt?: number;
+  vendorCommissionDeductedFCFA?: number;
   walletCreditApplied?: boolean;
   walletCreditAmountFCFA?: number;
+  cashEventRecorded?: boolean;
+  cashEventId?: string;
   deliveredAt?: string | number;
   courier?: Courier;
   courierId?: string;
@@ -593,7 +633,11 @@ export interface CourierRemunerationGeneralConfig {
 }
 
 export type CommissionCollectionMode = 'prepaid_wallet' | 'earnings_deduction';
-export type CustomerPaymentMode = 'cash_on_delivery' | 'online';
+export type CustomerPaymentMode =
+  | 'cash_on_delivery'
+  | 'delivery_fee_online'
+  | 'full_online'
+  | 'online';
 export type CommissionTopupStatus = 'pending' | 'verifying' | 'approved' | 'failed' | 'cancelled';
 
 export interface CommissionWalletTransaction {
@@ -805,6 +849,7 @@ export type AdminPermission =
   | 'finance.read'
   | 'finance.manage'
   | 'finance.refund'
+  | 'finance.settlement_override'
   | 'emails.read'
   | 'emails.manage'
   | 'contacts.manage'

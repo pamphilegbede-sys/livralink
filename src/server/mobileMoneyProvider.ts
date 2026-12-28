@@ -7,7 +7,11 @@ import type {
 import {
   buildMtnMomoDisbursementPlan,
   buildProviderVerifyRequestPlan,
+  buildSasPayCancelCheckoutSessionPlan,
   buildSasPayCheckoutSessionPlan,
+  buildSasPayCheckoutSessionStatusPlan,
+  buildSasPayGetCheckoutSessionPlan,
+  buildSasPayListCheckoutSessionsPlan,
   buildSasPayPricingRatesPlan,
   buildSasPayVerifyPaymentPlan,
   buildWavePayoutPlan,
@@ -807,6 +811,9 @@ export interface SasPayCheckoutCreateResult {
   status: number;
   code?: string;
   sessionId?: string;
+  slug?: string;
+  sessionStatus?: string;
+  expiresAt?: string | null;
   providerTransactionId?: string;
   providerReference?: string;
   checkoutUrl?: string;
@@ -820,6 +827,8 @@ export async function createSasPayCheckoutSessionOnServer(params: {
   returnUrl?: string;
   customerEmail?: string;
   customerName?: string;
+  customerPhone?: string;
+  country?: string;
   metadata: Record<string, string | number | boolean>;
   env?: NodeJS.ProcessEnv;
   httpPost?: MobileMoneyHttpPoster;
@@ -851,9 +860,10 @@ export async function createSasPayCheckoutSessionOnServer(params: {
     apiKey: cfg.apiKey,
     amountFCFA: amountInt,
     description: params.description,
-    country: 'BJ',
+    country: params.country || 'BJ',
     customerEmail: params.customerEmail,
     customerName: params.customerName,
+    customerPhone: params.customerPhone,
     returnUrl: params.returnUrl,
     metadata: params.metadata,
   });
@@ -893,10 +903,22 @@ export async function createSasPayCheckoutSessionOnServer(params: {
       typeof data?.id === 'string' && data.id.trim()
         ? data.id.trim().slice(0, 128)
         : undefined;
+    const slug =
+      typeof data?.slug === 'string' && data.slug.trim()
+        ? data.slug.trim().slice(0, 128)
+        : undefined;
+    const sessionStatus =
+      typeof data?.status === 'string' && data.status.trim()
+        ? data.status.trim().toUpperCase().slice(0, 32)
+        : 'PENDING';
+    const expiresAt =
+      typeof data?.expires_at === 'string' && data.expires_at.trim()
+        ? data.expires_at.trim().slice(0, 64)
+        : null;
     const txId =
       typeof data?.transaction === 'string' && data.transaction.trim()
         ? data.transaction.trim().slice(0, 128)
-        : sessionId;
+        : undefined;
     const checkoutUrl =
       typeof data?.checkout_url === 'string' && /^https:\/\//i.test(data.checkout_url.trim())
         ? data.checkout_url.trim()
@@ -924,6 +946,9 @@ export async function createSasPayCheckoutSessionOnServer(params: {
       ok: true,
       status: 201,
       sessionId,
+      slug,
+      sessionStatus,
+      expiresAt,
       providerTransactionId: txId,
       providerReference: sessionId,
       checkoutUrl,
@@ -1104,6 +1129,405 @@ export async function fetchSasPayMerchantRates(params?: {
       status: 502,
       code: 'SASPAY_NETWORK_ERROR',
       error: err?.message || 'Erreur réseau lors de la lecture des tarifs SasPay.',
+    };
+  }
+}
+
+export interface SasPayRemoteCheckoutSession {
+  id: string;
+  slug?: string | null;
+  checkoutUrl?: string | null;
+  amount: string;
+  amountFCFA: number;
+  currency: string;
+  description: string;
+  country?: string;
+  customerEmail?: string | null;
+  customerName?: string | null;
+  customerPhone?: string | null;
+  returnUrl?: string | null;
+  status: string;
+  transaction?: string | null;
+  expiresAt?: string | null;
+  paidAt?: string | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+  metadata?: Record<string, any> | null;
+}
+
+function sanitizeSasPayCheckoutSession(raw: any): SasPayRemoteCheckoutSession | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 128) : '';
+  if (!id) return null;
+  const checkoutUrlRaw = typeof raw.checkout_url === 'string' ? raw.checkout_url.trim() : '';
+  const returnUrlRaw = typeof raw.return_url === 'string' ? raw.return_url.trim() : '';
+  const amtNum = Number(raw.amount ?? 0);
+  return {
+    id,
+    slug: typeof raw.slug === 'string' ? raw.slug.trim().slice(0, 128) : null,
+    checkoutUrl: checkoutUrlRaw && /^https:\/\//i.test(checkoutUrlRaw) ? checkoutUrlRaw : null,
+    amount: raw.amount !== undefined && raw.amount !== null ? String(raw.amount) : '0.00',
+    amountFCFA: Number.isFinite(amtNum) ? Math.round(amtNum) : 0,
+    currency: typeof raw.currency === 'string' && raw.currency.trim() ? raw.currency.trim().toUpperCase() : 'XOF',
+    description: typeof raw.description === 'string' ? raw.description.slice(0, 200) : '',
+    country: typeof raw.country === 'string' ? raw.country.trim().toUpperCase().slice(0, 8) : undefined,
+    customerEmail: typeof raw.customer_email === 'string' && raw.customer_email.trim() ? raw.customer_email.trim().slice(0, 160) : null,
+    customerName: typeof raw.customer_name === 'string' && raw.customer_name.trim() ? raw.customer_name.trim().slice(0, 120) : null,
+    customerPhone: typeof raw.customer_phone === 'string' && raw.customer_phone.trim() ? raw.customer_phone.trim().slice(0, 32) : null,
+    returnUrl: returnUrlRaw && /^https:\/\//i.test(returnUrlRaw) ? returnUrlRaw : null,
+    status: typeof raw.status === 'string' && raw.status.trim() ? raw.status.trim().toUpperCase().slice(0, 32) : 'PENDING',
+    transaction: typeof raw.transaction === 'string' && raw.transaction.trim() ? raw.transaction.trim().slice(0, 128) : null,
+    expiresAt: typeof raw.expires_at === 'string' && raw.expires_at.trim() ? raw.expires_at.trim().slice(0, 64) : null,
+    paidAt: typeof raw.paid_at === 'string' && raw.paid_at.trim() ? raw.paid_at.trim().slice(0, 64) : null,
+    createdAt: typeof raw.created_at === 'string' && raw.created_at.trim() ? raw.created_at.trim().slice(0, 64) : null,
+    updatedAt: typeof raw.updated_at === 'string' && raw.updated_at.trim() ? raw.updated_at.trim().slice(0, 64) : null,
+    metadata:
+      raw.metadata && typeof raw.metadata === 'object' && !Array.isArray(raw.metadata)
+        ? (raw.metadata as Record<string, any>)
+        : null,
+  };
+}
+
+export async function listSasPayCheckoutSessionsOnServer(params?: {
+  status?: string;
+  pageSize?: number;
+  page?: number;
+  env?: NodeJS.ProcessEnv;
+  httpGet?: MobileMoneyHttpGetter;
+}): Promise<{
+  ok: boolean;
+  status: number;
+  code?: string;
+  environment?: 'sandbox' | 'live';
+  sessions?: SasPayRemoteCheckoutSession[];
+  count?: number;
+  error?: string;
+}> {
+  const env = params?.env || process.env;
+  const cfg = evaluateSasPayConfig(env);
+  if (!cfg.apiKey || !cfg.baseUrl || !/^https:\/\//i.test(cfg.baseUrl)) {
+    return {
+      ok: false,
+      status: 503,
+      code: 'SASPAY_NOT_CONFIGURED',
+      error: 'SasPay n’est pas encore configuré côté serveur.',
+    };
+  }
+
+  const plan = buildSasPayListCheckoutSessionsPlan({
+    baseUrl: cfg.baseUrl,
+    apiKey: cfg.apiKey,
+    status: params?.status,
+    pageSize: params?.pageSize ?? 50,
+    page: params?.page,
+  });
+
+  try {
+    const getter: MobileMoneyHttpGetter = params?.httpGet || ((url, init) => fetch(url, init));
+    const res = await getter(plan.url, {
+      method: 'GET',
+      headers: plan.headers,
+      signal: AbortSignal.timeout(12_000),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status === 401 || res.status === 403 ? 502 : res.status,
+        code: res.status === 401 || res.status === 403 ? 'SASPAY_AUTH_FAILED' : 'SASPAY_LIST_FAILED',
+        error:
+          res.status === 401 || res.status === 403
+            ? 'Authentification SasPay refusée lors de la liste des sessions checkout.'
+            : `Impossible de lister les sessions checkout SasPay (HTTP ${res.status}).`,
+      };
+    }
+
+    const rawList = Array.isArray(body?.data)
+      ? body.data
+      : Array.isArray(body?.results)
+        ? body.results
+        : Array.isArray(body?.data?.results)
+          ? body.data.results
+          : Array.isArray(body)
+            ? body
+            : [];
+    const sessions = rawList
+      .map((item: any) => sanitizeSasPayCheckoutSession(item))
+      .filter((item: SasPayRemoteCheckoutSession | null): item is SasPayRemoteCheckoutSession => Boolean(item));
+    const count =
+      typeof body?.count === 'number'
+        ? body.count
+        : typeof body?.data?.count === 'number'
+          ? body.data.count
+          : sessions.length;
+
+    return {
+      ok: true,
+      status: 200,
+      environment: cfg.environment,
+      sessions,
+      count,
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      status: 502,
+      code: 'SASPAY_NETWORK_ERROR',
+      error: err?.message || 'Erreur réseau lors de la récupération des sessions SasPay.',
+    };
+  }
+}
+
+export async function getSasPayCheckoutSessionOnServer(params: {
+  sessionId: string;
+  env?: NodeJS.ProcessEnv;
+  httpGet?: MobileMoneyHttpGetter;
+}): Promise<{
+  ok: boolean;
+  status: number;
+  code?: string;
+  environment?: 'sandbox' | 'live';
+  session?: SasPayRemoteCheckoutSession;
+  error?: string;
+}> {
+  const env = params.env || process.env;
+  const cfg = evaluateSasPayConfig(env);
+  if (!cfg.apiKey || !cfg.baseUrl || !/^https:\/\//i.test(cfg.baseUrl)) {
+    return {
+      ok: false,
+      status: 503,
+      code: 'SASPAY_NOT_CONFIGURED',
+      error: 'SasPay n’est pas encore configuré côté serveur.',
+    };
+  }
+  const cleanId = String(params.sessionId || '').trim();
+  if (!cleanId || isSimulatedProviderReference(cleanId)) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'INVALID_SESSION_ID',
+      error: 'Identifiant de session checkout SasPay invalide.',
+    };
+  }
+
+  const plan = buildSasPayGetCheckoutSessionPlan({
+    baseUrl: cfg.baseUrl,
+    apiKey: cfg.apiKey,
+    sessionId: cleanId,
+  });
+
+  try {
+    const getter: MobileMoneyHttpGetter = params.httpGet || ((url, init) => fetch(url, init));
+    const res = await getter(plan.url, {
+      method: 'GET',
+      headers: plan.headers,
+      signal: AbortSignal.timeout(12_000),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status === 404 ? 404 : res.status === 401 || res.status === 403 ? 502 : res.status,
+        code: res.status === 404 ? 'SASPAY_SESSION_NOT_FOUND' : res.status === 401 || res.status === 403 ? 'SASPAY_AUTH_FAILED' : 'SASPAY_DETAIL_FAILED',
+        error:
+          res.status === 404
+            ? 'Session checkout introuvable chez SasPay.'
+            : `Impossible de lire la session SasPay (HTTP ${res.status}).`,
+      };
+    }
+
+    const raw = body?.data && typeof body.data === 'object' ? body.data : body;
+    const session = sanitizeSasPayCheckoutSession(raw);
+    if (!session) {
+      return {
+        ok: false,
+        status: 502,
+        code: 'SASPAY_INVALID_RESPONSE',
+        error: 'Réponse invalide reçue depuis SasPay.',
+      };
+    }
+
+    return {
+      ok: true,
+      status: 200,
+      environment: cfg.environment,
+      session,
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      status: 502,
+      code: 'SASPAY_NETWORK_ERROR',
+      error: err?.message || 'Erreur réseau lors de la lecture de la session SasPay.',
+    };
+  }
+}
+
+export async function getSasPayCheckoutSessionStatusOnServer(params: {
+  sessionId: string;
+  env?: NodeJS.ProcessEnv;
+  httpGet?: MobileMoneyHttpGetter;
+}): Promise<{
+  ok: boolean;
+  status: number;
+  code?: string;
+  environment?: 'sandbox' | 'live';
+  sessionId?: string;
+  sessionStatus?: string;
+  transaction?: string | null;
+  paidAt?: string | null;
+  expiresAt?: string | null;
+  error?: string;
+}> {
+  const env = params.env || process.env;
+  const cfg = evaluateSasPayConfig(env);
+  if (!cfg.apiKey || !cfg.baseUrl || !/^https:\/\//i.test(cfg.baseUrl)) {
+    return {
+      ok: false,
+      status: 503,
+      code: 'SASPAY_NOT_CONFIGURED',
+      error: 'SasPay n’est pas encore configuré côté serveur.',
+    };
+  }
+  const cleanId = String(params.sessionId || '').trim();
+  if (!cleanId || isSimulatedProviderReference(cleanId)) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'INVALID_SESSION_ID',
+      error: 'Identifiant de session checkout SasPay invalide.',
+    };
+  }
+
+  const plan = buildSasPayCheckoutSessionStatusPlan({
+    baseUrl: cfg.baseUrl,
+    apiKey: cfg.apiKey,
+    sessionId: cleanId,
+  });
+
+  try {
+    const getter: MobileMoneyHttpGetter = params.httpGet || ((url, init) => fetch(url, init));
+    const res = await getter(plan.url, {
+      method: 'GET',
+      headers: plan.headers,
+      signal: AbortSignal.timeout(12_000),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status === 404 ? 404 : res.status === 401 || res.status === 403 ? 502 : res.status,
+        code: res.status === 404 ? 'SASPAY_SESSION_NOT_FOUND' : 'SASPAY_STATUS_FAILED',
+        error:
+          res.status === 404
+            ? 'Session checkout introuvable chez SasPay.'
+            : `Impossible de vérifier le statut de la session SasPay (HTTP ${res.status}).`,
+      };
+    }
+
+    const raw = body?.data && typeof body.data === 'object' ? body.data : body;
+    return {
+      ok: true,
+      status: 200,
+      environment: cfg.environment,
+      sessionId: typeof raw?.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 128) : cleanId,
+      sessionStatus:
+        typeof raw?.status === 'string' && raw.status.trim()
+          ? raw.status.trim().toUpperCase().slice(0, 32)
+          : 'PENDING',
+      transaction: typeof raw?.transaction === 'string' && raw.transaction.trim() ? raw.transaction.trim().slice(0, 128) : null,
+      paidAt: typeof raw?.paid_at === 'string' && raw.paid_at.trim() ? raw.paid_at.trim().slice(0, 64) : null,
+      expiresAt: typeof raw?.expires_at === 'string' && raw.expires_at.trim() ? raw.expires_at.trim().slice(0, 64) : null,
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      status: 502,
+      code: 'SASPAY_NETWORK_ERROR',
+      error: err?.message || 'Erreur réseau lors du contrôle de statut SasPay.',
+    };
+  }
+}
+
+export async function cancelSasPayCheckoutSessionOnServer(params: {
+  sessionId: string;
+  env?: NodeJS.ProcessEnv;
+  httpPost?: MobileMoneyHttpPoster;
+}): Promise<{
+  ok: boolean;
+  status: number;
+  code?: string;
+  environment?: 'sandbox' | 'live';
+  sessionId?: string;
+  sessionStatus?: string;
+  error?: string;
+}> {
+  const env = params.env || process.env;
+  const cfg = evaluateSasPayConfig(env);
+  if (!cfg.apiKey || !cfg.baseUrl || !/^https:\/\//i.test(cfg.baseUrl)) {
+    return {
+      ok: false,
+      status: 503,
+      code: 'SASPAY_NOT_CONFIGURED',
+      error: 'SasPay n’est pas encore configuré côté serveur.',
+    };
+  }
+  const cleanId = String(params.sessionId || '').trim();
+  if (!cleanId || isSimulatedProviderReference(cleanId)) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'INVALID_SESSION_ID',
+      error: 'Identifiant de session checkout SasPay invalide.',
+    };
+  }
+
+  const plan = buildSasPayCancelCheckoutSessionPlan({
+    baseUrl: cfg.baseUrl,
+    apiKey: cfg.apiKey,
+    sessionId: cleanId,
+  });
+
+  try {
+    const poster: MobileMoneyHttpPoster = params.httpPost || ((url, init) => fetch(url, init));
+    const res = await poster(plan.url, {
+      method: 'POST',
+      headers: plan.headers,
+      body: plan.body || '{}',
+      signal: AbortSignal.timeout(12_000),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status === 404 ? 404 : res.status === 401 || res.status === 403 ? 502 : res.status >= 400 && res.status < 500 ? 409 : 502,
+        code: res.status === 404 ? 'SASPAY_SESSION_NOT_FOUND' : res.status === 401 || res.status === 403 ? 'SASPAY_AUTH_FAILED' : 'SASPAY_CANCEL_FAILED',
+        error:
+          typeof body?.message === 'string' && body.message.trim()
+            ? body.message.trim().slice(0, 200)
+            : typeof body?.error === 'string' && body.error.trim()
+              ? body.error.trim().slice(0, 200)
+              : `Annulation refusée par SasPay (HTTP ${res.status}).`,
+      };
+    }
+
+    const raw = body?.data && typeof body.data === 'object' ? body.data : body;
+    return {
+      ok: true,
+      status: 200,
+      environment: cfg.environment,
+      sessionId: typeof raw?.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 128) : cleanId,
+      sessionStatus:
+        typeof raw?.status === 'string' && raw.status.trim()
+          ? raw.status.trim().toUpperCase().slice(0, 32)
+          : 'CANCELLED',
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      status: 502,
+      code: 'SASPAY_NETWORK_ERROR',
+      error: err?.message || 'Erreur réseau lors de l’annulation de la session SasPay.',
     };
   }
 }

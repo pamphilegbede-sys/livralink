@@ -44,8 +44,10 @@ export const AdminPricingFinancePanel: React.FC<{
   const [simPromo, setSimPromo] = useState('');
   const [simPeak, setSimPeak] = useState(false);
 
-  // Finance summary + refunds
+  // Finance summary + refunds + settlements
   const [financeSummary, setFinanceSummary] = useState<any | null>(null);
+  const [refundItems, setRefundItems] = useState<any[]>([]);
+  const [settlementItems, setSettlementItems] = useState<any[]>([]);
   const [loadingFinance, setLoadingFinance] = useState(false);
   const [financeError, setFinanceError] = useState<string | null>(null);
   const [refundForm, setRefundForm] = useState({
@@ -53,8 +55,31 @@ export const AdminPricingFinancePanel: React.FC<{
     orderId: '',
     amountFCFA: '1000',
     reason: '',
+    vendorReversalFCFA: '',
+    courierReversalFCFA: '',
+    commissionReversalFCFA: '',
   });
   const [isRefunding, setIsRefunding] = useState(false);
+  const [activeRefundActionId, setActiveRefundActionId] = useState<string | null>(null);
+  const [refundCompleteForm, setRefundCompleteForm] = useState({
+    externalRefundRef: '',
+    proofUrl: '',
+    failReason: '',
+    vendorReversalFCFA: '',
+    courierReversalFCFA: '',
+    commissionReversalFCFA: '',
+  });
+  const [isClosingRefund, setIsClosingRefund] = useState(false);
+  const [settlementForm, setSettlementForm] = useState({
+    batchReference: '',
+    settledDateIso: new Date().toISOString().slice(0, 10),
+    grossAmountFCFA: '',
+    netReceivedAmountFCFA: '',
+    proofUrl: '',
+    orderDocIds: '',
+    notes: '',
+  });
+  const [isSavingSettlement, setIsSavingSettlement] = useState(false);
 
   useEffect(() => {
     setPricingForm(platformConfig.pricing);
@@ -71,9 +96,12 @@ export const AdminPricingFinancePanel: React.FC<{
         setFinanceError('Authentification requise pour charger le bilan financier.');
         return;
       }
-      const res = await fetch('/api/admin/finance/summary', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const headers = { Authorization: `Bearer ${token}` };
+      const [res, refRes, stlRes] = await Promise.all([
+        fetch('/api/admin/finance/summary', { headers }),
+        fetch('/api/admin/refunds', { headers }).catch(() => null),
+        fetch('/api/admin/settlements', { headers }).catch(() => null),
+      ]);
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success) {
         setFinanceSummary(data);
@@ -81,6 +109,14 @@ export const AdminPricingFinancePanel: React.FC<{
       } else {
         setFinanceSummary(null);
         setFinanceError(data?.error || `Erreur serveur lors du chargement du bilan financier (HTTP ${res.status}).`);
+      }
+      if (refRes && refRes.ok) {
+        const refData = await refRes.json().catch(() => null);
+        if (refData?.success && Array.isArray(refData.items)) setRefundItems(refData.items);
+      }
+      if (stlRes && stlRes.ok) {
+        const stlData = await stlRes.json().catch(() => null);
+        if (stlData?.success && Array.isArray(stlData.items)) setSettlementItems(stlData.items);
       }
     } catch {
       setFinanceSummary(null);
@@ -155,6 +191,13 @@ export const AdminPricingFinancePanel: React.FC<{
     mechanism: 'commissionEnabled' | 'vendorCommissionEnabled' | 'serviceFeeEnabled'
   ) => {
     if (!canManageFinance && !canManagePricing) return;
+    if (mechanism === 'vendorCommissionEnabled' || mechanism === 'serviceFeeEnabled') {
+      showToast(
+        'Politique métier verrouillée : la commission vendeur et les frais de service restent désactivés à 0%.',
+        'info'
+      );
+      return;
+    }
     const nextEnabled = !(commForm[mechanism] === true);
     const updatedComm: CommissionsConfig = {
       ...commForm,
@@ -229,38 +272,170 @@ export const AdminPricingFinancePanel: React.FC<{
   const handleExecuteRefund = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!refundForm.targetUid || !refundForm.orderId.trim() || refundForm.reason.trim().length < 3) {
-      showToast('Sélectionnez un bénéficiaire, une commande payée (#LL-...) et précisez le motif du remboursement.', 'error');
+      showToast('Sélectionnez un bénéficiaire, une commande payée et précisez le motif du remboursement.', 'error');
       return;
     }
     setIsRefunding(true);
     try {
       const token = await authorizedGetIdToken();
       if (!token) return;
-      const idempotencyKey = `ref_${refundForm.targetUid}_${Date.now()}`;
-      const res = await fetch('/api/admin/refunds', {
+      const payload: Record<string, any> = {
+        orderId: refundForm.orderId.trim(),
+        targetUid: refundForm.targetUid.trim(),
+        amountFCFA: Math.round(Number(refundForm.amountFCFA) || 0),
+        reason: refundForm.reason.trim(),
+      };
+      if (refundForm.vendorReversalFCFA.trim() !== '') {
+        payload.vendorReversalFCFA = Number(refundForm.vendorReversalFCFA.trim());
+      }
+      if (refundForm.courierReversalFCFA.trim() !== '') {
+        payload.courierReversalFCFA = Number(refundForm.courierReversalFCFA.trim());
+      }
+      if (refundForm.commissionReversalFCFA.trim() !== '') {
+        payload.commissionReversalFCFA = Number(refundForm.commissionReversalFCFA.trim());
+      }
+      const res = await fetch('/api/admin/refunds/request', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({
-          targetUid: refundForm.targetUid,
-          orderId: refundForm.orderId.trim(),
-          amountFCFA: Math.round(Number(refundForm.amountFCFA) || 0),
-          reason: refundForm.reason.trim(),
-          idempotencyKey,
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.success) {
-        showToast(data?.error || 'Échec du remboursement.', 'error');
+        showToast(data?.error || 'Échec de création de la demande de remboursement.', 'error');
       } else {
-        showToast(`Remboursement crédité avec succès (Nouveau solde : ${formatFCFA(data.balanceAfter)} FCFA).`, 'success');
-        setRefundForm({ targetUid: '', orderId: '', amountFCFA: '1000', reason: '' });
+        showToast(
+          `Demande de remboursement créée (${data.refund?.id || ''}). Aucun virement SasPay exécuté : clôturez-la avec référence externe et preuve Storage.`,
+          'info'
+        );
+        setRefundForm({
+          targetUid: '',
+          orderId: '',
+          amountFCFA: '1000',
+          reason: '',
+          vendorReversalFCFA: '',
+          courierReversalFCFA: '',
+          commissionReversalFCFA: '',
+        });
         void loadFinanceSummary();
       }
     } finally {
       setIsRefunding(false);
+    }
+  };
+
+  const handleCompleteRefund = async (refundItem: any) => {
+    if (!refundCompleteForm.externalRefundRef.trim() || !refundCompleteForm.proofUrl.trim()) {
+      showToast('Référence externe de remboursement et URL/chemin Firebase Storage (refund_proofs/...) obligatoires.', 'error');
+      return;
+    }
+    setIsClosingRefund(true);
+    try {
+      const token = await authorizedGetIdToken();
+      if (!token) return;
+      const body: Record<string, any> = {
+        externalRefundRef: refundCompleteForm.externalRefundRef.trim(),
+        proofUrl: refundCompleteForm.proofUrl.trim(),
+      };
+      if (refundCompleteForm.vendorReversalFCFA.trim() !== '') body.vendorReversalFCFA = Number(refundCompleteForm.vendorReversalFCFA.trim());
+      if (refundCompleteForm.courierReversalFCFA.trim() !== '') body.courierReversalFCFA = Number(refundCompleteForm.courierReversalFCFA.trim());
+      if (refundCompleteForm.commissionReversalFCFA.trim() !== '') body.commissionReversalFCFA = Number(refundCompleteForm.commissionReversalFCFA.trim());
+
+      const res = await fetch(`/api/admin/refunds/${encodeURIComponent(refundItem.id)}/complete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        showToast(data?.error || 'Impossible de clôturer le remboursement.', 'error');
+      } else {
+        showToast('Remboursement manuel clôturé et contre-passé au grand livre.', 'success');
+        setActiveRefundActionId(null);
+        setRefundCompleteForm({ externalRefundRef: '', proofUrl: '', failReason: '', vendorReversalFCFA: '', courierReversalFCFA: '', commissionReversalFCFA: '' });
+        void loadFinanceSummary();
+      }
+    } finally {
+      setIsClosingRefund(false);
+    }
+  };
+
+  const handleFailRefund = async (refundItem: any) => {
+    if (refundCompleteForm.failReason.trim().length < 3) {
+      showToast('Précisez le motif d’échec (min 3 caractères).', 'error');
+      return;
+    }
+    setIsClosingRefund(true);
+    try {
+      const token = await authorizedGetIdToken();
+      if (!token) return;
+      const res = await fetch(`/api/admin/refunds/${encodeURIComponent(refundItem.id)}/fail`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ reason: refundCompleteForm.failReason.trim() }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        showToast(data?.error || 'Impossible de marquer la demande en échec.', 'error');
+      } else {
+        showToast('Demande marquée en échec et verrou de remboursement libéré.', 'info');
+        setActiveRefundActionId(null);
+        setRefundCompleteForm({ externalRefundRef: '', proofUrl: '', failReason: '', vendorReversalFCFA: '', courierReversalFCFA: '', commissionReversalFCFA: '' });
+        void loadFinanceSummary();
+      }
+    } finally {
+      setIsClosingRefund(false);
+    }
+  };
+
+  const handleCreateSettlementBatch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const orderDocIds = settlementForm.orderDocIds
+      .split(/[\s,;]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (!settlementForm.batchReference.trim() || !settlementForm.settledDateIso.trim() || !settlementForm.proofUrl.trim() || orderDocIds.length === 0) {
+      showToast('Référence de lot, date de règlement, preuve Storage (refund_proofs/...) et au moins un ID de commande requis.', 'error');
+      return;
+    }
+    const trimmedDate = settlementForm.settledDateIso.trim();
+    setIsSavingSettlement(true);
+    try {
+      const token = await authorizedGetIdToken();
+      if (!token) return;
+      const res = await fetch('/api/admin/settlements', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          batchReference: settlementForm.batchReference.trim(),
+          settledDateIso: trimmedDate,
+          grossAmountFCFA: Math.round(Number(settlementForm.grossAmountFCFA) || 0),
+          netReceivedAmountFCFA: Math.round(Number(settlementForm.netReceivedAmountFCFA) || 0),
+          proofUrl: settlementForm.proofUrl.trim(),
+          orderDocIds,
+          notes: settlementForm.notes.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        showToast(data?.error || 'Échec du rapprochement du lot SasPay.', 'error');
+      } else {
+        showToast(`Lot de règlement ${data.batchId} rapproché (${(data.settledOrders || []).length} commande(s)).`, 'success');
+        setSettlementForm({
+          batchReference: '',
+          settledDateIso: new Date().toISOString().slice(0, 10),
+          grossAmountFCFA: '',
+          netReceivedAmountFCFA: '',
+          proofUrl: '',
+          orderDocIds: '',
+          notes: '',
+        });
+        void loadFinanceSummary();
+      }
+    } finally {
+      setIsSavingSettlement(false);
     }
   };
 
@@ -312,11 +487,13 @@ export const AdminPricingFinancePanel: React.FC<{
           </div>
         )}
 
-        {/* Financial KPIs */}
+        {/* Financial KPIs (Segregated 8-compartment view) */}
         <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3">
           {[
-            { label: 'CA COD Livré', val: kpis ? `${formatFCFA(kpis.totalTurnoverCOD)} F` : '—', sub: kpis ? `${kpis.deliveredCount} livrée(s)` : undefined, cls: 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white' },
-            { label: 'Frais Livrés', val: kpis ? `${formatFCFA(kpis.totalDeliveryFees)} F` : '—', sub: 'Courses livrées', cls: 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-blue-700 dark:text-blue-400' },
+            { label: 'Paiements en ligne', val: kpis ? `${formatFCFA(kpis.onlinePaymentsCollectedFCFA)} F` : '—', sub: 'Options 2 & 3 (SasPay)', cls: 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-blue-700 dark:text-blue-400' },
+            { label: 'Espèces Option 1', val: kpis ? `${formatFCFA(kpis.cashCollectedOption1FCFA)} F` : '—', sub: 'Non retirable (journal cash)', cls: 'bg-amber-50 dark:bg-amber-950/35 border-amber-200 dark:border-amber-800/60 text-amber-800 dark:text-amber-300' },
+            { label: 'En attente POD', val: kpis ? `${formatFCFA(kpis.pendingEscrowFCFA)} F` : '—', sub: 'Registre interne (escrow)', cls: 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white' },
+            { label: 'Fonds Réglés', val: kpis ? `${formatFCFA(kpis.settledFundsFCFA)} F` : '—', sub: kpis ? `Non réglés : ${formatFCFA(kpis.unsettledFundsFCFA)} F` : undefined, cls: 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-300' },
             {
               label: 'Comm. Livreurs',
               val: kpis ? `${formatFCFA(kpis.totalPlatformCommissions)} F` : '—',
@@ -324,19 +501,17 @@ export const AdminPricingFinancePanel: React.FC<{
               cls: 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-300',
             },
             {
-              label: 'Comm. Vendeurs',
-              val: kpis ? `${formatFCFA(kpis.totalVendorCommissions)} F` : '—',
-              sub: kpis && (kpis.estimatedVendorCommissions || 0) > 0 ? `+ ${formatFCFA(kpis.estimatedVendorCommissions)} F estimées` : 'Confirmées POD',
-              cls: 'bg-indigo-50 dark:bg-indigo-950/40 border-indigo-200 dark:border-indigo-800/60 text-indigo-800 dark:text-indigo-300',
+              label: 'Dettes Ouvertes',
+              val: kpis ? `${formatFCFA(kpis.openCommissionDebtsFCFA + kpis.openRegularizationDebtsFCFA)} F` : '—',
+              sub: kpis ? `Comm. ${formatFCFA(kpis.openCommissionDebtsFCFA)} • Régul. ${formatFCFA(kpis.openRegularizationDebtsFCFA)}` : undefined,
+              cls: 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-300',
             },
             {
-              label: 'Frais de Service',
-              val: kpis ? `${formatFCFA(kpis.totalServiceFees)} F` : '—',
-              sub: kpis && (kpis.estimatedServiceFees || 0) > 0 ? `+ ${formatFCFA(kpis.estimatedServiceFees)} F estimés` : 'Confirmés POD',
-              cls: 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800/60 text-amber-800 dark:text-amber-300',
+              label: 'Remboursements',
+              val: kpis ? `${formatFCFA(kpis.totalRefundsFCFA)} F` : '—',
+              sub: kpis ? `${kpis.pendingRefundsCount} en attente • Legacy ${formatFCFA(kpis.legacyFrozenTotalFCFA)} F` : undefined,
+              cls: 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-800/60 text-red-800 dark:text-red-300',
             },
-            { label: 'Revenus Livreurs', val: kpis ? `${formatFCFA(kpis.totalCourierEarnings)} F` : '—', cls: 'bg-purple-50 dark:bg-purple-950/40 border-purple-200 dark:border-purple-800/60 text-purple-800 dark:text-purple-300' },
-            { label: 'Remboursements', val: kpis ? `${formatFCFA(kpis.totalRefundsFCFA)} F` : '—', cls: 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-800/60 text-red-800 dark:text-red-300' },
           ].map((k) => (
             <div key={k.label} className={`p-4 rounded-2xl border shadow-2xs ${k.cls}`}>
               <span className="text-[10px] font-bold uppercase opacity-75 block">{k.label}</span>
@@ -347,6 +522,26 @@ export const AdminPricingFinancePanel: React.FC<{
             </div>
           ))}
         </div>
+        {kpis && (
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+            <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <span className="text-slate-500 dark:text-slate-400 font-semibold">Soldes vendeurs</span>
+              <span className="font-black dark:text-white">{formatFCFA(kpis.vendorWalletsTotalFCFA)} F</span>
+            </div>
+            <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <span className="text-slate-500 dark:text-slate-400 font-semibold">Soldes livreurs</span>
+              <span className="font-black dark:text-white">{formatFCFA(kpis.courierWalletsTotalFCFA)} F</span>
+            </div>
+            <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <span className="text-slate-500 dark:text-slate-400 font-semibold">Retraits réussis</span>
+              <span className="font-black text-emerald-700 dark:text-emerald-400">{formatFCFA(kpis.payoutsSucceeded)} F</span>
+            </div>
+            <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <span className="text-slate-500 dark:text-slate-400 font-semibold">Anciens soldes gelés</span>
+              <span className="font-black text-amber-700 dark:text-amber-400">{formatFCFA(kpis.legacyFrozenTotalFCFA)} F</span>
+            </div>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Commissions & Fees Config (3 mécanismes strictement indépendants) */}
@@ -450,132 +645,56 @@ export const AdminPricingFinancePanel: React.FC<{
               </div>
             </div>
 
-            {/* B. Commission vendeur (indépendante) */}
-            <div
-              className={`p-3.5 rounded-2xl border space-y-3 transition-colors ${
-                commForm.vendorCommissionEnabled
-                  ? 'bg-indigo-50 dark:bg-indigo-950/35 border-indigo-200 dark:border-indigo-800/70'
-                  : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700'
-              }`}
-            >
+            {/* B. Commission vendeur (verrouillée à 0%) */}
+            <div className="p-3.5 rounded-2xl border space-y-2 bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700">
               <div className="flex items-center justify-between gap-3">
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-extrabold text-slate-900 dark:text-white">
-                      2. Commission vendeur (indépendante)
+                      2. Commission vendeur (verrouillée)
                     </span>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
-                        commForm.vendorCommissionEnabled
-                          ? 'bg-indigo-600 text-white'
-                          : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
-                      }`}
-                    >
-                      {commForm.vendorCommissionEnabled
-                        ? `Activée (${commForm.vendorCommissionPercent}%)`
-                        : 'Désactivée (0%)'}
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
+                      Désactivée · 0%
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                    Contrôlée exclusivement par cet interrupteur (OFF et 0% par défaut). Indépendante de la commission livreur.
+                    Verrouillée par la spécification validée (`vendorCommissionEnabled = false`, `0%`). Aucun prélèvement sur le prix produit vendeur.
                   </p>
                 </div>
-                {canManageFinance && (
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={Boolean(commForm.vendorCommissionEnabled)}
-                    aria-label="Activer ou désactiver la commission vendeur"
-                    disabled={isSaving}
-                    onClick={() => void handleToggleCommissionMechanism('vendorCommissionEnabled')}
-                    className={`w-12 h-7 flex items-center rounded-full p-1 transition-colors cursor-pointer shrink-0 disabled:opacity-50 ${
-                      commForm.vendorCommissionEnabled ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-600'
-                    }`}
-                  >
-                    <span
-                      className={`bg-white w-5 h-5 rounded-full shadow-md transform transition-transform ${
-                        commForm.vendorCommissionEnabled ? 'translate-x-5' : 'translate-x-0'
-                      }`}
-                    />
-                  </button>
-                )}
               </div>
-              <div>
-                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Taux commission vendeur (%)</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={50}
-                  step={0.5}
-                  value={commForm.vendorCommissionPercent}
-                  onChange={(e) => setCommForm({ ...commForm, vendorCommissionPercent: Number(e.target.value) })}
-                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-slate-100 rounded-xl"
-                />
-              </div>
+              <input
+                type="number"
+                disabled
+                value={0}
+                readOnly
+                className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 text-slate-500 rounded-xl cursor-not-allowed"
+              />
             </div>
 
-            {/* C. Frais de service (indépendants) */}
-            <div
-              className={`p-3.5 rounded-2xl border space-y-3 transition-colors ${
-                commForm.serviceFeeEnabled
-                  ? 'bg-sky-50 dark:bg-sky-950/35 border-sky-200 dark:border-sky-800/70'
-                  : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700'
-              }`}
-            >
+            {/* C. Frais de service (verrouillés à 0%) */}
+            <div className="p-3.5 rounded-2xl border space-y-2 bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700">
               <div className="flex items-center justify-between gap-3">
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-extrabold text-slate-900 dark:text-white">
-                      3. Frais de service plateforme (indépendants)
+                      3. Frais de service plateforme (verrouillés)
                     </span>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
-                        commForm.serviceFeeEnabled
-                          ? 'bg-sky-600 text-white'
-                          : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
-                      }`}
-                    >
-                      {commForm.serviceFeeEnabled
-                        ? `Activés (${commForm.serviceFeePercent}%)`
-                        : 'Désactivés (0%)'}
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
+                      Désactivés · 0%
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                    Contrôlés exclusivement par cet interrupteur (OFF et 0% par défaut). Indépendants des commissions.
+                    Verrouillés par la spécification validée (`serviceFeeEnabled = false`, `0%`).
                   </p>
                 </div>
-                {canManageFinance && (
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={Boolean(commForm.serviceFeeEnabled)}
-                    aria-label="Activer ou désactiver les frais de service"
-                    disabled={isSaving}
-                    onClick={() => void handleToggleCommissionMechanism('serviceFeeEnabled')}
-                    className={`w-12 h-7 flex items-center rounded-full p-1 transition-colors cursor-pointer shrink-0 disabled:opacity-50 ${
-                      commForm.serviceFeeEnabled ? 'bg-sky-600' : 'bg-slate-300 dark:bg-slate-600'
-                    }`}
-                  >
-                    <span
-                      className={`bg-white w-5 h-5 rounded-full shadow-md transform transition-transform ${
-                        commForm.serviceFeeEnabled ? 'translate-x-5' : 'translate-x-0'
-                      }`}
-                    />
-                  </button>
-                )}
               </div>
-              <div>
-                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Taux frais de service (%)</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={30}
-                  step={0.5}
-                  value={commForm.serviceFeePercent}
-                  onChange={(e) => setCommForm({ ...commForm, serviceFeePercent: Number(e.target.value) })}
-                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-slate-100 rounded-xl"
-                />
-              </div>
+              <input
+                type="number"
+                disabled
+                value={0}
+                readOnly
+                className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 text-slate-500 rounded-xl cursor-not-allowed"
+              />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
@@ -604,15 +723,35 @@ export const AdminPricingFinancePanel: React.FC<{
             </div>
           </form>
 
-          {/* Transactional Idempotent Refund Form */}
+          {/* Refund Request Form (manual verified workflow) */}
           <form onSubmit={handleExecuteRefund} className="lg:col-span-6 bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-4 text-xs">
             <div className="border-b border-slate-100 dark:border-slate-800 pb-3">
-              <h3 className="text-sm font-extrabold text-red-700 dark:text-red-400">Remboursement Transactionnel Sécurisé</h3>
-              <p className="text-slate-500 dark:text-slate-400">Crédit atomique du portefeuille bénéficiaire avec écriture au grand livre &amp; journal d’audit</p>
+              <h3 className="text-sm font-extrabold text-red-700 dark:text-red-400">Demande de Remboursement Manuel Vérifié</h3>
+              <p className="text-slate-500 dark:text-slate-400">
+                Aucun virement SasPay n’est lancé automatiquement. Créez la demande, effectuez le remboursement réel puis clôturez-la avec référence externe et preuve Storage.
+              </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Bénéficiaire (Vendeur ou Livreur) *</label>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Référence course payée *</label>
+                <input
+                  required
+                  list="refund-orders-list"
+                  value={refundForm.orderId}
+                  onChange={(e) => setRefundForm({ ...refundForm, orderId: e.target.value })}
+                  placeholder="ID document Firestore ou #LL-..."
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
+                />
+                <datalist id="refund-orders-list">
+                  {deliveries.slice(0, 60).map((d) => (
+                    <option key={d.id} value={d.firestoreDocId || d.id}>
+                      {d.id} — {d.clientName || ''}
+                    </option>
+                  ))}
+                </datalist>
+              </div>
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Bénéficiaire (Vendeur, Livreur ou Client) *</label>
                 <select
                   required
                   value={refundForm.targetUid}
@@ -620,14 +759,27 @@ export const AdminPricingFinancePanel: React.FC<{
                   className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl font-bold"
                 >
                   <option value="">-- Sélectionner un compte --</option>
+                  {(() => {
+                    const ord = deliveries.find(
+                      (d) => d.id === refundForm.orderId.trim() || d.firestoreDocId === refundForm.orderId.trim()
+                    );
+                    if (ord && (ord as any).clientId) {
+                      return (
+                        <option value={(ord as any).clientId}>
+                          Client : {ord.clientName || (ord as any).clientId}
+                        </option>
+                      );
+                    }
+                    return null;
+                  })()}
                   {merchants.map((m) => (
                     <option key={m.id} value={m.id}>
-                      {m.storeName} ({m.managerName})
+                      Vendeur : {m.storeName} ({m.managerName})
                     </option>
                   ))}
                   {couriers.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.name} ({formatFCFA(c.walletBalanceFCFA)} F)
+                      Livreur : {c.name} ({formatFCFA(c.courierWalletBalanceFCFA)} F)
                     </option>
                   ))}
                 </select>
@@ -637,27 +789,12 @@ export const AdminPricingFinancePanel: React.FC<{
                 <input
                   type="number"
                   required
-                  min={50}
+                  min={1}
+                  step={1}
                   value={refundForm.amountFCFA}
                   onChange={(e) => setRefundForm({ ...refundForm, amountFCFA: e.target.value })}
                   className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl font-bold"
                 />
-              </div>
-              <div>
-                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Référence course payée *</label>
-                <input
-                  required
-                  list="refund-orders-list"
-                  value={refundForm.orderId}
-                  onChange={(e) => setRefundForm({ ...refundForm, orderId: e.target.value })}
-                  placeholder="#LL-..."
-                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 rounded-xl"
-                />
-                <datalist id="refund-orders-list">
-                  {deliveries.slice(0, 40).map((d) => (
-                    <option key={d.id} value={d.id} />
-                  ))}
-                </datalist>
               </div>
               <div>
                 <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Motif officiel *</label>
@@ -670,29 +807,316 @@ export const AdminPricingFinancePanel: React.FC<{
                 />
               </div>
             </div>
+            <div className="grid grid-cols-3 gap-2 pt-1">
+              <div>
+                <label className="text-[10px] font-bold text-slate-500 block mb-1">Reprise vendeur (opt.)</label>
+                <input
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={refundForm.vendorReversalFCFA}
+                  onChange={(e) => setRefundForm({ ...refundForm, vendorReversalFCFA: e.target.value })}
+                  placeholder="FCFA"
+                  className="w-full px-2.5 py-1.5 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-bold text-slate-500 block mb-1">Reprise livreur (opt.)</label>
+                <input
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={refundForm.courierReversalFCFA}
+                  onChange={(e) => setRefundForm({ ...refundForm, courierReversalFCFA: e.target.value })}
+                  placeholder="FCFA"
+                  className="w-full px-2.5 py-1.5 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-bold text-slate-500 block mb-1">Reprise comm. (opt.)</label>
+                <input
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={refundForm.commissionReversalFCFA}
+                  onChange={(e) => setRefundForm({ ...refundForm, commissionReversalFCFA: e.target.value })}
+                  placeholder="FCFA"
+                  className="w-full px-2.5 py-1.5 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 rounded-lg"
+                />
+              </div>
+            </div>
             {canRefund && (
               <button
                 type="submit"
                 disabled={isRefunding}
                 className="px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white font-extrabold rounded-xl cursor-pointer disabled:opacity-50"
               >
-                {isRefunding ? 'Exécution transactionnelle...' : 'Exécuter le Remboursement'}
+                {isRefunding ? 'Création en cours...' : 'Créer une demande de remboursement'}
               </button>
             )}
           </form>
+        </div>
+
+        {/* Pending & Historical Refunds Table */}
+        <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-4 text-xs">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                Demandes de Remboursement ({refundItems.length})
+              </h3>
+              <p className="text-slate-500 dark:text-slate-400">Clôturez avec référence externe unique + preuve Firebase Storage (`refund_proofs/...`)</p>
+            </div>
+          </div>
+          <div className="overflow-x-auto max-h-80">
+            <table className="w-full text-left">
+              <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-700 text-[10px] uppercase text-slate-500 dark:text-slate-400">
+                <tr>
+                  <th className="px-3 py-2">ID</th>
+                  <th className="px-3 py-2">Commande</th>
+                  <th className="px-3 py-2">Montant</th>
+                  <th className="px-3 py-2">Statut</th>
+                  <th className="px-3 py-2">Réf. externe</th>
+                  <th className="px-3 py-2 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {refundItems.map((rf) => {
+                  const isOpen = ['requested', 'reversing_internal', 'manual_payout_pending'].includes(String(rf.status || ''));
+                  return (
+                    <React.Fragment key={rf.id}>
+                      <tr>
+                        <td className="px-3 py-2 font-mono text-[11px] dark:text-slate-300">{rf.id}</td>
+                        <td className="px-3 py-2 dark:text-slate-200">{rf.orderId || rf.orderDocId}</td>
+                        <td className="px-3 py-2 font-bold dark:text-white">{formatFCFA(rf.amountFCFA)} F</td>
+                        <td className="px-3 py-2 font-bold">{rf.status}</td>
+                        <td className="px-3 py-2 font-mono text-[11px] text-slate-500">{rf.externalRefundRef || '—'}</td>
+                        <td className="px-3 py-2 text-right">
+                          {isOpen && canRefund ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveRefundActionId(activeRefundActionId === rf.id ? null : rf.id);
+                                setRefundCompleteForm({
+                                  externalRefundRef: '',
+                                  proofUrl: '',
+                                  failReason: '',
+                                  vendorReversalFCFA: rf.vendorReversalFCFA !== undefined ? String(rf.vendorReversalFCFA) : '',
+                                  courierReversalFCFA: rf.courierReversalFCFA !== undefined ? String(rf.courierReversalFCFA) : '',
+                                  commissionReversalFCFA: rf.commissionReversalFCFA !== undefined ? String(rf.commissionReversalFCFA) : '',
+                                });
+                              }}
+                              className="px-2.5 py-1 bg-slate-900 text-white rounded-lg font-bold cursor-pointer"
+                            >
+                              {activeRefundActionId === rf.id ? 'Fermer' : 'Traiter'}
+                            </button>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+                      </tr>
+                      {activeRefundActionId === rf.id && isOpen && canRefund && (
+                        <tr className="bg-slate-50 dark:bg-slate-800/40">
+                          <td colSpan={6} className="p-3 space-y-2">
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                              <input
+                                type="text"
+                                placeholder="Référence externe SasPay / MoMo *"
+                                value={refundCompleteForm.externalRefundRef}
+                                onChange={(e) => setRefundCompleteForm({ ...refundCompleteForm, externalRefundRef: e.target.value })}
+                                className="px-3 py-1.5 border border-slate-300 dark:border-slate-700 dark:bg-slate-900 rounded-lg"
+                              />
+                              <input
+                                type="text"
+                                placeholder="Chemin/URL preuve (refund_proofs/id/fichier.png) *"
+                                value={refundCompleteForm.proofUrl}
+                                onChange={(e) => setRefundCompleteForm({ ...refundCompleteForm, proofUrl: e.target.value })}
+                                className="px-3 py-1.5 border border-slate-300 dark:border-slate-700 dark:bg-slate-900 rounded-lg"
+                              />
+                            </div>
+                            <div className="grid grid-cols-3 gap-2">
+                              <input
+                                type="number"
+                                min={0}
+                                placeholder="Reprise vendeur (opt.)"
+                                value={refundCompleteForm.vendorReversalFCFA}
+                                onChange={(e) => setRefundCompleteForm({ ...refundCompleteForm, vendorReversalFCFA: e.target.value })}
+                                className="px-2.5 py-1 border border-slate-300 dark:border-slate-700 dark:bg-slate-900 rounded-lg"
+                              />
+                              <input
+                                type="number"
+                                min={0}
+                                placeholder="Reprise livreur (opt.)"
+                                value={refundCompleteForm.courierReversalFCFA}
+                                onChange={(e) => setRefundCompleteForm({ ...refundCompleteForm, courierReversalFCFA: e.target.value })}
+                                className="px-2.5 py-1 border border-slate-300 dark:border-slate-700 dark:bg-slate-900 rounded-lg"
+                              />
+                              <input
+                                type="number"
+                                min={0}
+                                placeholder="Reprise comm. (opt.)"
+                                value={refundCompleteForm.commissionReversalFCFA}
+                                onChange={(e) => setRefundCompleteForm({ ...refundCompleteForm, commissionReversalFCFA: e.target.value })}
+                                className="px-2.5 py-1 border border-slate-300 dark:border-slate-700 dark:bg-slate-900 rounded-lg"
+                              />
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={isClosingRefund}
+                                onClick={() => void handleCompleteRefund(rf)}
+                                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg cursor-pointer disabled:opacity-50"
+                              >
+                                Clôturer (vérifié)
+                              </button>
+                              <input
+                                type="text"
+                                placeholder="Motif d’échec..."
+                                value={refundCompleteForm.failReason}
+                                onChange={(e) => setRefundCompleteForm({ ...refundCompleteForm, failReason: e.target.value })}
+                                className="px-2.5 py-1 border border-slate-300 dark:border-slate-700 dark:bg-slate-900 rounded-lg"
+                              />
+                              <button
+                                type="button"
+                                disabled={isClosingRefund}
+                                onClick={() => void handleFailRefund(rf)}
+                                className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded-lg cursor-pointer disabled:opacity-50"
+                              >
+                                Marquer en échec
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+                {refundItems.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="p-4 text-center text-slate-400">Aucune demande de remboursement enregistrée.</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Manual SasPay Settlement Batches */}
+        <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-4 text-xs">
+          <div>
+            <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+              Lots de Règlement SasPay ({settlementItems.filter((s) => s.recordType === 'settlement_batch').length})
+            </h3>
+            <p className="text-slate-500 dark:text-slate-400">
+              Rapprochement manuel vérifié des virements SasPay reçus. Débloque les fonds éligibles au retrait.
+            </p>
+          </div>
+          {canManageFinance && (
+            <form onSubmit={handleCreateSettlementBatch} className="grid grid-cols-1 md:grid-cols-3 gap-3 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700">
+              <input
+                required
+                placeholder="Référence lot SasPay *"
+                value={settlementForm.batchReference}
+                onChange={(e) => setSettlementForm({ ...settlementForm, batchReference: e.target.value })}
+                className="px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-900 rounded-xl"
+              />
+              <input
+                type="date"
+                value={settlementForm.settledDateIso}
+                onChange={(e) => setSettlementForm({ ...settlementForm, settledDateIso: e.target.value })}
+                className="px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-900 rounded-xl"
+              />
+              <input
+                required
+                type="number"
+                min={1}
+                placeholder="Montant brut (FCFA) *"
+                value={settlementForm.grossAmountFCFA}
+                onChange={(e) => setSettlementForm({ ...settlementForm, grossAmountFCFA: e.target.value })}
+                className="px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-900 rounded-xl"
+              />
+              <input
+                required
+                type="number"
+                min={1}
+                placeholder="Net reçu banque (FCFA) *"
+                value={settlementForm.netReceivedAmountFCFA}
+                onChange={(e) => setSettlementForm({ ...settlementForm, netReceivedAmountFCFA: e.target.value })}
+                className="px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-900 rounded-xl"
+              />
+              <input
+                required
+                placeholder="Preuve (refund_proofs/lot/relevé.pdf) *"
+                value={settlementForm.proofUrl}
+                onChange={(e) => setSettlementForm({ ...settlementForm, proofUrl: e.target.value })}
+                className="px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-900 rounded-xl"
+              />
+              <input
+                required
+                placeholder="IDs commandes séparés par virgules *"
+                value={settlementForm.orderDocIds}
+                onChange={(e) => setSettlementForm({ ...settlementForm, orderDocIds: e.target.value })}
+                className="px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-900 rounded-xl"
+              />
+              <div className="md:col-span-3 flex items-center gap-3">
+                <input
+                  placeholder="Notes de rapprochement (optionnel)"
+                  value={settlementForm.notes}
+                  onChange={(e) => setSettlementForm({ ...settlementForm, notes: e.target.value })}
+                  className="flex-1 px-3 py-2 border border-slate-300 dark:border-slate-700 dark:bg-slate-900 rounded-xl"
+                />
+                <button
+                  type="submit"
+                  disabled={isSavingSettlement}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl cursor-pointer disabled:opacity-50"
+                >
+                  {isSavingSettlement ? 'Enregistrement...' : 'Rapprocher le lot'}
+                </button>
+              </div>
+            </form>
+          )}
+          <div className="overflow-x-auto max-h-56">
+            <table className="w-full text-left">
+              <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-700 text-[10px] uppercase text-slate-500">
+                <tr>
+                  <th className="px-3 py-2">Référence</th>
+                  <th className="px-3 py-2">Type</th>
+                  <th className="px-3 py-2">Statut</th>
+                  <th className="px-3 py-2 text-right">Brut</th>
+                  <th className="px-3 py-2 text-right">Net</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {settlementItems.slice(0, 30).map((st) => (
+                  <tr key={st.id}>
+                    <td className="px-3 py-2 font-mono text-[11px] dark:text-slate-300">{st.batchReference || st.orderId || st.id}</td>
+                    <td className="px-3 py-2 dark:text-slate-200">{st.recordType === 'settlement_batch' ? 'Lot' : 'Commande'}</td>
+                    <td className="px-3 py-2 font-bold">{st.settlementStatus}</td>
+                    <td className="px-3 py-2 text-right">{formatFCFA(st.grossAmountFCFA)} F</td>
+                    <td className="px-3 py-2 text-right font-bold">{st.netReceivedAmountFCFA ? `${formatFCFA(st.netReceivedAmountFCFA)} F` : '—'}</td>
+                  </tr>
+                ))}
+                {settlementItems.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="p-4 text-center text-slate-400">Aucun règlement PSP enregistré.</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
 
         {/* Ledger & Export */}
         <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-4 text-xs">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
-              Journal des Transactions &amp; Remboursements ({(normalizedFinance?.transactions || []).length})
+              Journal Multi-Compartiments ({(normalizedFinance?.transactions || []).length})
             </h3>
             <button
               type="button"
               onClick={() => {
                 const rows = (normalizedFinance?.transactions || []).map((t) => [
                   t.id,
+                  t.ledgerSource || '',
                   t.uid,
                   t.type,
                   t.direction,
@@ -702,7 +1126,7 @@ export const AdminPricingFinancePanel: React.FC<{
                 ]);
                 downloadCsvFile(
                   `livralink-finance-${new Date().toISOString().slice(0, 10)}.csv`,
-                  ['ID', 'UID', 'Type', 'Direction', 'MontantFCFA', 'Note', 'Date'],
+                  ['ID', 'Source', 'UID', 'Type', 'Direction', 'MontantFCFA', 'Note', 'Date'],
                   rows
                 );
               }}
@@ -715,7 +1139,7 @@ export const AdminPricingFinancePanel: React.FC<{
             <table className="w-full text-left">
               <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-700 text-[10px] uppercase text-slate-500 dark:text-slate-400">
                 <tr>
-                  <th className="px-3 py-2">Réf</th>
+                  <th className="px-3 py-2">Réf / Source</th>
                   <th className="px-3 py-2">Compte</th>
                   <th className="px-3 py-2">Type</th>
                   <th className="px-3 py-2">Motif / Note</th>
@@ -724,8 +1148,15 @@ export const AdminPricingFinancePanel: React.FC<{
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {(normalizedFinance?.transactions || []).map((tx) => (
-                  <tr key={tx.id}>
-                    <td className="px-3 py-2 font-mono text-[11px] dark:text-slate-300">{tx.id}</td>
+                  <tr key={`${tx.ledgerSource || 'tx'}_${tx.id}`}>
+                    <td className="px-3 py-2 font-mono text-[11px] dark:text-slate-300">
+                      <div>{tx.id}</div>
+                      {tx.ledgerSource && (
+                        <div className={`text-[9px] ${tx.isLegacyFrozen ? 'text-amber-600 font-bold' : 'text-slate-400'}`}>
+                          {tx.ledgerSource}{tx.isLegacyFrozen ? ' (legacy gelé)' : ''}
+                        </div>
+                      )}
+                    </td>
                     <td className="px-3 py-2 dark:text-slate-200">{tx.uid}</td>
                     <td className="px-3 py-2 font-bold dark:text-white">{tx.type}</td>
                     <td className="px-3 py-2 text-slate-600 dark:text-slate-400">{tx.note}</td>
@@ -1195,16 +1626,12 @@ export const AdminPricingFinancePanel: React.FC<{
                 <strong>{simComm.platformCommissionFCFA.toLocaleString('fr-FR')} FCFA</strong>
               </div>
               <div className="flex justify-between text-slate-300 text-[11px]">
-                <span>
-                  Commission vendeur ({commForm.vendorCommissionEnabled ? `ON · ${commForm.vendorCommissionPercent}%` : 'OFF'})
-                </span>
-                <strong>{simComm.vendorCommissionFCFA.toLocaleString('fr-FR')} FCFA</strong>
+                <span>Commission vendeur (verrouillée OFF · 0%)</span>
+                <strong>0 FCFA</strong>
               </div>
               <div className="flex justify-between text-slate-300 text-[11px]">
-                <span>
-                  Frais de service ({commForm.serviceFeeEnabled ? `ON · ${commForm.serviceFeePercent}%` : 'OFF'})
-                </span>
-                <strong>{simComm.serviceFeeFCFA.toLocaleString('fr-FR')} FCFA</strong>
+                <span>Frais de service (verrouillés OFF · 0%)</span>
+                <strong>0 FCFA</strong>
               </div>
               <div className="flex justify-between text-blue-300 pt-1 border-t border-slate-700">
                 <span>Revenu Net Plateforme estimé</span>

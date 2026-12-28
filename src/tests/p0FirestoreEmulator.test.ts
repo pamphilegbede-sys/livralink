@@ -572,8 +572,8 @@ describe('Real Firestore & Auth Emulator P0 Security + Multi-Instance Integratio
 
       const podPayload = {
         podOtpToken: verifyPodBody.podOtpToken,
-        photoUrl: 'https://firebasestorage.googleapis.com/v0/b/test/o/pod%2Fp1.jpg',
-        signatureDataUrl: 'https://firebasestorage.googleapis.com/v0/b/test/o/pod%2Fs1.png',
+        photoUrl: 'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0654978401.firebasestorage.app/o/pod%2FLL-HTTP-EMU-1%2Fp1.jpg?alt=media',
+        signatureDataUrl: 'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0654978401.firebasestorage.app/o/pod%2FLL-HTTP-EMU-1%2Fs1.png?alt=media',
         signedByName: 'Client HTTP Emu',
       };
 
@@ -1380,8 +1380,8 @@ describe('Real Firestore & Auth Emulator P0 Security + Multi-Instance Integratio
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${courierToken}` },
         body: JSON.stringify({
           podOtpToken: verifyBody.podOtpToken,
-          photoUrl: 'https://firebasestorage.googleapis.com/v0/b/test/o/pod%2Fbiz.jpg',
-          signatureDataUrl: 'https://firebasestorage.googleapis.com/v0/b/test/o/pod%2Fbiz_sig.png',
+          photoUrl: 'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0654978401.firebasestorage.app/o/pod%2FLL-BIZ-EMU-1%2Fbiz.jpg?alt=media',
+          signatureDataUrl: 'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0654978401.firebasestorage.app/o/pod%2FLL-BIZ-EMU-1%2Fbiz_sig.png?alt=media',
           signedByName: 'Awa Destinataire',
         }),
       });

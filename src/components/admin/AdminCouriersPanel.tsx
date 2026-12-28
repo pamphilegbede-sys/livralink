@@ -102,9 +102,11 @@ export const AdminCouriersPanel: React.FC<{
   const [simFee, setSimFee] = useState(800);
   const [isSaving, setIsSaving] = useState(false);
 
-  // Wallet quick adjustment
+  // Wallet quick adjustment (NEW-05)
   const [walletAmount, setWalletAmount] = useState('1000');
   const [walletNote, setWalletNote] = useState('');
+  const [isAdjustingWallet, setIsAdjustingWallet] = useState(false);
+  const [pendingWalletAdjKey, setPendingWalletAdjKey] = useState<{ signature: string; key: string } | null>(null);
 
   const canManage = hasAdminPermission('couriers.manage');
   const canRemun = hasAdminPermission('couriers.remuneration');
@@ -204,6 +206,61 @@ export const AdminCouriersPanel: React.FC<{
       }
     } catch {}
     setIsLoadingDetails(false);
+  };
+
+  const handleAdjustWallet = async (type: 'credit' | 'debit') => {
+    if (!detailCourier || isAdjustingWallet) return;
+    const numericAmount = Math.round(Number(walletAmount) || 0);
+    if (numericAmount <= 0) {
+      showToast('Veuillez saisir un montant entier positif.', 'error');
+      return;
+    }
+    const effectiveNote = walletNote.trim() || (type === 'credit' ? 'Crédit admin' : 'Débit admin');
+    const signature = `${detailCourier.id}:${type}:${numericAmount}:${effectiveNote}`;
+    const idempotencyKey =
+      pendingWalletAdjKey && pendingWalletAdjKey.signature === signature
+        ? pendingWalletAdjKey.key
+        : `cw_adm_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    if (!pendingWalletAdjKey || pendingWalletAdjKey.signature !== signature) {
+      setPendingWalletAdjKey({ signature, key: idempotencyKey });
+    }
+
+    setIsAdjustingWallet(true);
+    try {
+      const result = await adjustCourierWallet(detailCourier.id, numericAmount, type, effectiveNote, idempotencyKey);
+      if (result?.ok) {
+        setPendingWalletAdjKey(null);
+        if (typeof result.balanceAfter === 'number') {
+          const nextBal = result.balanceAfter;
+          setDetailCourier((prev) =>
+            prev && prev.id === detailCourier.id
+              ? { ...prev, courierWalletBalanceFCFA: nextBal }
+              : prev
+          );
+          setDetailData((prev: any) =>
+            prev
+              ? {
+                  ...prev,
+                  courier: prev.courier ? { ...prev.courier, courierWalletBalanceFCFA: nextBal } : prev.courier,
+                  stats: prev.stats ? { ...prev.stats, courierWalletBalanceFCFA: nextBal } : prev.stats,
+                }
+              : prev
+          );
+        }
+        const token = await authorizedGetIdToken();
+        if (token) {
+          const refreshRes = await fetch(`/api/admin/couriers/${encodeURIComponent(detailCourier.id)}/details`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          const refreshed = await refreshRes.json().catch(() => null);
+          if (refreshRes.ok && refreshed?.success) {
+            setDetailData(refreshed);
+          }
+        }
+      }
+    } finally {
+      setIsAdjustingWallet(false);
+    }
   };
 
   const handleSaveCourierProfile = async (e: React.FormEvent) => {
@@ -507,8 +564,8 @@ export const AdminCouriersPanel: React.FC<{
                     <span className="text-sm font-black text-slate-900 dark:text-white">{doneCount || courier.completedDeliveries || courier.totalDeliveries || 0}</span>
                   </div>
                   <div className="p-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-100 dark:border-emerald-800/60">
-                    <span className="text-[10px] text-emerald-700 dark:text-emerald-400 block font-bold">Solde</span>
-                    <span className="text-xs font-black text-emerald-800 dark:text-emerald-300">{(courier.walletBalanceFCFA || 0).toLocaleString('fr-FR')} F</span>
+                    <span className="text-[10px] text-emerald-700 dark:text-emerald-400 block font-bold">Solde élec.</span>
+                    <span className="text-xs font-black text-emerald-800 dark:text-emerald-300">{(courier.courierWalletBalanceFCFA || 0).toLocaleString('fr-FR')} F</span>
                   </div>
                   <div className="p-2 rounded-xl bg-blue-50/70 dark:bg-blue-950/40 border border-blue-100 dark:border-blue-800/60">
                     <span className="text-[10px] text-blue-700 dark:text-blue-400 block font-bold">Tarif/km</span>
@@ -610,8 +667,13 @@ export const AdminCouriersPanel: React.FC<{
               <div>
                 <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">{detailCourier.name}</h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {detailCourier.email} · {detailCourier.phone} · Solde :{' '}
-                  <strong className="text-emerald-700 dark:text-emerald-400">{(detailCourier.walletBalanceFCFA || 0).toLocaleString('fr-FR')} FCFA</strong>
+                  {detailCourier.email} · {detailCourier.phone} · Solde élec. :{' '}
+                  <strong className="text-emerald-700 dark:text-emerald-400">{(detailCourier.courierWalletBalanceFCFA || 0).toLocaleString('fr-FR')} FCFA</strong>
+                  {(detailCourier.legacyWalletBalanceFCFA || 0) > 0 && (
+                    <span className="ml-2 text-amber-700 dark:text-amber-300">
+                      (Ancien gelé : {(detailCourier.legacyWalletBalanceFCFA || 0).toLocaleString('fr-FR')} F)
+                    </span>
+                  )}
                 </p>
               </div>
               <button
@@ -715,17 +777,19 @@ export const AdminCouriersPanel: React.FC<{
                         <div className="flex gap-2">
                           <button
                             type="button"
-                            onClick={() => adjustCourierWallet(detailCourier.id, Number(walletAmount) || 0, 'credit', walletNote || 'Crédit admin')}
-                            className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl cursor-pointer"
+                            disabled={isAdjustingWallet}
+                            onClick={() => void handleAdjustWallet('credit')}
+                            className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl cursor-pointer disabled:cursor-not-allowed"
                           >
-                            + Créditer
+                            {isAdjustingWallet ? 'Traitement...' : '+ Créditer'}
                           </button>
                           <button
                             type="button"
-                            onClick={() => adjustCourierWallet(detailCourier.id, Number(walletAmount) || 0, 'debit', walletNote || 'Débit admin')}
-                            className="px-3 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-xl cursor-pointer"
+                            disabled={isAdjustingWallet}
+                            onClick={() => void handleAdjustWallet('debit')}
+                            className="px-3 py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl cursor-pointer disabled:cursor-not-allowed"
                           >
-                            - Débiter
+                            {isAdjustingWallet ? 'Traitement...' : '- Débiter'}
                           </button>
                         </div>
                       </div>

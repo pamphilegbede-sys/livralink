@@ -5,6 +5,7 @@ import {
   calculateCourierRemuneration,
   DEFAULT_COMMISSIONS_CONFIG,
   DEFAULT_COURIER_REMUNERATION_CONFIG,
+  enforceLockedCommissionPolicy,
   resolveEffectiveCourierCommissionRate,
 } from '../utils/pricingCalculator';
 import {
@@ -14,6 +15,15 @@ import {
   getDebtDocId,
 } from './commissionWalletService';
 import { reconcileDeliveryTimeline } from '../utils/deliveryStatusSync';
+import { resolveOrderPaymentBreakdown } from '../utils/paymentModes';
+import {
+  checkSettledFundsForPayout,
+  evaluateLegacyPayoutFallback,
+  FINANCIAL_COLLECTIONS,
+  getAllowedStorageBuckets,
+  isRefundLockActive,
+  LEGACY_PAYOUT_REGULARIZATION_PROCEDURE,
+} from './financialLedgerService';
 
 export interface P0DocumentSnapshot {
   exists: boolean;
@@ -167,37 +177,70 @@ export function isTrustedFirebaseStorageUrl(url: unknown, expectedOrderId?: stri
   if (typeof url !== 'string') return false;
   const trimmed = url.trim();
   if (!trimmed || trimmed.length > 2000) return false;
+  if (/[\u0000-\u001f]/.test(trimmed)) return false;
+
+  const normalizedExpectedOrderId =
+    typeof expectedOrderId === 'string' && expectedOrderId.trim().length > 0
+      ? expectedOrderId.trim().replace(/^#/, '')
+      : undefined;
+
+  const isValidPodObjectPath = (rawObjectPath: string): boolean => {
+    if (!rawObjectPath || rawObjectPath.includes('..') || rawObjectPath.includes('\\') || /[\u0000-\u001f]/.test(rawObjectPath)) {
+      return false;
+    }
+    const cleanPath = rawObjectPath.replace(/^\/+/, '');
+    const match = cleanPath.match(/^pod\/([a-zA-Z0-9_-]{1,120})\/([a-zA-Z0-9_.-]{1,160})$/);
+    if (!match) return false;
+    const [, pathOrderId, fileName] = match;
+    if (!fileName || fileName === '.' || fileName === '..' || fileName.startsWith('.')) {
+      return false;
+    }
+    if (normalizedExpectedOrderId && pathOrderId !== normalizedExpectedOrderId) {
+      return false;
+    }
+    return true;
+  };
+
   if (trimmed.startsWith('/api/pod/media?')) {
     try {
       const parsed = new URL(trimmed, 'https://livralink.local');
       if (parsed.pathname !== '/api/pod/media') return false;
       const rawPath = (parsed.searchParams.get('path') || '').trim();
-      if (!rawPath || rawPath.includes('..')) return false;
-      const match = rawPath.match(/^pod\/([a-zA-Z0-9_-]+)\/([a-zA-Z0-9_.-]+)$/);
+      return isValidPodObjectPath(rawPath);
+    } catch {
+      return false;
+    }
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+      return false;
+    }
+    const allowedBuckets = getAllowedStorageBuckets();
+
+    if (parsed.hostname === 'firebasestorage.googleapis.com') {
+      const match = parsed.pathname.match(/^\/v0\/b\/([^/]+)\/o\/(.+)$/);
       if (!match) return false;
-      if (expectedOrderId && match[1] !== expectedOrderId) return false;
-      return true;
-    } catch {
-      return false;
+      const bucket = decodeURIComponent(match[1] || '').toLowerCase();
+      if (!allowedBuckets.includes(bucket)) return false;
+      const decodedObjectPath = decodeURIComponent(match[2] || '');
+      return isValidPodObjectPath(decodedObjectPath);
     }
-  }
-  if (
-    trimmed.startsWith('https://firebasestorage.googleapis.com/') ||
-    trimmed.startsWith('https://storage.googleapis.com/')
-  ) {
-    try {
-      const parsed = new URL(trimmed);
-      const decodedPath = decodeURIComponent(parsed.pathname || '');
-      if (decodedPath.includes('..') || decodedPath.includes('\\')) {
-        return false;
-      }
-      // Legacy tokenized URLs are only accepted if they point explicitly to /pod/ objects
-      return /(?:^|\/)pod\/[^/]+/.test(decodedPath);
-    } catch {
-      return false;
+
+    if (parsed.hostname === 'storage.googleapis.com') {
+      const match = parsed.pathname.match(/^\/([^/]+)\/(.+)$/);
+      if (!match) return false;
+      const bucket = decodeURIComponent(match[1] || '').toLowerCase();
+      if (!allowedBuckets.includes(bucket)) return false;
+      const decodedObjectPath = decodeURIComponent(match[2] || '');
+      return isValidPodObjectPath(decodedObjectPath);
     }
+
+    return false;
+  } catch {
+    return false;
   }
-  return false;
 }
 
 export function signPodOtpToken(
@@ -652,6 +695,10 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         statusNote: string;
         walletCreditApplied: boolean;
         walletCreditAmountFCFA: number;
+        vendorCreditApplied?: boolean;
+        vendorCreditAmountFCFA?: number;
+        vendorWalletBalanceAfterFCFA?: number;
+        vendorCreditTxId?: string;
         commissionApplied: boolean;
         commissionAmountFCFA: number;
         commissionRatePercent: number;
@@ -661,6 +708,14 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         walletBalanceAfterFCFA?: number;
         walletCreditTxId?: string;
         commissionTxId?: string;
+        commissionCollectionMode?: 'online_deduction' | 'prepaid_wallet';
+        commissionSettlementStatus?: string;
+        commissionDebtId?: string;
+        commissionDebitedFromWalletFCFA?: number;
+        commissionDebtCreatedFCFA?: number;
+        cashEventRecorded?: boolean;
+        cashEventId?: string;
+        courierWalletBalanceAfterFCFA?: number;
         courierReleasedOnline?: boolean;
       }
     | { ok: false; status: number; error: string }
@@ -706,10 +761,15 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
     const missionRef = db.collection(COLLECTIONS.PRIORITY_MISSIONS).doc(cleanDocId);
     const otpRef = deliveryRef.collection('private').doc('otp');
     const attemptRef = db.collection(COLLECTIONS.POD_OTP_ATTEMPTS).doc(attemptDocId);
-    const creditTxId = `wtx_pod_${cleanDocId}`;
-    const creditTxRef = db.collection(COLLECTIONS.WALLET_TRANSACTIONS).doc(creditTxId);
-    const commTxId = `wtx_comm_${cleanDocId}`;
-    const commTxRef = db.collection(COLLECTIONS.WALLET_TRANSACTIONS).doc(commTxId);
+    const creditTxId = `crwt_pod_${cleanDocId}`;
+    const creditTxRef = db.collection(FINANCIAL_COLLECTIONS.COURIER_WALLET_TRANSACTIONS).doc(creditTxId);
+    const vendorCreditTxId = `vwt_pod_${cleanDocId}`;
+    const vendorCreditTxRef = db.collection(FINANCIAL_COLLECTIONS.VENDOR_WALLET_TRANSACTIONS).doc(vendorCreditTxId);
+    const commTxId = `pl_comm_${cleanDocId}`;
+    const commTxRef = db.collection(FINANCIAL_COLLECTIONS.PLATFORM_LEDGER).doc(commTxId);
+    const cashEventId = `cash_${cleanDocId}`;
+    const cashEventRef = db.collection(FINANCIAL_COLLECTIONS.COURIER_CASH_EVENTS).doc(cashEventId);
+    const escrowRef = db.collection(FINANCIAL_COLLECTIONS.ORDER_ESCROW_LEDGER).doc(`esc_${cleanDocId}`);
     const commDebitTxId = getCommissionDebitTxId(cleanDocId);
     const commDebitTxRef = db.collection(COMMISSION_COLLECTIONS.WALLET_TRANSACTIONS).doc(commDebitTxId);
     const commDebtDocId = getDebtDocId(cleanDocId);
@@ -726,15 +786,18 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         tx.get(otpRef),
         tx.get(attemptRef),
         tx.get(creditTxRef),
+        tx.get(vendorCreditTxRef),
         tx.get(commTxRef),
         tx.get(configRef),
         tx.get(commDebitTxRef),
         tx.get(commDebtDocRef),
+        tx.get(cashEventRef),
+        tx.get(escrowRef),
       ];
       if (tokenRef) {
         reads.push(tx.get(tokenRef));
       }
-      const [deliverySnap, missionSnap, otpSnap, attemptSnap, creditTxSnap, commTxSnap, configSnap, commDebitTxSnap, commDebtDocSnap, tokenSnap] = await Promise.all(reads);
+      const [deliverySnap, missionSnap, otpSnap, attemptSnap, creditTxSnap, vendorCreditTxSnap, commTxSnap, configSnap, commDebitTxSnap, commDebtDocSnap, cashEventSnap, escrowSnap, tokenSnap] = await Promise.all(reads);
 
       if (!deliverySnap.exists) {
         return { ok: false as const, status: 404, error: 'Livraison introuvable dans Firestore.' };
@@ -743,6 +806,34 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
       const deliveryData = deliverySnap.data() || {};
       if (deliveryData.status === 'livree' || deliveryData.status === 'echec' || deliveryData.status === 'retourne_vendeur') {
         return { ok: false as const, status: 409, error: 'Cette livraison est déjà clôturée.' };
+      }
+
+      if (isRefundLockActive(deliveryData)) {
+        const isRefunded =
+          String(deliveryData.paymentStatus || '').toLowerCase() === 'refunded' ||
+          String(deliveryData.refundStatus || '').toLowerCase() === 'refunded';
+        return {
+          ok: false as const,
+          status: 409,
+          code: isRefunded ? 'ORDER_REFUNDED' : 'REFUND_IN_PROGRESS',
+          error: isRefunded
+            ? 'Validation POD impossible : cette commande a été intégralement remboursée.'
+            : 'Validation POD bloquée : une procédure de remboursement est en cours sur cette commande.',
+        };
+      }
+
+      const paymentBreakdown = resolveOrderPaymentBreakdown(deliveryData);
+      const isOnlineOrder = paymentBreakdown.requiresOnlinePayment;
+      const isOnlineOrderPaid = isOnlineOrder && deliveryData.paymentStatus === 'paid';
+      if (isOnlineOrder && !isOnlineOrderPaid && !isAdmin) {
+        return {
+          ok: false as const,
+          status: 409,
+          error:
+            paymentBreakdown.normalizedMode === 'delivery_fee_online'
+              ? 'Le paiement en ligne des frais de livraison (SasPay) n’est pas encore confirmé pour cette commande.'
+              : 'Le paiement intégral en ligne (SasPay) n’est pas encore confirmé pour cette commande.',
+        };
       }
 
       const assignedCourierId = getAssignedCourierIdFromOrder(deliveryData);
@@ -762,15 +853,45 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
             error: 'Statut invalide : le colis doit être récupéré ou en transit avant certification POD.',
           };
         }
-        const hasOptionalPhotoUrl = typeof photoUrl === 'string' && photoUrl.trim().length > 0;
-        if (
-          !isTrustedFirebaseStorageUrl(signatureDataUrl, cleanDocId) ||
-          (hasOptionalPhotoUrl && !isTrustedFirebaseStorageUrl(photoUrl, cleanDocId))
-        ) {
+      }
+
+      const hasProvidedSignature =
+        signatureDataUrl !== undefined &&
+        signatureDataUrl !== null &&
+        (typeof signatureDataUrl !== 'string' || signatureDataUrl.length > 0);
+      const hasProvidedPhoto =
+        photoUrl !== undefined &&
+        photoUrl !== null &&
+        (typeof photoUrl !== 'string' || photoUrl.length > 0);
+
+      if (!isAdmin) {
+        if (!isTrustedFirebaseStorageUrl(signatureDataUrl, cleanDocId)) {
           return {
             ok: false as const,
             status: 400,
             error: 'La signature tactile du client doit être téléchargée dans Firebase Storage avant validation finale.',
+          };
+        }
+        if (hasProvidedPhoto && !isTrustedFirebaseStorageUrl(photoUrl, cleanDocId)) {
+          return {
+            ok: false as const,
+            status: 400,
+            error: 'URL de preuve photo POD invalide ou inter-commandes (Firebase Storage LivraLink requis).',
+          };
+        }
+      } else {
+        if (hasProvidedSignature && !isTrustedFirebaseStorageUrl(signatureDataUrl, cleanDocId)) {
+          return {
+            ok: false as const,
+            status: 400,
+            error: 'URL de signature POD fournie invalide ou inter-commandes (Firebase Storage LivraLink requis).',
+          };
+        }
+        if (hasProvidedPhoto && !isTrustedFirebaseStorageUrl(photoUrl, cleanDocId)) {
+          return {
+            ok: false as const,
+            status: 400,
+            error: 'URL de preuve photo POD fournie invalide ou inter-commandes (Firebase Storage LivraLink requis).',
           };
         }
       }
@@ -1066,6 +1187,7 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         }
 
         const isPrepaidWalletMode = rawCommConfig.commissionCollectionMode === 'prepaid_wallet';
+        const deductCommissionFromOnlinePayment = isOnlineOrderPaid;
         const applied = applyCommissionToCourierBase({
           deliveryFeeFCFA: grossFeeFCFA,
           eligibleBasePayFCFA,
@@ -1080,11 +1202,12 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         confirmedCommissionEnabled = effectiveRate.commissionEnabled;
         confirmedCommissionRatePercent = effectiveRate.ratePercent;
         confirmedCommissionFCFA = applied.commissionFCFA;
-        // In prepaid_wallet mode, commission is debited from the dedicated prepaid commission wallet
-        // (or recorded as debt), NEVER deducted twice from the courier's earnings wallet.
-        verifiedEarningFCFA = isPrepaidWalletMode
-          ? Math.max(0, applied.eligibleBasePayFCFA + applied.fixedBonusFCFA + applied.bonusFCFA - applied.malusFCFA)
-          : applied.netCourierEarningFCFA;
+        // Option 2 & 3 (online paid): LivraLink deducts its commission from the online-collected delivery fee.
+        // Option 1 (cash_on_delivery) + prepaid_wallet: commission is debited from prepaid wallet or recorded as debt.
+        verifiedEarningFCFA =
+          isPrepaidWalletMode && !deductCommissionFromOnlinePayment
+            ? Math.max(0, applied.eligibleBasePayFCFA + applied.fixedBonusFCFA + applied.bonusFCFA - applied.malusFCFA)
+            : applied.netCourierEarningFCFA;
 
         const nowIsoPreview = new Date(now).toISOString();
         confirmedRemunerationSnapshot = {
@@ -1114,8 +1237,8 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
           merchantDataForComm?.commercialConfig && typeof merchantDataForComm.commercialConfig === 'object'
             ? (merchantDataForComm.commercialConfig as Record<string, any>)
             : null;
-        const configVendorCommEnabled = rawCommConfig.vendorCommissionEnabled === true;
-        const configServiceFeeEnabled = rawCommConfig.serviceFeeEnabled === true;
+        const configVendorCommEnabled = false;
+        const configServiceFeeEnabled = false;
 
         const podBreakdown = calculateCommissionBreakdown({
           deliveryFeeFCFA: grossFeeFCFA,
@@ -1126,23 +1249,24 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
                 ...(indivConfig || {}),
               } as any)
             : null,
-          commissionsConfig: {
+          commissionsConfig: enforceLockedCommissionPolicy({
             ...DEFAULT_COMMISSIONS_CONFIG,
             ...rawCommConfig,
             commissionEnabled: confirmedCommissionEnabled,
             platformCommissionPercent: confirmedCommissionRatePercent,
-            vendorCommissionEnabled: configVendorCommEnabled,
-            serviceFeeEnabled: configServiceFeeEnabled,
-          },
+            vendorCommissionEnabled: false,
+            vendorCommissionPercent: 0,
+            serviceFeeEnabled: false,
+            serviceFeePercent: 0,
+          }),
           pricingConfig: rawConfigData.pricing,
           vendorDiscountFCFA: Math.max(0, Number(existingComm.vendorDiscountFCFA || 0)),
           courierCommissionFCFAOverride: confirmedCommissionFCFA,
           platformCommissionRateOverridePercent: confirmedCommissionRatePercent,
         });
-        const vendorCommissionFCFA = podBreakdown.vendorCommissionFCFA;
-        const serviceFeeFCFA = podBreakdown.serviceFeeFCFA;
-        const anyFeeOrCommEnabled =
-          confirmedCommissionEnabled || configVendorCommEnabled || configServiceFeeEnabled;
+        const vendorCommissionFCFA = 0;
+        const serviceFeeFCFA = 0;
+        const anyFeeOrCommEnabled = confirmedCommissionEnabled;
         confirmedCommissionSnapshot = {
           calculatedAt: String(existingComm.calculatedAt || nowIsoPreview),
           ...existingComm,
@@ -1150,17 +1274,17 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
           calculatedOnConfirmation: true,
           confirmationStatus: anyFeeOrCommEnabled ? 'confirmed' : 'disabled',
           commissionEnabled: confirmedCommissionEnabled,
-          vendorCommissionEnabled: configVendorCommEnabled,
-          serviceFeeEnabled: configServiceFeeEnabled,
+          vendorCommissionEnabled: false,
+          serviceFeeEnabled: false,
           platformCommissionRatePercent: confirmedCommissionRatePercent,
-          vendorCommissionRatePercent: podBreakdown.vendorCommissionRatePercent ?? 0,
-          serviceFeeRatePercent: podBreakdown.serviceFeeRatePercent ?? 0,
+          vendorCommissionRatePercent: 0,
+          serviceFeeRatePercent: 0,
           deliveryFeeFCFA: grossFeeFCFA,
           platformCommissionFCFA: confirmedCommissionFCFA,
           courierCommissionFCFA: confirmedCommissionFCFA,
-          vendorCommissionFCFA,
-          serviceFeeFCFA,
-          totalPlatformRevenueFCFA: vendorCommissionFCFA + confirmedCommissionFCFA + serviceFeeFCFA,
+          vendorCommissionFCFA: 0,
+          serviceFeeFCFA: 0,
+          totalPlatformRevenueFCFA: confirmedCommissionFCFA,
           vendorDiscountFCFA: Math.max(0, Number(existingComm.vendorDiscountFCFA || 0)),
         };
       } else if (hasValidRemunerationSnapshot) {
@@ -1187,30 +1311,21 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
           confirmedAt: nowIsoPreview,
         };
         if (confirmedCommissionSnapshot) {
-          const fallbackVendorCommEnabled = confirmedCommissionSnapshot.vendorCommissionEnabled === true;
-          const fallbackServiceFeeEnabled = confirmedCommissionSnapshot.serviceFeeEnabled === true;
-          const fallbackVendorComm = fallbackVendorCommEnabled
-            ? Math.max(0, Math.round(Number(confirmedCommissionSnapshot.vendorCommissionFCFA || 0)))
-            : 0;
-          const fallbackServiceFee = fallbackServiceFeeEnabled
-            ? Math.max(0, Math.round(Number(confirmedCommissionSnapshot.serviceFeeFCFA || 0)))
-            : 0;
-          const anyFallbackEnabled =
-            confirmedCommissionEnabled || fallbackVendorCommEnabled || fallbackServiceFeeEnabled;
           confirmedCommissionSnapshot = {
             ...confirmedCommissionSnapshot,
             confirmedAt: nowIsoPreview,
             calculatedOnConfirmation: true,
-            confirmationStatus: anyFallbackEnabled ? 'confirmed' : 'disabled',
+            confirmationStatus: confirmedCommissionEnabled ? 'confirmed' : 'disabled',
             commissionEnabled: confirmedCommissionEnabled,
-            vendorCommissionEnabled: fallbackVendorCommEnabled,
-            serviceFeeEnabled: fallbackServiceFeeEnabled,
+            vendorCommissionEnabled: false,
+            vendorCommissionRatePercent: 0,
+            serviceFeeEnabled: false,
+            serviceFeeRatePercent: 0,
             platformCommissionFCFA: confirmedCommissionFCFA,
             courierCommissionFCFA: confirmedCommissionFCFA,
-            vendorCommissionFCFA: fallbackVendorComm,
-            serviceFeeFCFA: fallbackServiceFee,
-            totalPlatformRevenueFCFA:
-              fallbackVendorComm + confirmedCommissionFCFA + fallbackServiceFee,
+            vendorCommissionFCFA: 0,
+            serviceFeeFCFA: 0,
+            totalPlatformRevenueFCFA: confirmedCommissionFCFA,
           };
         }
       }
@@ -1368,8 +1483,8 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         type: isAdmin && !otpVerified ? 'admin_override' : 'complete_tri_factor',
         otpVerified,
         otpCode: otpVerified ? '••••' : 'ADMIN',
-        photoUrl: isTrustedFirebaseStorageUrl(photoUrl, cleanDocId) ? photoUrl.trim() : '',
-        signatureDataUrl: isTrustedFirebaseStorageUrl(signatureDataUrl, cleanDocId) ? signatureDataUrl.trim() : '',
+        photoUrl: hasProvidedPhoto ? String(photoUrl).trim() : '',
+        signatureDataUrl: hasProvidedSignature ? String(signatureDataUrl).trim() : '',
         signedByName: cleanSigner,
         validatedAt: nowTime,
         validatedTimestamp: now,
@@ -1379,24 +1494,42 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
       const orderDisplayId = String(deliveryData.id || `#${cleanDocId}`);
       const nowIso = new Date(now).toISOString();
       const alreadyCredited = creditTxSnap.exists || deliveryData.walletCreditApplied === true;
+      const alreadyVendorCredited = vendorCreditTxSnap.exists || deliveryData.vendorCreditApplied === true;
 
+      const alreadyCashRecorded = Boolean(cashEventSnap?.exists) || deliveryData.cashEventRecorded === true;
       let walletCreditApplied = false;
       let walletCreditAmountFCFA = 0;
       let walletBalanceAfterFCFA: number | undefined;
+      let courierWalletBalanceAfterFCFA: number | undefined;
+      let vendorCreditApplied = false;
+      let vendorCreditAmountFCFA = 0;
+      let vendorWalletBalanceAfterFCFA: number | undefined;
+      let cashEventRecorded = false;
+      const vendorCommissionDeductedFCFA = 0;
       let courierReleasedOnline: boolean | undefined;
-      const isPrepaidWalletMode = rawCommConfig.commissionCollectionMode === 'prepaid_wallet';
+      const isPrepaidWalletMode = true; // Option 1 strictly uses prepaid commission wallet / debt
+      const deductCommissionFromOnlinePayment = isOnlineOrderPaid;
       let prepaidCommResult: {
-        settlementStatus: 'not_applicable' | 'paid_from_wallet' | 'debt_created' | 'already_settled';
+        settlementStatus:
+          | 'not_applicable'
+          | 'paid_from_wallet'
+          | 'debt_created'
+          | 'already_settled'
+          | 'deducted_from_online_payment';
         debitedFromWalletFCFA: number;
         debtCreatedFCFA: number;
         debtId?: string;
         courierPatchDelta: Record<string, any>;
       } = {
-        settlementStatus: 'not_applicable',
+        settlementStatus: deductCommissionFromOnlinePayment ? 'deducted_from_online_payment' : 'not_applicable',
         debitedFromWalletFCFA: 0,
         debtCreatedFCFA: 0,
         courierPatchDelta: {},
       };
+
+      const isSameCourierAndMerchant = Boolean(
+        assignedCourierId && merchantIdForConfig && assignedCourierId === merchantIdForConfig
+      );
 
       if (assignedCourierId && courierUserRef && courierSnap?.exists) {
         const courierData = courierSnap.data() || {};
@@ -1435,43 +1568,95 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
           courierPatch.isAvailable = false;
         }
 
-        if (hasValidRemunerationSnapshot && !alreadyCredited) {
-          const currentBalance =
-            typeof courierData.walletBalanceFCFA === 'number' && Number.isFinite(courierData.walletBalanceFCFA)
-              ? Math.round(courierData.walletBalanceFCFA)
+        // OPTION 1 (cash_on_delivery): NEVER credit withdrawable electronic balance!
+        // Record physical cash event in dedicated `courier_cash_events` collection.
+        if (!isOnlineOrder && !alreadyCashRecorded) {
+          const productCashFCFA = Math.max(0, Math.round(Number(paymentBreakdown.itemValueCOD || 0)));
+          const deliveryCashFCFA = Math.max(0, Math.round(Number(grossFeeFCFA || paymentBreakdown.deliveryFeeFCFA || 0)));
+          const totalCollectedFCFA = productCashFCFA + deliveryCashFCFA;
+          const netCourierCashFCFA = Math.max(0, deliveryCashFCFA - confirmedCommissionFCFA);
+
+          tx.set(cashEventRef, {
+            id: cashEventId,
+            uid: assignedCourierId,
+            courierId: assignedCourierId,
+            merchantId: merchantIdForConfig || '',
+            orderId: orderDisplayId,
+            orderDocId: cleanDocId,
+            paymentMode: 'cash_on_delivery',
+            productAmountFCFA: productCashFCFA,
+            deliveryFeeFCFA: deliveryCashFCFA,
+            totalCollectedFCFA,
+            commissionDueFCFA: confirmedCommissionEnabled ? confirmedCommissionFCFA : 0,
+            commissionRatePercent: confirmedCommissionEnabled ? confirmedCommissionRatePercent : 0,
+            netCourierCashFCFA,
+            currency: 'XOF',
+            isWithdrawableWalletCredit: false,
+            note: `Encaissement espèces Option 1 (${orderDisplayId}) — Produit ${productCashFCFA} F + Livraison ${deliveryCashFCFA} F (aucun crédit électronique retirable)`,
+            createdAt: now,
+            createdAtIso: nowIso,
+          });
+          cashEventRecorded = true;
+
+          courierPatch.cashCollectedTotalFCFA =
+            Math.max(0, Math.round(Number(courierData.cashCollectedTotalFCFA || 0))) + totalCollectedFCFA;
+          courierPatch.cashProductToReturnTotalFCFA =
+            Math.max(0, Math.round(Number(courierData.cashProductToReturnTotalFCFA || 0))) + productCashFCFA;
+          courierPatch.cashDeliveryFeesCollectedTotalFCFA =
+            Math.max(0, Math.round(Number(courierData.cashDeliveryFeesCollectedTotalFCFA || 0))) + deliveryCashFCFA;
+        }
+
+        // OPTIONS 2 & 3 (paid online via SasPay): credit ONLY `courierWalletBalanceFCFA`
+        // + append-only `courier_wallet_transactions` (strictly isolated from vendor wallet & legacy balance).
+        if (isOnlineOrderPaid && hasValidRemunerationSnapshot && !alreadyCredited) {
+          const currentCourierBalance =
+            typeof courierData.courierWalletBalanceFCFA === 'number' && Number.isFinite(courierData.courierWalletBalanceFCFA)
+              ? Math.round(courierData.courierWalletBalanceFCFA)
               : 0;
-          const nextBalance = currentBalance + verifiedEarningFCFA;
-          courierPatch.walletBalanceFCFA = nextBalance;
+          const nextCourierBalance = currentCourierBalance + verifiedEarningFCFA;
+          courierPatch.courierWalletBalanceFCFA = nextCourierBalance;
+          courierWalletBalanceAfterFCFA = nextCourierBalance;
           walletCreditApplied = true;
           walletCreditAmountFCFA = verifiedEarningFCFA;
-          walletBalanceAfterFCFA = nextBalance;
+          walletBalanceAfterFCFA = nextCourierBalance;
 
           tx.set(creditTxRef, {
             id: creditTxId,
             uid: assignedCourierId,
+            walletType: 'courier',
             type: 'delivery_earning',
             direction: 'credit',
             amountFCFA: verifiedEarningFCFA,
             grossDeliveryFeeFCFA: grossFeeFCFA,
             platformCommissionFCFA: confirmedCommissionFCFA,
             platformCommissionRatePercent: confirmedCommissionRatePercent,
-            balanceBefore: currentBalance,
-            balanceAfter: nextBalance,
+            balanceBefore: currentCourierBalance,
+            balanceAfter: nextCourierBalance,
             orderId: orderDisplayId,
             orderDocId: cleanDocId,
-            idempotencyKey: `pod_credit_${cleanDocId}`,
+            idempotencyKey: `pod_courier_credit_${cleanDocId}`,
+            paymentMode: paymentBreakdown.normalizedMode,
+            currency: 'XOF',
             status: 'committed',
-            note:
-              confirmedCommissionFCFA > 0
-                ? `Rémunération nette POD (${orderDisplayId}) — Brut ${grossFeeFCFA} F, Commission ${confirmedCommissionRatePercent}% (-${confirmedCommissionFCFA} F)`
-                : `Rémunération livraison certifiée POD (${orderDisplayId})`,
+            note: confirmedCommissionFCFA > 0
+              ? `Gain livraison net en ligne (${orderDisplayId}) — Brut ${grossFeeFCFA} F, Commission LivraLink déduite ${confirmedCommissionRatePercent}% (-${confirmedCommissionFCFA} F)`
+              : `Gain livraison en ligne certifié POD (${orderDisplayId})`,
             createdAt: now,
             createdAtIso: nowIso,
             updatedAt: now,
           });
         }
 
-        if (isPrepaidWalletMode && confirmedCommissionEnabled && confirmedCommissionFCFA > 0 && !alreadyCredited) {
+        // Option 1 (cash_on_delivery) only: debit prepaid commission wallet or create debt (0 FCFA tolerance).
+        // Option 2 & Option 3 (paid online via SasPay): NEVER create courier commission debt!
+        if (
+          !deductCommissionFromOnlinePayment &&
+          !isOnlineOrder &&
+          isPrepaidWalletMode &&
+          confirmedCommissionEnabled &&
+          confirmedCommissionFCFA > 0 &&
+          !alreadyCashRecorded
+        ) {
           prepaidCommResult = applyPostPodPrepaidCommissionWrites({
             tx,
             db,
@@ -1490,13 +1675,146 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
           Object.assign(courierPatch, prepaidCommResult.courierPatchDelta);
         }
 
+        // Option 3 (full_online paid) when courier and merchant share the SAME UID:
+        // Credit `vendorWalletBalanceFCFA` STRICTLY SEPARATELY from `courierWalletBalanceFCFA`!
+        if (
+          isSameCourierAndMerchant &&
+          paymentBreakdown.vendorPayoutEligible &&
+          isOnlineOrderPaid &&
+          !alreadyVendorCredited
+        ) {
+          const computedVendorNet = Math.max(0, Math.round(Number(paymentBreakdown.itemValueCOD || 0)));
+          if (computedVendorNet > 0) {
+            const currentVendorBal =
+              typeof courierData.vendorWalletBalanceFCFA === 'number' && Number.isFinite(courierData.vendorWalletBalanceFCFA)
+                ? Math.round(courierData.vendorWalletBalanceFCFA)
+                : 0;
+            const nextVendorBal = currentVendorBal + computedVendorNet;
+            courierPatch.vendorWalletBalanceFCFA = nextVendorBal;
+            vendorCreditApplied = true;
+            vendorCreditAmountFCFA = computedVendorNet;
+            vendorWalletBalanceAfterFCFA = nextVendorBal;
+
+            tx.set(vendorCreditTxRef, {
+              id: vendorCreditTxId,
+              uid: merchantIdForConfig,
+              walletType: 'vendor',
+              type: 'vendor_order_earning',
+              direction: 'credit',
+              amountFCFA: computedVendorNet,
+              productAmountFCFA: computedVendorNet,
+              vendorCommissionFCFA: 0,
+              balanceBefore: currentVendorBal,
+              balanceAfter: nextVendorBal,
+              orderId: orderDisplayId,
+              orderDocId: cleanDocId,
+              idempotencyKey: `pod_vendor_credit_${cleanDocId}`,
+              paymentMode: paymentBreakdown.normalizedMode,
+              currency: 'XOF',
+              status: 'committed',
+              note: `Montant produit intégral Option 3 (${orderDisplayId}) — 0% commission vendeur (compartiment vendeur isolé)`,
+              createdAt: now,
+              createdAtIso: nowIso,
+              updatedAt: now,
+            });
+          }
+        }
+
         tx.update(courierUserRef, courierPatch);
+      }
+
+      // Option 3 (full_online paid via SasPay): credit merchant's ISOLATED `vendorWalletBalanceFCFA`
+      if (
+        !isSameCourierAndMerchant &&
+        paymentBreakdown.vendorPayoutEligible &&
+        isOnlineOrderPaid &&
+        merchantIdForConfig &&
+        merchantUserRef &&
+        merchantSnap?.exists &&
+        !alreadyVendorCredited
+      ) {
+        const merchantData = merchantSnap.data() || {};
+        const computedVendorNet = Math.max(0, Math.round(Number(paymentBreakdown.itemValueCOD || 0)));
+        if (computedVendorNet > 0) {
+          const currentMerchantBalance =
+            typeof merchantData.vendorWalletBalanceFCFA === 'number' && Number.isFinite(merchantData.vendorWalletBalanceFCFA)
+              ? Math.round(merchantData.vendorWalletBalanceFCFA)
+              : 0;
+          const nextMerchantBalance = currentMerchantBalance + computedVendorNet;
+          tx.update(merchantUserRef, {
+            vendorWalletBalanceFCFA: nextMerchantBalance,
+            updatedAt: nowIso,
+          });
+          vendorCreditApplied = true;
+          vendorCreditAmountFCFA = computedVendorNet;
+          vendorWalletBalanceAfterFCFA = nextMerchantBalance;
+
+          tx.set(vendorCreditTxRef, {
+            id: vendorCreditTxId,
+            uid: merchantIdForConfig,
+            walletType: 'vendor',
+            type: 'vendor_order_earning',
+            direction: 'credit',
+            amountFCFA: computedVendorNet,
+            productAmountFCFA: computedVendorNet,
+            vendorCommissionFCFA: 0,
+            balanceBefore: currentMerchantBalance,
+            balanceAfter: nextMerchantBalance,
+            orderId: orderDisplayId,
+            orderDocId: cleanDocId,
+            idempotencyKey: `pod_vendor_credit_${cleanDocId}`,
+            paymentMode: paymentBreakdown.normalizedMode,
+            currency: 'XOF',
+            status: 'committed',
+            note: `Montant produit intégral Option 3 (${orderDisplayId}) — 0% commission vendeur (compartiment vendeur isolé)`,
+            createdAt: now,
+            createdAtIso: nowIso,
+            updatedAt: now,
+          });
+        }
+      }
+
+      // Release internal accounting escrow entry on online-paid POD completion:
+      // - Option 3 (full_online): released_to_vendor_ledger
+      // - Option 2 (delivery_fee_online): released_to_courier_ledger (no vendor credit)
+      let escrowReleaseStatus: string | null = null;
+      if (isOnlineOrderPaid && paymentBreakdown.vendorPayoutEligible && escrowSnap?.exists && vendorCreditApplied) {
+        escrowReleaseStatus = 'released_to_vendor_ledger';
+        tx.update(escrowRef, {
+          status: 'released_to_vendor_ledger',
+          escrowStatus: 'released_to_vendor_ledger',
+          releasedAt: now,
+          releasedAtIso: nowIso,
+          releasedToUid: merchantIdForConfig,
+          releasedAmountFCFA: vendorCreditAmountFCFA,
+          vendorCreditTxId,
+          updatedAt: now,
+        });
+      } else if (
+        isOnlineOrderPaid &&
+        paymentBreakdown.normalizedMode === 'delivery_fee_online' &&
+        escrowSnap?.exists &&
+        (walletCreditApplied || alreadyCredited)
+      ) {
+        escrowReleaseStatus = 'released_to_courier_ledger';
+        tx.update(escrowRef, {
+          status: 'released_to_courier_ledger',
+          escrowStatus: 'released_to_courier_ledger',
+          releasedAt: now,
+          releasedAtIso: nowIso,
+          releasedToUid: assignedCourierId || null,
+          releasedAmountFCFA: walletCreditApplied ? walletCreditAmountFCFA : verifiedEarningFCFA,
+          courierCreditTxId: creditTxId,
+          vendorCreditAmountFCFA: 0,
+          updatedAt: now,
+        });
       }
 
       let commissionApplied = false;
       if (
         hasValidRemunerationSnapshot &&
-        !alreadyCredited &&
+        (!isOnlineOrder ? !alreadyCashRecorded : !alreadyCredited) &&
+        (!isOnlineOrder || isOnlineOrderPaid) &&
         confirmedCommissionEnabled &&
         confirmedCommissionFCFA > 0 &&
         !commTxSnap.exists
@@ -1505,21 +1823,25 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         tx.set(commTxRef, {
           id: commTxId,
           uid: 'platform',
+          walletType: 'platform',
           type: 'platform_commission',
           direction: 'credit',
           amountFCFA: confirmedCommissionFCFA,
           grossDeliveryFeeFCFA: grossFeeFCFA,
           ratePercent: confirmedCommissionRatePercent,
           courierUid: assignedCourierId || null,
+          merchantUid: merchantIdForConfig || null,
           orderId: orderDisplayId,
           orderDocId: cleanDocId,
+          paymentMode: paymentBreakdown.normalizedMode,
+          currency: 'XOF',
           idempotencyKey: `pod_commission_${cleanDocId}`,
-          collectionMode: isPrepaidWalletMode ? 'prepaid_wallet' : 'earnings_deduction',
+          collectionMode: deductCommissionFromOnlinePayment ? 'online_deduction' : 'prepaid_wallet',
           settlementStatus: prepaidCommResult.settlementStatus,
           status: 'committed',
-          note: isPrepaidWalletMode
-            ? `Commission plateforme ${confirmedCommissionRatePercent}% via portefeuille prépayé (${orderDisplayId})`
-            : `Commission plateforme ${confirmedCommissionRatePercent}% après confirmation livraison (${orderDisplayId})`,
+          note: deductCommissionFromOnlinePayment
+            ? `Commission plateforme ${confirmedCommissionRatePercent}% déduite du paiement livraison en ligne (${orderDisplayId})`
+            : `Commission plateforme ${confirmedCommissionRatePercent}% via portefeuille prépayé / dette Option 1 (${orderDisplayId})`,
           createdAt: now,
           createdAtIso: nowIso,
           updatedAt: now,
@@ -1553,9 +1875,23 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         commissionAmountFCFA: confirmedCommissionFCFA,
         commissionRatePercent: confirmedCommissionRatePercent,
         commissionEnabled: confirmedCommissionEnabled,
-        commissionCollectionMode: isPrepaidWalletMode ? 'prepaid_wallet' : 'earnings_deduction',
+        commissionCollectionMode: deductCommissionFromOnlinePayment ? 'online_deduction' : 'prepaid_wallet',
         commissionSettlementStatus: prepaidCommResult.settlementStatus,
         ...(prepaidCommResult.debtId ? { commissionDebtId: prepaidCommResult.debtId } : {}),
+        ...(cashEventRecorded ? { cashEventRecorded: true, cashEventId } : {}),
+        ...(vendorCreditApplied
+          ? {
+              vendorCreditApplied: true,
+              vendorCreditTxId,
+              vendorCreditAmountFCFA,
+              vendorCommissionDeductedFCFA: 0,
+              vendorCreditedAt: now,
+              escrowStatus: 'released_to_vendor_ledger',
+            }
+          : alreadyVendorCredited
+          ? { vendorCreditApplied: true, vendorCreditTxId }
+          : {}),
+        ...(escrowReleaseStatus && !vendorCreditApplied ? { escrowStatus: escrowReleaseStatus } : {}),
         ...(walletCreditApplied
           ? {
               walletCreditApplied: true,
@@ -1565,6 +1901,8 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
             }
           : alreadyCredited
           ? { walletCreditApplied: true, walletCreditTxId: creditTxId }
+          : !isOnlineOrder
+          ? { walletCreditApplied: false, walletCreditStatus: 'not_applicable_cash_on_delivery' }
           : !hasValidRemunerationSnapshot
           ? { walletCreditApplied: false, walletCreditStatus: 'skipped_missing_snapshot' }
           : {}),
@@ -1595,8 +1933,12 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
           id: mNotifId,
           senderId: 'system_backend',
           recipientId: deliveryData.merchantId,
-          title: 'Certificat de livraison POD validé',
-          message: `La livraison ${orderDisplayId} a été remise à ${cleanSigner} et certifiée par le serveur.`,
+          title: vendorCreditApplied
+            ? `POD validé — +${vendorCreditAmountFCFA.toLocaleString('fr-FR')} FCFA crédités`
+            : 'Certificat de livraison POD validé',
+          message: vendorCreditApplied
+            ? `La livraison ${orderDisplayId} a été remise à ${cleanSigner}. ${vendorCreditAmountFCFA.toLocaleString('fr-FR')} FCFA (montant produit) sont désormais disponibles dans votre portefeuille vendeur.`
+            : `La livraison ${orderDisplayId} a été remise à ${cleanSigner} et certifiée par le serveur.`,
           type: 'pod_validated',
           orderId: orderDisplayId,
           orderDocId: cleanDocId,
@@ -1637,6 +1979,8 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         statusNote,
         walletCreditApplied,
         walletCreditAmountFCFA,
+        ...(vendorCreditApplied ? { vendorCreditApplied, vendorCreditAmountFCFA, vendorCreditTxId } : {}),
+        ...(typeof vendorWalletBalanceAfterFCFA === 'number' ? { vendorWalletBalanceAfterFCFA } : {}),
         commissionApplied,
         commissionAmountFCFA: confirmedCommissionFCFA,
         commissionRatePercent: confirmedCommissionRatePercent,
@@ -1646,11 +1990,14 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         ...(typeof walletBalanceAfterFCFA === 'number' ? { walletBalanceAfterFCFA } : {}),
         ...(walletCreditApplied ? { walletCreditTxId: creditTxId } : {}),
         ...(commissionApplied ? { commissionTxId: commTxId } : {}),
-        commissionCollectionMode: isPrepaidWalletMode ? 'prepaid_wallet' : 'earnings_deduction',
+        commissionCollectionMode: deductCommissionFromOnlinePayment ? 'online_deduction' : 'prepaid_wallet',
         commissionSettlementStatus: prepaidCommResult.settlementStatus,
         ...(prepaidCommResult.debtId ? { commissionDebtId: prepaidCommResult.debtId } : {}),
         commissionDebitedFromWalletFCFA: prepaidCommResult.debitedFromWalletFCFA,
         commissionDebtCreatedFCFA: prepaidCommResult.debtCreatedFCFA,
+        cashEventRecorded,
+        ...(cashEventRecorded ? { cashEventId } : {}),
+        ...(typeof courierWalletBalanceAfterFCFA === 'number' ? { courierWalletBalanceAfterFCFA } : {}),
         ...(typeof courierReleasedOnline === 'boolean' ? { courierReleasedOnline } : {}),
       };
     });
@@ -1663,24 +2010,42 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
     callerUid: string;
     idempotencyKey: string;
     amount: number;
+    walletType?: 'vendor' | 'courier' | string;
   }): Promise<
-    | { ok: true; idempotencyKey: string; lockedUntil: number; availableBalance: number }
+    | { ok: true; idempotencyKey: string; lockedUntil: number; availableBalance: number; walletType: 'vendor' | 'courier' }
     | {
         ok: false;
         status: number;
+        code?: string;
         error: string;
         alreadyProcessed?: boolean;
         inFlight?: boolean;
         insufficientBalance?: boolean;
         availableBalance?: number;
+        availableSettledFCFA?: number;
+        unsettledTotalFCFA?: number;
       }
   > {
-    const { callerUid, idempotencyKey, amount } = params;
+    const { callerUid, idempotencyKey, amount, walletType: requestedWalletType } = params;
     if (typeof amount !== 'number' || !Number.isInteger(amount) || amount < 1000 || amount > 10_000_000) {
       return {
         ok: false as const,
         status: 400,
+        code: 'INVALID_AMOUNT',
         error: 'Montant de retrait invalide (entier entre 1 000 et 10 000 000 FCFA requis).',
+      };
+    }
+
+    if (
+      requestedWalletType !== undefined &&
+      requestedWalletType !== 'vendor' &&
+      requestedWalletType !== 'courier'
+    ) {
+      return {
+        ok: false as const,
+        status: 400,
+        code: 'INVALID_WALLET_TYPE',
+        error: 'Compartiment portefeuille invalide (vendor ou courier requis).',
       };
     }
 
@@ -1702,6 +2067,7 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         return {
           ok: false as const,
           status: 404,
+          code: 'USER_NOT_FOUND',
           error: 'Compte portefeuille utilisateur introuvable.',
         };
       }
@@ -1715,11 +2081,58 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         return {
           ok: false as const,
           status: 403,
+          code: 'ACCOUNT_SUSPENDED',
           error: 'Compte suspendu ou bloqué : retrait portefeuille refusé.',
         };
       }
 
-      const availableBalance = Number(userData.walletBalanceFCFA ?? 0);
+      if (
+        userData.regularizationBlocked === true ||
+        Number(userData.regularizationDebtFCFA || 0) > 0
+      ) {
+        return {
+          ok: false as const,
+          status: 409,
+          code: 'REGULARIZATION_DEBT_BLOCKED',
+          error: `Retrait bloqué : une dette de régularisation de ${Math.round(Number(userData.regularizationDebtFCFA || 0)).toLocaleString('fr-FR')} FCFA doit d'abord être apurée.`,
+        };
+      }
+
+      // Strictly forbid any fallback to frozen legacy `walletBalanceFCFA` (ANOM-07)
+      let resolvedWalletType: 'vendor' | 'courier' | null =
+        requestedWalletType === 'vendor' || requestedWalletType === 'courier'
+          ? requestedWalletType
+          : userData.role === 'livreur' && typeof userData.courierWalletBalanceFCFA === 'number'
+            ? 'courier'
+            : userData.role === 'vendeur' && typeof userData.vendorWalletBalanceFCFA === 'number'
+              ? 'vendor'
+              : null;
+
+      if (!resolvedWalletType) {
+        return {
+          ok: false as const,
+          status: 409,
+          code: 'LEGACY_WALLET_FROZEN',
+          error: 'Ancien solde portefeuille gelé ou compartiment isolé manquant : retrait impossible sans portefeuille vendeur/livreur actif.',
+        };
+      }
+
+      if (
+        resolvedWalletType === 'courier' &&
+        (userData.commissionBlocked === true || Number(userData.commissionDebtFCFA || 0) > 0)
+      ) {
+        return {
+          ok: false as const,
+          status: 409,
+          code: 'COMMISSION_DEBT_BLOCKED',
+          error: `Retrait livreur bloqué : une dette de commission de ${Math.round(Number(userData.commissionDebtFCFA || 0)).toLocaleString('fr-FR')} FCFA reste ouverte (tolérance 0 FCFA).`,
+        };
+      }
+
+      const targetBalanceField =
+        resolvedWalletType === 'vendor' ? 'vendorWalletBalanceFCFA' : 'courierWalletBalanceFCFA';
+
+      const availableBalance = Number(userData[targetBalanceField] ?? 0);
 
       if (idemSnap.exists) {
         const existing = idemSnap.data() || {};
@@ -1793,12 +2206,34 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         };
       }
 
+      // Check PSP-settled funds BEFORE acquiring lock so UNSETTLED_FUNDS never leaves a stuck lock (ANOM-01)
+      const settledCheck = await checkSettledFundsForPayout(db, {
+        uid: callerUid,
+        walletType: resolvedWalletType,
+        requestedAmountFCFA: amount,
+        tx,
+      });
+      if (!settledCheck.eligible) {
+        return {
+          ok: false as const,
+          status: 409,
+          code: 'UNSETTLED_FUNDS',
+          availableBalance,
+          availableSettledFCFA: settledCheck.availableSettledFCFA,
+          unsettledTotalFCFA: settledCheck.unsettledTotalFCFA,
+          error:
+            settledCheck.reason ||
+            `Retrait refusé : fonds non encore réglés par SasPay (${settledCheck.availableSettledFCFA.toLocaleString('fr-FR')} FCFA réglés disponibles).`,
+        };
+      }
+
       const lockedUntil = now + PAYOUT_LOCK_TTL_MS;
       const cleanKey = String(idempotencyKey).slice(0, 128);
 
       tx.set(idemRef, {
         id: docKeyId,
         uid: callerUid,
+        walletType: resolvedWalletType,
         idempotencyKey: cleanKey,
         amount,
         balanceBefore: availableBalance,
@@ -1810,6 +2245,7 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
 
       tx.set(userLockRef, {
         uid: callerUid,
+        walletType: resolvedWalletType,
         activeDocKeyId: docKeyId,
         idempotencyKey: cleanKey,
         amount,
@@ -1823,6 +2259,7 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         idempotencyKey: cleanKey,
         lockedUntil,
         availableBalance,
+        walletType: resolvedWalletType,
       };
     });
   }
@@ -1846,6 +2283,7 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
     | {
         ok: false;
         status: number;
+        code?: string;
         error: string;
         alreadyProcessed?: boolean;
         inFlight?: boolean;
@@ -1943,9 +2381,18 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
       }
 
       // Exclusive execution lease enforcement for 'processing' and 'uncertain' recoveries
-      if (idemData.status === 'processing' || idemData.status === 'uncertain') {
+      if (idemData.status === 'uncertain') {
+        return {
+          proceed: false as const,
+          status: 409,
+          code: 'UNCERTAIN_REQUIRES_STATUS_CHECK',
+          inFlight: true,
+          error: 'UNCERTAIN_REQUIRES_STATUS_CHECK: Ce retrait est en attente de vérification auprès du prestataire. Aucune nouvelle exécution automatique n’est autorisée afin d’éviter un double virement.',
+        };
+      }
+      if (idemData.status === 'processing') {
         const activeLeaseExpiry = Number(idemData.processingExpiresAt || 0);
-        if (idemData.status === 'processing' && now < activeLeaseExpiry) {
+        if (now < activeLeaseExpiry) {
           return {
             proceed: false as const,
             status: 409,
@@ -1954,50 +2401,13 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
           };
         }
 
-        // Lease expired (abandoned operation) or explicit retry on 'uncertain':
-        // Acquire a NEW exclusive lease atomically inside this transaction WITHOUT double-debiting!
-        const leaseId = crypto.randomBytes(16).toString('hex');
-        const leaseExpiresAt = now + PAYOUT_PROCESSING_LOCK_TTL_MS;
-        const nextAttemptCount = Number(idemData.processingAttemptCount || 1) + 1;
-
-        tx.update(idemRef, {
-          status: 'processing',
-          processingLeaseId: leaseId,
-          processingStartedAt: now,
-          processingExpiresAt: leaseExpiresAt,
-          processingAttemptCount: nextAttemptCount,
-          lastLeaseRecoveredAt: now,
-          updatedAt: now,
-        });
-
-        tx.set(userLockRef, {
-          uid: callerUid,
-          activeDocKeyId: docKeyId,
-          idempotencyKey: String(idempotencyKey).slice(0, 128),
-          amount: expectedAmount,
-          status: 'processing',
-          processingLeaseId: leaseId,
-          lockedUntil: leaseExpiresAt,
-          updatedAt: now,
-        });
-
-        if (wtxSnap.exists) {
-          tx.update(wtxRef, {
-            status: 'processing',
-            note: idemData.status === 'uncertain'
-              ? 'Reprise de vérification prestataire (sans double débit)'
-              : 'Récupération après expiration du bail d\'exécution (sans double débit)',
-            updatedAt: now,
-          });
-        }
-
+        // Expired lease on 'processing': require explicit reconciliation rather than risking duplicate external transfer
         return {
-          proceed: true as const,
-          recovered: true,
-          leaseId,
-          commitAmount: expectedAmount,
-          balanceBefore: Number(idemData.balanceBefore ?? 0),
-          balanceAfter: Number(idemData.balanceAfter ?? 0),
+          proceed: false as const,
+          status: 409,
+          code: 'UNCERTAIN_REQUIRES_STATUS_CHECK',
+          inFlight: true,
+          error: 'UNCERTAIN_REQUIRES_STATUS_CHECK: Le bail d\'exécution a expiré. Vérifiez le statut chez le prestataire ou réconciliez administrativement avant toute reprise.',
         };
       }
 
@@ -2026,17 +2436,70 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         }
       }
 
-      const currentBalance = Number(userSnap.data()?.walletBalanceFCFA ?? 0);
-      if (!Number.isFinite(currentBalance) || currentBalance < expectedAmount) {
+      const releaseLockInTx = (reasonCode: string) => {
         tx.update(idemRef, {
           status: 'failed',
           failedAt: now,
-          providerError: 'INSUFFICIENT_BALANCE_AT_COMMIT',
+          providerError: reasonCode,
           updatedAt: now,
         });
         if (userLockSnap.exists && userLockSnap.data()?.activeDocKeyId === docKeyId) {
           tx.delete(userLockRef);
         }
+      };
+
+      // Strictly forbid legacy wallet fallback inside commitWalletPayout (ANOM-07)
+      if (idemData.walletType !== 'vendor' && idemData.walletType !== 'courier') {
+        releaseLockInTx('LEGACY_WALLET_FROZEN');
+        return {
+          proceed: false as const,
+          status: 409,
+          code: 'LEGACY_WALLET_FROZEN',
+          error: 'Ancien solde portefeuille gelé : confirmation de retrait refusée sans compartiment vendeur/livreur isolé.',
+        };
+      }
+
+      const idemWalletType: 'vendor' | 'courier' = idemData.walletType;
+
+      // Re-check regularization debt inside commit transaction (ANOM-01 / ANOM-07)
+      if (
+        userData.regularizationBlocked === true ||
+        Number(userData.regularizationDebtFCFA || 0) > 0
+      ) {
+        releaseLockInTx('REGULARIZATION_DEBT_BLOCKED');
+        return {
+          proceed: false as const,
+          status: 409,
+          code: 'REGULARIZATION_DEBT_BLOCKED',
+          error: `Retrait bloqué lors de la validation : une dette de régularisation de ${Math.round(Number(userData.regularizationDebtFCFA || 0)).toLocaleString('fr-FR')} FCFA doit d'abord être apurée.`,
+        };
+      }
+
+      // Re-check courier commission debt inside commit transaction (tolerance 0 FCFA)
+      if (
+        idemWalletType === 'courier' &&
+        (userData.commissionBlocked === true || Number(userData.commissionDebtFCFA || 0) > 0)
+      ) {
+        releaseLockInTx('COMMISSION_DEBT_BLOCKED');
+        return {
+          proceed: false as const,
+          status: 409,
+          code: 'COMMISSION_DEBT_BLOCKED',
+          error: `Retrait livreur bloqué lors de la validation : une dette de commission de ${Math.round(Number(userData.commissionDebtFCFA || 0)).toLocaleString('fr-FR')} FCFA reste ouverte.`,
+        };
+      }
+
+      const targetBalanceField =
+        idemWalletType === 'vendor' ? 'vendorWalletBalanceFCFA' : 'courierWalletBalanceFCFA';
+      const targetLedgerCol =
+        idemWalletType === 'vendor'
+          ? FINANCIAL_COLLECTIONS.VENDOR_WALLET_TRANSACTIONS
+          : FINANCIAL_COLLECTIONS.COURIER_WALLET_TRANSACTIONS;
+      const targetWtxRef = db.collection(targetLedgerCol).doc(wtxId);
+
+      const currentBalance = Number(userSnap.data()?.[targetBalanceField] ?? 0);
+      if (!Number.isFinite(currentBalance) || currentBalance < expectedAmount) {
+        releaseLockInTx('INSUFFICIENT_BALANCE_AT_COMMIT');
         return {
           proceed: false as const,
           status: 400,
@@ -2045,17 +2508,37 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         };
       }
 
+      // Re-check PSP-settled funds atomically inside commit transaction (ANOM-01)
+      const settledCheck = await checkSettledFundsForPayout(db, {
+        uid: callerUid,
+        walletType: idemWalletType,
+        requestedAmountFCFA: expectedAmount,
+        tx,
+      });
+      if (!settledCheck.eligible) {
+        releaseLockInTx('UNSETTLED_FUNDS_AT_COMMIT');
+        return {
+          proceed: false as const,
+          status: 409,
+          code: 'UNSETTLED_FUNDS',
+          error:
+            settledCheck.reason ||
+            `Retrait refusé lors de la validation : fonds non rapprochés auprès de SasPay (${settledCheck.availableSettledFCFA.toLocaleString('fr-FR')} FCFA disponibles).`,
+        };
+      }
+
       const balanceAfter = currentBalance - expectedAmount;
       const leaseId = crypto.randomBytes(16).toString('hex');
       const leaseExpiresAt = now + PAYOUT_PROCESSING_LOCK_TTL_MS;
 
       tx.update(userRef, {
-        walletBalanceFCFA: balanceAfter,
+        [targetBalanceField]: balanceAfter,
         updatedAt: now,
       });
 
       tx.update(idemRef, {
         status: 'processing',
+        walletType: idemWalletType,
         processingLeaseId: leaseId,
         processingStartedAt: now,
         processingExpiresAt: leaseExpiresAt,
@@ -2068,6 +2551,7 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
 
       tx.set(userLockRef, {
         uid: callerUid,
+        walletType: idemWalletType,
         activeDocKeyId: docKeyId,
         idempotencyKey: String(idempotencyKey).slice(0, 128),
         amount: expectedAmount,
@@ -2077,30 +2561,33 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         updatedAt: now,
       });
 
-      if (!wtxSnap.exists) {
-        tx.set(wtxRef, {
-          id: wtxId,
-          uid: callerUid,
-          idempotencyDocId: docKeyId,
-          idempotencyKey: String(idempotencyKey).slice(0, 128),
-          type: 'payout_debit',
-          direction: 'debit',
-          amountFCFA: expectedAmount,
-          balanceBefore: currentBalance,
-          balanceAfter,
-          status: 'processing',
-          operator: cleanOperator,
-          payoutPhone: cleanPhone,
-          note: `Retrait Mobile Money (${cleanOperator.toUpperCase()})${cleanPhone ? ` vers ${cleanPhone}` : ''}`,
-          createdAt: now,
-          createdAtIso: new Date(now).toISOString(),
-          updatedAt: now,
-        });
-      }
+      tx.set(targetWtxRef, {
+        id: wtxId,
+        uid: callerUid,
+        walletType: idemWalletType,
+        idempotencyDocId: docKeyId,
+        idempotencyKey: String(idempotencyKey).slice(0, 128),
+        type: 'payout_debit',
+        direction: 'debit',
+        amountFCFA: expectedAmount,
+        balanceBefore: currentBalance,
+        balanceAfter,
+        currency: 'XOF',
+        status: 'processing',
+        operator: cleanOperator,
+        payoutPhone: cleanPhone,
+        note: `Retrait Mobile Money (${cleanOperator.toUpperCase()})${cleanPhone ? ` vers ${cleanPhone}` : ''}`,
+        createdAt: now,
+        createdAtIso: new Date(now).toISOString(),
+        updatedAt: now,
+      });
 
       return {
         proceed: true as const,
         recovered: false,
+        walletType: idemWalletType,
+        targetBalanceField,
+        targetLedgerCol,
         leaseId,
         commitAmount: expectedAmount,
         balanceBefore: currentBalance,
@@ -2112,6 +2599,7 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
       return {
         ok: false as const,
         status: phase1.status,
+        code: phase1.code,
         error: phase1.error,
         alreadyProcessed: phase1.alreadyProcessed,
         inFlight: phase1.inFlight,
@@ -2159,10 +2647,11 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
     // Phase 3: Finalize or compensate atomically, verifying lease ownership (processingLeaseId)
     if (providerRes.outcome === 'succeeded') {
       const finalizeRes = await db.runTransaction(async (tx) => {
+        const targetWtxRef = db.collection(phase1.targetLedgerCol).doc(wtxId);
         const [idemSnap, userLockSnap, wtxSnap] = await Promise.all([
           tx.get(idemRef),
           tx.get(userLockRef),
-          tx.get(wtxRef),
+          tx.get(targetWtxRef),
         ]);
 
         const idemData = idemSnap.data() || {};
@@ -2183,7 +2672,7 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         });
 
         if (wtxSnap.exists) {
-          tx.update(wtxRef, {
+          tx.update(targetWtxRef, {
             status: 'committed',
             providerReference: providerRes.providerReference,
             isSimulatedProvider: Boolean(providerRes.isSimulatedProvider),
@@ -2219,11 +2708,12 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
 
     if (providerRes.outcome === 'failed') {
       const compensateRes = await db.runTransaction(async (tx) => {
-        const [idemSnap, userLockSnap, userSnap, wtxSnap] = await Promise.all([
+        const targetWtxRef = db.collection(phase1.targetLedgerCol).doc(wtxId);
+        const [idemSnap, userLockSnap, userSnap] = await Promise.all([
           tx.get(idemRef),
           tx.get(userLockRef),
           tx.get(userRef),
-          tx.get(wtxRef),
+          tx.get(targetWtxRef),
         ]);
 
         const idemData = idemSnap.data() || {};
@@ -2234,11 +2724,11 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
           return { staleConflict: true as const };
         }
 
-        const currentBal = Number(userSnap.data()?.walletBalanceFCFA ?? 0);
+        const currentBal = Number(userSnap.data()?.[phase1.targetBalanceField] ?? 0);
         const restoredBalance = currentBal + phase1.commitAmount;
 
         tx.update(userRef, {
-          walletBalanceFCFA: restoredBalance,
+          [phase1.targetBalanceField]: restoredBalance,
           updatedAt: doneNow,
         });
 
@@ -2250,14 +2740,25 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
           updatedAt: doneNow,
         });
 
-        if (wtxSnap.exists) {
-          tx.update(wtxRef, {
-            status: 'reversed',
-            balanceAfter: restoredBalance,
-            note: `Échec prestataire (${providerRes.error}) — solde restitué`,
-            updatedAt: doneNow,
-          });
-        }
+        // Strictly append-only reversal credit entry (never overwrite original debit)
+        const revId = `wrev_${docKeyId}`.slice(0, 90);
+        tx.set(db.collection(phase1.targetLedgerCol).doc(revId), {
+          id: revId,
+          uid: callerUid,
+          walletType: phase1.walletType,
+          idempotencyDocId: docKeyId,
+          type: 'payout_reversal_credit',
+          direction: 'credit',
+          amountFCFA: phase1.commitAmount,
+          currency: 'XOF',
+          balanceBefore: currentBal,
+          balanceAfter: restoredBalance,
+          status: 'committed',
+          note: `Échec prestataire (${providerRes.error}) — contre-passation créditée (journal append-only)`,
+          createdAt: doneNow,
+          createdAtIso: new Date(doneNow).toISOString(),
+          updatedAt: doneNow,
+        });
 
         if (userLockSnap.exists && userLockSnap.data()?.activeDocKeyId === docKeyId) {
           tx.delete(userLockRef);
@@ -2285,10 +2786,11 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
 
     // Outcome === 'uncertain': NEVER auto-succeed; hold reserved balance and mark 'uncertain'
     await db.runTransaction(async (tx) => {
+      const targetWtxRef = db.collection(phase1.targetLedgerCol).doc(wtxId);
       const [idemSnap, userLockSnap, wtxSnap] = await Promise.all([
         tx.get(idemRef),
         tx.get(userLockRef),
-        tx.get(wtxRef),
+        tx.get(targetWtxRef),
       ]);
 
       const idemData = idemSnap.data() || {};
@@ -2309,7 +2811,7 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
       });
 
       if (wtxSnap.exists) {
-        tx.update(wtxRef, {
+        tx.update(targetWtxRef, {
           status: 'uncertain_pending_reconciliation',
           note: `Réponse prestataire incertaine : ${providerRes.error}`,
           updatedAt: doneNow,
@@ -2349,16 +2851,38 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
     resolution: 'confirm_succeeded' | 'compensate_failed';
     providerReference?: string;
     reason?: string;
+    manualRegularization?: {
+      targetCompartment: 'vendor' | 'courier' | 'legacy_historical';
+      justification: string;
+    };
   }): Promise<
     | {
         ok: true;
         statusAfter: 'committed' | 'failed';
         restoredBalance?: number;
         providerReference?: string;
+        regularizedFromAnomaly?: boolean;
+        regularizationTargetCompartment?: 'vendor' | 'courier' | 'legacy_historical';
       }
-    | { ok: false; status: number; error: string }
+    | {
+        ok: false;
+        status: number;
+        code?: string;
+        requiresAdminRegularization?: boolean;
+        regularizationProcedure?: string;
+        error: string;
+      }
   > {
-    const { adminUid, adminEmail, targetUid, idempotencyKey, resolution, providerReference, reason } = params;
+    const {
+      adminUid,
+      adminEmail,
+      targetUid,
+      idempotencyKey,
+      resolution,
+      providerReference,
+      reason,
+      manualRegularization,
+    } = params;
     const now = nowFn();
     const docKeyId = getPayoutIdempotencyDocId(targetUid, idempotencyKey);
     const wtxId = `wtx_${docKeyId}`;
@@ -2367,15 +2891,43 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
     const userLockRef = db.collection(COLLECTIONS.PAYOUT_USER_LOCKS).doc(targetUid);
     const userRef = db.collection(COLLECTIONS.USERS).doc(targetUid);
     const wtxRef = db.collection(COLLECTIONS.WALLET_TRANSACTIONS).doc(wtxId);
+    const vendorWtxRef = db.collection(FINANCIAL_COLLECTIONS.VENDOR_WALLET_TRANSACTIONS).doc(wtxId);
+    const courierWtxRef = db.collection(FINANCIAL_COLLECTIONS.COURIER_WALLET_TRANSACTIONS).doc(wtxId);
 
     const cleanReason = String(reason || 'Réconciliation administrative manuelle').trim().slice(0, 256);
+    const cleanRegJustification = String(manualRegularization?.justification || '').trim().slice(0, 300);
 
-    return db.runTransaction(async (tx) => {
-      const [idemSnap, userLockSnap, userSnap, wtxSnap] = await Promise.all([
+    if (manualRegularization) {
+      if (
+        manualRegularization.targetCompartment !== 'vendor' &&
+        manualRegularization.targetCompartment !== 'courier' &&
+        manualRegularization.targetCompartment !== 'legacy_historical'
+      ) {
+        return {
+          ok: false,
+          status: 400,
+          code: 'INVALID_REGULARIZATION_COMPARTMENT',
+          error: 'targetCompartment invalide (attendu : "vendor", "courier" ou "legacy_historical").',
+        };
+      }
+      if (cleanRegJustification.length < 12) {
+        return {
+          ok: false,
+          status: 400,
+          code: 'REGULARIZATION_JUSTIFICATION_REQUIRED',
+          error: 'Une justification administrative détaillée (>= 12 caractères) est requise pour la régularisation.',
+        };
+      }
+    }
+
+    const txResult = await db.runTransaction(async (tx) => {
+      const [idemSnap, userLockSnap, userSnap, wtxSnap, vendorWtxSnap, courierWtxSnap] = await Promise.all([
         tx.get(idemRef),
         tx.get(userLockRef),
         tx.get(userRef),
         tx.get(wtxRef),
+        tx.get(vendorWtxRef),
+        tx.get(courierWtxRef),
       ]);
 
       if (!idemSnap.exists) {
@@ -2403,6 +2955,138 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         };
       }
 
+      const rawReconWalletType = idemData.walletType;
+      const legacyDecision = evaluateLegacyPayoutFallback({
+        rawWalletType: rawReconWalletType,
+        idemData,
+        legacyWtxExists: wtxSnap.exists,
+        legacyWtxData: wtxSnap.exists ? wtxSnap.data() : null,
+      });
+
+      let reconWalletType: 'vendor' | 'courier' | 'legacy';
+      let isLegacyRecon = false;
+      let regularizedFromAnomaly = false;
+      let regularizationArchiveOnly = false;
+      let legacyDecisionReason: string | undefined;
+
+      if (legacyDecision.allowed) {
+        reconWalletType = legacyDecision.walletType;
+        isLegacyRecon = legacyDecision.isLegacy;
+        legacyDecisionReason = legacyDecision.legacyReason;
+        if (manualRegularization) {
+          regularizedFromAnomaly = true;
+          if (manualRegularization.targetCompartment === 'legacy_historical') {
+            regularizationArchiveOnly = true;
+            legacyDecisionReason = 'admin_controlled_legacy_regularization';
+          } else {
+            reconWalletType = manualRegularization.targetCompartment;
+            isLegacyRecon = false;
+          }
+        }
+      } else {
+        if (!manualRegularization) {
+          return {
+            ok: false as const,
+            status: 409,
+            code: legacyDecision.code,
+            anomalyType: legacyDecision.anomalyType,
+            requiresAdminRegularization: true as const,
+            regularizationProcedure: legacyDecision.regularizationProcedure,
+            error: legacyDecision.error,
+          };
+        }
+        if (manualRegularization.targetCompartment === 'legacy_historical') {
+          if (legacyDecision.isRecent) {
+            return {
+              ok: false as const,
+              status: 409,
+              code: 'RECENT_PAYOUT_LEGACY_FORBIDDEN',
+              anomalyType: 'PAYOUT_RECENT_LEGACY_BLOCKED',
+              requiresAdminRegularization: true as const,
+              regularizationProcedure: legacyDecision.regularizationProcedure,
+              error:
+                'Transaction récente : la régularisation vers legacy_historical (ou walletBalanceFCFA) est strictement interdite. Choisissez "vendor" ou "courier".',
+            };
+          }
+          if (legacyDecision.txTimestampMs === null) {
+            return {
+              ok: false as const,
+              status: 409,
+              code: 'AMBIGUOUS_LEGACY_PAYOUT',
+              anomalyType: 'PAYOUT_AMBIGUOUS_LEGACY',
+              requiresAdminRegularization: true as const,
+              regularizationProcedure: legacyDecision.regularizationProcedure,
+              error:
+                'Horodatage du retrait non vérifiable (AMBIGUOUS_LEGACY_PAYOUT) : régularisation vers legacy_historical strictement refusée. Menez une enquête manuelle séparée ou réaffectez vers "vendor" ou "courier" si justifié par le PSP.',
+            };
+          }
+          if (!legacyDecision.hasLegacyLedgerEvidence || !wtxSnap.exists) {
+            return {
+              ok: false as const,
+              status: 409,
+              code: 'AMBIGUOUS_LEGACY_PAYOUT',
+              anomalyType: 'PAYOUT_AMBIGUOUS_LEGACY',
+              requiresAdminRegularization: true as const,
+              regularizationProcedure: legacyDecision.regularizationProcedure,
+              error:
+                'Preuve historique absente de wallet_transactions : régularisation vers legacy_historical strictement refusée. Menez une enquête manuelle séparée ou réaffectez vers "vendor" ou "courier".',
+            };
+          }
+          return {
+            ok: false as const,
+            status: 409,
+            code: 'INVALID_PAYOUT_WALLET_TYPE',
+            anomalyType: 'PAYOUT_WEBHOOK_INVALID_WALLET_TYPE',
+            requiresAdminRegularization: true as const,
+            regularizationProcedure: legacyDecision.regularizationProcedure,
+            error:
+              'Compartiment initial invalide : régularisation vers legacy_historical refusée. Réaffectez vers "vendor" ou "courier".',
+          };
+        }
+        regularizedFromAnomaly = true;
+        reconWalletType = manualRegularization.targetCompartment;
+        isLegacyRecon = false;
+      }
+
+      const reconBalanceField =
+        reconWalletType === 'vendor'
+          ? 'vendorWalletBalanceFCFA'
+          : reconWalletType === 'courier'
+            ? 'courierWalletBalanceFCFA'
+            : 'walletBalanceFCFA';
+      const reconLedgerCol =
+        reconWalletType === 'vendor'
+          ? FINANCIAL_COLLECTIONS.VENDOR_WALLET_TRANSACTIONS
+          : reconWalletType === 'courier'
+            ? FINANCIAL_COLLECTIONS.COURIER_WALLET_TRANSACTIONS
+            : COLLECTIONS.WALLET_TRANSACTIONS;
+      const targetWtxRef =
+        reconWalletType === 'vendor'
+          ? vendorWtxRef
+          : reconWalletType === 'courier'
+            ? courierWtxRef
+            : wtxRef;
+      const targetWtxSnap =
+        reconWalletType === 'vendor'
+          ? vendorWtxSnap
+          : reconWalletType === 'courier'
+            ? courierWtxSnap
+            : wtxSnap;
+      const legacyReconAudit: Record<string, any> = isLegacyRecon
+        ? {
+            legacyFallbackUsed: true,
+            legacyFallbackReason: legacyDecisionReason || 'verified_legacy_wtx_exists',
+          }
+        : {};
+      if (regularizedFromAnomaly && manualRegularization) {
+        legacyReconAudit.regularizedFromAnomaly = true;
+        legacyReconAudit.regularizationTargetCompartment = manualRegularization.targetCompartment;
+        legacyReconAudit.regularizationJustification = cleanRegJustification;
+        legacyReconAudit.regularizedBy = adminUid;
+        legacyReconAudit.regularizedByEmail = adminEmail || '';
+        legacyReconAudit.regularizedAt = now;
+      }
+
       if (resolution === 'confirm_succeeded') {
         if (idemData.status !== 'processing' && idemData.status !== 'uncertain') {
           return {
@@ -2415,7 +3099,9 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         const resolvedRef = String(providerReference || idemData.providerReference || `ADMIN_RECON_${docKeyId.slice(0, 12).toUpperCase()}`).trim().slice(0, 128);
         tx.update(idemRef, {
           status: 'committed',
+          ...(regularizedFromAnomaly ? { walletType: reconWalletType } : {}),
           providerReference: resolvedRef,
+          reconciledLedgerCollection: reconLedgerCol,
           processingExpiresAt: 0,
           reconciledBy: adminUid,
           reconciledByEmail: adminEmail || '',
@@ -2423,14 +3109,16 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
           reconciledAt: now,
           committedAt: now,
           updatedAt: now,
+          ...legacyReconAudit,
         });
 
-        if (wtxSnap.exists) {
-          tx.update(wtxRef, {
+        if (targetWtxSnap.exists) {
+          tx.update(targetWtxRef, {
             status: 'committed',
             providerReference: resolvedRef,
             note: `Réconciliation admin confirmée : ${cleanReason}`,
             updatedAt: now,
+            ...legacyReconAudit,
           });
         }
 
@@ -2442,6 +3130,12 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
           ok: true as const,
           statusAfter: 'committed' as const,
           providerReference: resolvedRef,
+          ...(regularizedFromAnomaly
+            ? {
+                regularizedFromAnomaly: true,
+                regularizationTargetCompartment: manualRegularization?.targetCompartment,
+              }
+            : {}),
         };
       }
 
@@ -2454,16 +3148,71 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         if (!userSnap.exists) {
           return { ok: false as const, status: 404, error: 'Compte utilisateur introuvable pour compensation.' };
         }
-        const currentBal = Number(userSnap.data()?.walletBalanceFCFA ?? 0);
-        restoredBalance = currentBal + reservedAmount;
-        tx.update(userRef, {
-          walletBalanceFCFA: restoredBalance,
-          updatedAt: now,
-        });
+        const isUserLegacyFrozen = userSnap.data()?.legacyWalletFrozen === true;
+        if (isLegacyRecon && isUserLegacyFrozen) {
+          if (!manualRegularization) {
+            return {
+              ok: false as const,
+              status: 409,
+              code: 'LEGACY_WALLET_FROZEN',
+              anomalyType: 'PAYOUT_ADMIN_LEGACY_FROZEN',
+              requiresAdminRegularization: true as const,
+              regularizationProcedure: LEGACY_PAYOUT_REGULARIZATION_PROCEDURE,
+              error:
+                'Ancien solde portefeuille gelé : compensation automatique refusée. Utilisez la procédure de régularisation contrôlée vers vendor/courier ou legacy_historical.',
+            };
+          }
+          if (manualRegularization.targetCompartment === 'legacy_historical') {
+            regularizationArchiveOnly = true;
+            regularizedFromAnomaly = true;
+            legacyReconAudit.regularizedFromAnomaly = true;
+            legacyReconAudit.regularizationTargetCompartment = 'legacy_historical';
+            legacyReconAudit.regularizationJustification = cleanRegJustification;
+            legacyReconAudit.regularizedBy = adminUid;
+            legacyReconAudit.regularizedByEmail = adminEmail || '';
+            legacyReconAudit.regularizedAt = now;
+          }
+        }
+
+        if (regularizationArchiveOnly) {
+          // Restitution sur l'archive legacy sans réactiver walletBalanceFCFA ni dégeler le portefeuille legacy
+          const currentArchiveBal = Number(userSnap.data()?.legacyWalletBalanceFCFA ?? 0);
+          restoredBalance = currentArchiveBal + reservedAmount;
+          tx.update(userRef, {
+            legacyWalletBalanceFCFA: restoredBalance,
+            legacyWalletFrozen: true,
+            updatedAt: now,
+          });
+          const archiveDocId = `leg_reg_${docKeyId}`.slice(0, 90);
+          tx.set(db.collection('legacy_wallet_archives').doc(archiveDocId), {
+            id: archiveDocId,
+            uid: targetUid,
+            idempotencyDocId: docKeyId,
+            type: 'legacy_payout_regularization_archive',
+            amountFCFA: reservedAmount,
+            archiveBalanceAfterFCFA: restoredBalance,
+            justification: cleanRegJustification,
+            reconciledBy: adminUid,
+            reconciledByEmail: adminEmail || '',
+            createdAt: now,
+            createdAtIso: new Date(now).toISOString(),
+          });
+        } else {
+          const currentBal = Number(userSnap.data()?.[reconBalanceField] ?? 0);
+          restoredBalance = currentBal + reservedAmount;
+          tx.update(userRef, {
+            [reconBalanceField]: restoredBalance,
+            updatedAt: now,
+          });
+        }
       }
 
       tx.update(idemRef, {
         status: 'failed',
+        ...(regularizedFromAnomaly && manualRegularization
+          ? { walletType: manualRegularization.targetCompartment === 'legacy_historical' ? 'legacy' : reconWalletType }
+          : {}),
+        reconciledLedgerCollection: regularizationArchiveOnly ? 'legacy_wallet_archives' : reconLedgerCol,
         processingExpiresAt: 0,
         failedAt: now,
         reconciledBy: adminUid,
@@ -2472,14 +3221,28 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         reconciledAt: now,
         providerError: `ADMIN_RECONCILED_FAILED: ${cleanReason}`,
         updatedAt: now,
+        ...legacyReconAudit,
       });
 
-      if (wtxSnap.exists) {
-        tx.update(wtxRef, {
-          status: 'reversed',
+      if (wasDebited) {
+        const revId = `wrev_${docKeyId}`.slice(0, 90);
+        tx.set(db.collection(reconLedgerCol).doc(revId), {
+          id: revId,
+          uid: targetUid,
+          walletType: reconWalletType,
+          idempotencyDocId: docKeyId,
+          relatedPayoutDocId: docKeyId,
+          type: 'payout_reversal_credit',
+          direction: 'credit',
+          amountFCFA: reservedAmount,
+          currency: 'XOF',
           ...(typeof restoredBalance === 'number' ? { balanceAfter: restoredBalance } : {}),
-          note: `Réconciliation admin annulée (${cleanReason}) — solde restitué`,
+          status: 'committed',
+          note: `Réconciliation admin annulée (${cleanReason}) — contre-passation créditée (journal append-only)`,
+          createdAt: now,
+          createdAtIso: new Date(now).toISOString(),
           updatedAt: now,
+          ...legacyReconAudit,
         });
       }
 
@@ -2491,8 +3254,45 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         ok: true as const,
         statusAfter: 'failed' as const,
         restoredBalance,
+        ...(regularizedFromAnomaly
+          ? {
+              regularizedFromAnomaly: true,
+              regularizationTargetCompartment: manualRegularization?.targetCompartment,
+            }
+          : {}),
       };
     });
+
+    if (!txResult.ok && 'anomalyType' in txResult && txResult.anomalyType) {
+      options.onAnomaly?.(txResult.anomalyType, `${txResult.error} (docKeyId=${docKeyId}, targetUid=${targetUid})`);
+      if (typeof (db as any).collection === 'function') {
+        try {
+          await db.collection('financial_anomalies').doc(`anom_payout_${docKeyId}`).set(
+            {
+              id: `anom_payout_${docKeyId}`,
+              category: 'payout_reconciliation',
+              code: txResult.code || 'AMBIGUOUS_LEGACY_PAYOUT',
+              payoutDocId: docKeyId,
+              uid: targetUid,
+              idempotencyKey,
+              source: 'admin_reconcile',
+              error: txResult.error,
+              requiresAdminRegularization: true,
+              regularizationProcedure: txResult.regularizationProcedure || LEGACY_PAYOUT_REGULARIZATION_PROCEDURE,
+              recordedAt: now,
+              recordedAtIso: new Date(now).toISOString(),
+            },
+            { merge: true }
+          );
+        } catch {
+          // Non-fatal anomaly audit log persistence
+        }
+      }
+      const { anomalyType: _omit, ...publicErr } = txResult;
+      return publicErr;
+    }
+
+    return txResult;
   }
 
   async function listPendingWalletPayouts(limit = 50): Promise<Array<Record<string, any>>> {

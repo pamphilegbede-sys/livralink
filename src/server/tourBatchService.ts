@@ -321,6 +321,13 @@ export async function acceptBatchTour(
     if (isCourierBlockedByCommissionDebt(courierData)) {
       throw makeBatchError(403, 'COMMISSION_DEBT_BLOCKED', COMMISSION_DEBT_BLOCK_MESSAGE);
     }
+    if (courierData.regularizationBlocked === true || Number(courierData.regularizationDebtFCFA || 0) > 0) {
+      throw makeBatchError(
+        403,
+        'REGULARIZATION_DEBT_BLOCKED',
+        `Nouvelle tournée bloquée : une dette de régularisation de ${Math.round(Number(courierData.regularizationDebtFCFA || 0)).toLocaleString('fr-FR')} FCFA doit être apurée.`
+      );
+    }
     if (courierData.status === 'hors_ligne') {
       throw makeBatchError(409, 'COURIER_OFFLINE', 'Passez en ligne avant d\'accepter une tournée.');
     }

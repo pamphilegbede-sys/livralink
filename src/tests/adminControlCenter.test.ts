@@ -240,6 +240,7 @@ test('Admin Control Center E2E integration suite (Vendors, Couriers, Pricing, Co
     status: 'actif',
     accountStatus: 'actif',
     walletBalanceFCFA: 5000,
+    vendorWalletBalanceFCFA: 3000,
     isKycVerified: true,
     kycStatus: 'valide',
     createdAt: '2026-10-01T10:00:00.000Z',
@@ -260,6 +261,7 @@ test('Admin Control Center E2E integration suite (Vendors, Couriers, Pricing, Co
     isKycVerified: true,
     kycStatus: 'valide',
     walletBalanceFCFA: 2500,
+    courierWalletBalanceFCFA: 2000,
     createdAt: '2026-10-02T10:00:00.000Z',
   });
 
@@ -295,11 +297,23 @@ test('Admin Control Center E2E integration suite (Vendors, Couriers, Pricing, Co
     itemValueCOD: 10000,
     deliveryFee: 500,
     totalCustomerPayable: 10500,
+    paymentId: 'pay_test_1001',
     paymentStatus: 'paid',
     paidAmountFCFA: 10500,
     paymentCurrency: 'XOF',
-    paymentProvider: 'fedapay',
-    paymentProviderRef: 'FEDA_TEST_1001',
+    paymentProvider: 'saspay',
+    paymentProviderRef: 'SASPAY_TEST_1001',
+    createdAt: '2026-10-05T10:00:00.000Z',
+  });
+
+  db.docs.set('payments/pay_test_1001', {
+    id: 'pay_test_1001',
+    orderDocId: 'order_old_1',
+    status: 'paid',
+    currency: 'XOF',
+    amountFCFA: 10500,
+    provider: 'saspay',
+    providerReference: 'SASPAY_TEST_1001',
     createdAt: '2026-10-05T10:00:00.000Z',
   });
 
@@ -602,12 +616,95 @@ test('Admin Control Center E2E integration suite (Vendors, Couriers, Pricing, Co
   });
 
   await t.test('F. Finance, remboursements idempotents, commandes/litiges & journal d’audit', async () => {
-    const beforeBal = db.docs.get('users/vendor_1')!.walletBalanceFCFA;
+    const officialProofUrl = (refId: string, file = 'preuve.png') =>
+      `https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0654978401.firebasestorage.app/o/refund_proofs%2F${refId}%2F${file}?alt=media&token=tok`;
+    const beforeLegacyVendorBal = db.docs.get('users/vendor_1')!.walletBalanceFCFA;
+    const beforeLegacyCourierBal = db.docs.get('users/courier_1')!.walletBalanceFCFA;
+    const beforeVendorBal = db.docs.get('users/vendor_1')!.vendorWalletBalanceFCFA;
+    const beforeCourierBal = db.docs.get('users/courier_1')!.courierWalletBalanceFCFA;
+
+    // 1. Missing or invalid externalRefundRef must be rejected (400 EXTERNAL_REF_REQUIRED)
+    const missingRefRes = await fetch(`${baseUrl}/api/admin/refunds`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer super-tok' },
+      body: JSON.stringify({
+        targetUid: 'vendor_1',
+        orderId: 'order_old_1',
+        amountFCFA: 1500,
+        reason: 'Compensation retard avéré',
+        proofUrl: officialProofUrl('ref_bad_ext_1'),
+        idempotencyKey: 'ref_bad_ext_1',
+      }),
+    });
+    assert.equal(missingRefRes.status, 400);
+    assert.equal((await missingRefRes.json()).code, 'EXTERNAL_REF_REQUIRED');
+
+    const shortRefRes = await fetch(`${baseUrl}/api/admin/refunds`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer super-tok' },
+      body: JSON.stringify({
+        targetUid: 'vendor_1',
+        orderId: 'order_old_1',
+        amountFCFA: 1500,
+        reason: 'Compensation retard avéré',
+        externalRefundRef: 'ab',
+        proofUrl: officialProofUrl('ref_bad_ext_2'),
+        idempotencyKey: 'ref_bad_ext_2',
+      }),
+    });
+    assert.equal(shortRefRes.status, 400);
+    assert.equal((await shortRefRes.json()).code, 'EXTERNAL_REF_REQUIRED');
+
+    // 2. Missing or unauthorized Storage proofUrl must be rejected (400 REFUND_PROOF_REQUIRED)
+    for (const badProof of [
+      '',
+      '/api/refunds/proof/fake.png',
+      'https://firebasestorage.googleapis.com/v0/b/evil-bucket.appspot.com/o/refund_proofs%2Fr1%2Fproof.png?alt=media',
+      'https://example.com/refund_proofs/r1/proof.png',
+    ]) {
+      const badProofRes = await fetch(`${baseUrl}/api/admin/refunds`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer super-tok' },
+        body: JSON.stringify({
+          targetUid: 'vendor_1',
+          orderId: 'order_old_1',
+          amountFCFA: 1500,
+          reason: 'Compensation retard avéré',
+          externalRefundRef: 'SASPAY_REF_BAD_PROOF',
+          proofUrl: badProof,
+          idempotencyKey: 'ref_bad_proof_1',
+        }),
+      });
+      assert.equal(badProofRes.status, 400, `Expected 400 for bad proof: ${badProof}`);
+      assert.equal((await badProofRes.json()).code, 'REFUND_PROOF_REQUIRED');
+    }
+
+    // 3. Non-admin roles must remain denied on POST /api/admin/refunds
+    for (const tok of ['vendor-tok', 'courier-tok', 'client-tok', 'support-tok']) {
+      const deniedRes = await fetch(`${baseUrl}/api/admin/refunds`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` },
+        body: JSON.stringify({
+          targetUid: 'vendor_1',
+          orderId: 'order_old_1',
+          amountFCFA: 1500,
+          reason: 'Tentative non autorisée',
+          externalRefundRef: 'SASPAY_REF_DENIED_1',
+          proofUrl: officialProofUrl('ref_denied_1'),
+          idempotencyKey: 'ref_denied_1',
+        }),
+      });
+      assert.equal(deniedRes.status, 403, `Expected 403 for token ${tok}`);
+    }
+
+    // 4. Valid partial pre-POD refund succeeds (201) without touching legacy walletBalanceFCFA
     const refundPayload = {
       targetUid: 'vendor_1',
-      orderId: '#LL-1001',
+      orderId: 'order_old_1',
       amountFCFA: 1500,
       reason: 'Compensation retard avéré',
+      externalRefundRef: 'SASPAY_REF_TEST_1001',
+      proofUrl: officialProofUrl('ref_idem_test_001'),
       idempotencyKey: 'ref_idem_test_001',
     };
 
@@ -619,9 +716,17 @@ test('Admin Control Center E2E integration suite (Vendors, Couriers, Pricing, Co
     assert.equal(ref1.status, 201);
     const ref1Body = await ref1.json();
     assert.equal(ref1Body.duplicate, false);
-    assert.equal(db.docs.get('users/vendor_1')!.walletBalanceFCFA, beforeBal + 1500);
+    assert.equal(ref1Body.refund.status, 'completed');
+    assert.equal(db.docs.get('deliveries/order_old_1')!.refundedAmountFCFA, 1500);
+    assert.equal(db.docs.get('deliveries/order_old_1')!.paymentStatus, 'partially_refunded');
+    assert.equal(db.docs.get('deliveries/order_old_1')!.refundLock, false);
+    // Legacy wallets remain strictly frozen; pre-POD refund does NOT credit wallets
+    assert.equal(db.docs.get('users/vendor_1')!.walletBalanceFCFA, beforeLegacyVendorBal);
+    assert.equal(db.docs.get('users/vendor_1')!.vendorWalletBalanceFCFA, beforeVendorBal);
+    assert.equal(db.docs.get('users/courier_1')!.walletBalanceFCFA, beforeLegacyCourierBal);
+    assert.equal(db.docs.get('users/courier_1')!.courierWalletBalanceFCFA, beforeCourierBal);
 
-    // Duplicate retry with identical idempotencyKey must NOT double credit
+    // 5. Duplicate retry with identical idempotencyKey must NOT double refund (200 duplicate: true)
     const ref2 = await fetch(`${baseUrl}/api/admin/refunds`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer super-tok' },
@@ -630,7 +735,158 @@ test('Admin Control Center E2E integration suite (Vendors, Couriers, Pricing, Co
     assert.equal(ref2.status, 200);
     const ref2Body = await ref2.json();
     assert.equal(ref2Body.duplicate, true);
-    assert.equal(db.docs.get('users/vendor_1')!.walletBalanceFCFA, beforeBal + 1500);
+    assert.equal(db.docs.get('deliveries/order_old_1')!.refundedAmountFCFA, 1500);
+
+    // Reusing the same externalRefundRef under a different idempotencyKey must be rejected (409)
+    const dupExtRes = await fetch(`${baseUrl}/api/admin/refunds`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer super-tok' },
+      body: JSON.stringify({
+        ...refundPayload,
+        idempotencyKey: 'ref_idem_test_001_other_key',
+      }),
+    });
+    assert.equal(dupExtRes.status, 409);
+    assert.equal((await dupExtRes.json()).code, 'DUPLICATE_EXTERNAL_REFUND_REF');
+    assert.equal(db.docs.get('deliveries/order_old_1')!.refundedAmountFCFA, 1500);
+
+    // 6. Post-POD full refund: isolated append-only reversals, regularization debt on vendor shortfall, legacy untouched
+    db.docs.set('deliveries/order_pod_3', {
+      id: '#LL-1003',
+      merchantId: 'vendor_1',
+      courierId: 'courier_1',
+      status: 'livree',
+      customerPaymentMode: 'full_online',
+      paymentId: 'pay_pod_3',
+      paymentStatus: 'paid',
+      paidAmountFCFA: 10000,
+      paymentCurrency: 'XOF',
+      paymentProvider: 'saspay',
+      paymentProviderRef: 'SASPAY_POD_3',
+      vendorCreditApplied: true,
+      vendorCreditAmountFCFA: 8000,
+      walletCreditApplied: true,
+      walletCreditAmountFCFA: 1900,
+      createdAt: '2026-10-07T10:00:00.000Z',
+    });
+    db.docs.set('payments/pay_pod_3', {
+      id: 'pay_pod_3',
+      orderDocId: 'order_pod_3',
+      status: 'paid',
+      currency: 'XOF',
+      amountFCFA: 10000,
+      provider: 'saspay',
+      providerReference: 'SASPAY_POD_3',
+      createdAt: '2026-10-07T10:00:00.000Z',
+    });
+    db.docs.set('order_escrow_ledger/esc_order_pod_3', {
+      id: 'esc_order_pod_3',
+      orderDocId: 'order_pod_3',
+      status: 'released_to_vendor_ledger',
+      amountFCFA: 10000,
+    });
+
+    const podRefundRes = await fetch(`${baseUrl}/api/admin/refunds`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer super-tok' },
+      body: JSON.stringify({
+        targetUid: 'vendor_1',
+        orderId: 'order_pod_3',
+        amountFCFA: 10000,
+        reason: 'Retour client certifié après POD',
+        externalRefundRef: 'SASPAY_REF_POD_3',
+        proofUrl: officialProofUrl('ref_pod_full_003'),
+        idempotencyKey: 'ref_pod_full_003',
+      }),
+    });
+    assert.equal(podRefundRes.status, 201);
+    const podRefundBody = await podRefundRes.json();
+    assert.equal(podRefundBody.duplicate, false);
+
+    // Vendor had 3000 FCFA available vs 8000 reversal -> debit 3000, debt 5000, blocked
+    const vendorAfter = db.docs.get('users/vendor_1')!;
+    assert.equal(vendorAfter.vendorWalletBalanceFCFA, 0);
+    assert.equal(vendorAfter.regularizationDebtFCFA, 5000);
+    assert.equal(vendorAfter.regularizationBlocked, true);
+    assert.equal(vendorAfter.walletBalanceFCFA, beforeLegacyVendorBal);
+    assert.equal(db.docs.get('vendor_wallet_transactions/vwt_rev_ref_pod_full_003')!.amountFCFA, 3000);
+    assert.equal(db.docs.get('vendor_wallet_transactions/vwt_rev_ref_pod_full_003')!.direction, 'debit');
+    assert.equal(db.docs.get('regularization_debts/reg_v_ref_pod_full_003')!.amountFCFA, 5000);
+
+    // Courier had 2000 FCFA available vs 1900 reversal -> debit 1900, remaining 100, no debt
+    const courierAfter = db.docs.get('users/courier_1')!;
+    assert.equal(courierAfter.courierWalletBalanceFCFA, 100);
+    assert.equal(courierAfter.regularizationDebtFCFA ?? 0, 0);
+    assert.equal(courierAfter.regularizationBlocked ?? false, false);
+    assert.equal(courierAfter.walletBalanceFCFA, beforeLegacyCourierBal);
+    assert.equal(db.docs.get('courier_wallet_transactions/crwt_rev_ref_pod_full_003')!.amountFCFA, 1900);
+    assert.equal(db.docs.get('courier_wallet_transactions/crwt_rev_ref_pod_full_003')!.direction, 'debit');
+
+    // Platform commission reversal recorded in platform_ledger, escrow reversed, zero legacy wallet_transactions
+    assert.equal(db.docs.get('platform_ledger/pl_rev_ref_pod_full_003')!.type, 'commission_reversal');
+    assert.equal(db.docs.get('platform_ledger/pl_rev_ref_pod_full_003')!.amountFCFA, 100);
+    assert.equal(db.docs.get('order_escrow_ledger/esc_order_pod_3')!.status, 'reversed');
+    const legacyTxKeys = Array.from(db.docs.keys()).filter((k) => k.startsWith('wallet_transactions/'));
+    assert.equal(legacyTxKeys.length, 0);
+
+    // 7. Concurrent full refunds with distinct keys & distinct external refs cannot double reverse
+    db.docs.set('deliveries/order_race_4', {
+      id: '#LL-1004',
+      merchantId: 'vendor_1',
+      courierId: 'courier_1',
+      status: 'en_attente',
+      customerPaymentMode: 'full_online',
+      paymentId: 'pay_race_4',
+      paymentStatus: 'paid',
+      paidAmountFCFA: 5000,
+      paymentCurrency: 'XOF',
+      paymentProvider: 'saspay',
+      paymentProviderRef: 'SASPAY_RACE_4',
+      createdAt: '2026-10-08T10:00:00.000Z',
+    });
+    db.docs.set('payments/pay_race_4', {
+      id: 'pay_race_4',
+      orderDocId: 'order_race_4',
+      status: 'paid',
+      currency: 'XOF',
+      amountFCFA: 5000,
+      provider: 'saspay',
+      providerReference: 'SASPAY_RACE_4',
+      createdAt: '2026-10-08T10:00:00.000Z',
+    });
+
+    const [raceA, raceB] = await Promise.all([
+      fetch(`${baseUrl}/api/admin/refunds`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer super-tok' },
+        body: JSON.stringify({
+          targetUid: 'vendor_1',
+          orderId: 'order_race_4',
+          amountFCFA: 5000,
+          reason: 'Remboursement concurrent A',
+          externalRefundRef: 'SASPAY_RACE_REF_A',
+          proofUrl: officialProofUrl('ref_race_a'),
+          idempotencyKey: 'ref_race_a',
+        }),
+      }),
+      fetch(`${baseUrl}/api/admin/refunds`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer super-tok' },
+        body: JSON.stringify({
+          targetUid: 'vendor_1',
+          orderId: 'order_race_4',
+          amountFCFA: 5000,
+          reason: 'Remboursement concurrent B',
+          externalRefundRef: 'SASPAY_RACE_REF_B',
+          proofUrl: officialProofUrl('ref_race_b'),
+          idempotencyKey: 'ref_race_b',
+        }),
+      }),
+    ]);
+    const statuses = [raceA.status, raceB.status].sort((a, b) => a - b);
+    assert.deepEqual(statuses, [201, 409]);
+    assert.equal(db.docs.get('deliveries/order_race_4')!.refundedAmountFCFA, 5000);
+    assert.equal(db.docs.get('deliveries/order_race_4')!.refundStatus, 'refunded');
 
     // Cancel order with mandatory reason
     const cancelRes = await fetch(`${baseUrl}/api/admin/deliveries/order_old_1/cancel`, {

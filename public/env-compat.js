@@ -64,40 +64,49 @@
   };
 
   try {
-    var originalFetch = typeof window.fetch === 'function' ? window.fetch.bind(window) : null;
+    var originalFetch = typeof window.fetch === 'function' ? window.fetch.bind(window) : (typeof fetch === 'function' ? fetch.bind(window) : null);
     var customFetch = originalFetch;
-    var ownFetchDesc = Object.getOwnPropertyDescriptor(window, 'fetch');
-    if (!ownFetchDesc || ownFetchDesc.configurable) {
+    
+    try {
       Object.defineProperty(window, 'fetch', {
         get: function () {
           return typeof customFetch === 'function' ? customFetch : originalFetch;
         },
         set: function (fn) {
-          if (typeof fn === 'function') {
-            customFetch = fn;
-          }
+          try {
+            if (typeof fn === 'function') {
+              customFetch = fn;
+            }
+          } catch (e) {}
         },
         configurable: true,
         enumerable: true,
       });
-    }
+    } catch (winFetchErr) {}
+
     if (typeof Window !== 'undefined' && Window.prototype) {
-      var protoFetchDesc = Object.getOwnPropertyDescriptor(Window.prototype, 'fetch');
-      if (protoFetchDesc && protoFetchDesc.get && !protoFetchDesc.set && protoFetchDesc.configurable) {
-        var protoGetter = protoFetchDesc.get;
+      try {
+        var protoFetchDesc = Object.getOwnPropertyDescriptor(Window.prototype, 'fetch');
+        var protoGetter = protoFetchDesc && protoFetchDesc.get ? protoFetchDesc.get : null;
         Object.defineProperty(Window.prototype, 'fetch', {
           get: function () {
-            return typeof customFetch === 'function' ? customFetch : protoGetter.call(this);
-          },
-          set: function (fn) {
-            if (typeof fn === 'function') {
-              customFetch = fn;
+            try {
+              return typeof customFetch === 'function' ? customFetch : (protoGetter ? protoGetter.call(this) : originalFetch);
+            } catch (err) {
+              return originalFetch;
             }
           },
+          set: function (fn) {
+            try {
+              if (typeof fn === 'function') {
+                customFetch = fn;
+              }
+            } catch (e) {}
+          },
           configurable: true,
-          enumerable: protoFetchDesc.enumerable !== false,
+          enumerable: protoFetchDesc ? protoFetchDesc.enumerable !== false : true,
         });
-      }
+      } catch (protoFetchErr) {}
     }
   } catch (e) {
     // Ignore if property is locked by browser environment

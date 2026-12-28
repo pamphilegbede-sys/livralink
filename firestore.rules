@@ -266,7 +266,7 @@ service cloud.firestore {
              (!('paymentStatus' in data) || data.paymentStatus in ['unpaid', 'pending', 'paid', 'failed', 'partially_refunded', 'refunded']) &&
              (!('paidAmountFCFA' in data) || (data.paidAmountFCFA is number && data.paidAmountFCFA >= 0)) &&
              (!('paymentCurrency' in data) || data.paymentCurrency == 'XOF') &&
-             (!('refundStatus' in data) || data.refundStatus in ['none', 'partial', 'refunded']) &&
+             (!('refundStatus' in data) || data.refundStatus in ['none', 'requested', 'pending_manual', 'partial', 'refunded', 'completed', 'failed']) &&
              (!('refundedAmountFCFA' in data) || (data.refundedAmountFCFA is number && data.refundedAmountFCFA >= 0));
     }
 
@@ -376,6 +376,13 @@ service cloud.firestore {
       return isOwner(userId) &&
              oldData.get('role', '') != 'admin' &&
              !('walletBalanceFCFA' in affected) &&
+             !affected.hasAny([
+               'walletBalanceFCFA', 'vendorWalletBalanceFCFA', 'courierWalletBalanceFCFA',
+               'legacyWalletBalanceFCFA', 'legacyWalletFrozen', 'legacyWalletFrozenAt', 'legacyWalletReconciliationStatus',
+               'commissionWalletBalanceFCFA', 'commissionDebtFCFA', 'commissionBlocked',
+               'regularizationDebtFCFA', 'regularizationBlocked',
+               'cashCollectedTotalFCFA', 'cashProductToReturnTotalFCFA', 'cashDeliveryFeesCollectedTotalFCFA'
+             ]) &&
              affected.hasOnly([
                'uid', 'email', 'role', 'fullName', 'phone', 'channel', 'avatarUrl',
                'storeName', 'storeCommune', 'storeAddress', 'storeCoordinates',
@@ -496,11 +503,13 @@ service cloud.firestore {
       let oldStatus = oldData.get('status', '');
       let nc = newData.get('courier', null);
       return (
-        // KYC-verified courier without unpaid commission debt claiming an unassigned pending delivery (open or targeted to this courier)
+        // KYC-verified courier without unpaid commission or regularization debt claiming an unassigned pending delivery (open or targeted to this courier)
         (
           oldStatus == 'en_attente' &&
           u.get('commissionBlocked', false) != true &&
           u.get('commissionDebtFCFA', 0) <= 0 &&
+          u.get('regularizationBlocked', false) != true &&
+          u.get('regularizationDebtFCFA', 0) <= 0 &&
           noCourierAssigned(oldData) &&
           (oldData.get('targetCourierId', '') in ['', null] || oldData.targetCourierId == request.auth.uid) &&
           newData.status in ['assignee', 'acceptee'] &&
@@ -621,6 +630,11 @@ service cloud.firestore {
                       'pricingSnapshot', 'remunerationSnapshot', 'commissionSnapshot',
                       'commissionApplied', 'commissionAmountFCFA', 'commissionRatePercent', 'commissionEnabled',
                       'walletCreditApplied', 'walletCreditAmountFCFA', 'walletCreditTxId',
+                      'vendorCreditApplied', 'vendorCreditAmountFCFA', 'vendorCreditTxId',
+                      'cashEventRecorded', 'cashEventId',
+                      'escrowStatus', 'settlementStatus', 'settlementBatchId', 'settledAt',
+                      'customerPaymentMode', 'onlinePayableFCFA', 'cashToCollectByCourierFCFA', 'productPaidExternally',
+                      'commissionCollectionMode',
                       'podData', 'deliveredAt',
                       'paymentStatus', 'paidAt', 'paidAtIso', 'paidAmountFCFA',
                       'paymentCurrency', 'paymentProvider', 'paymentProviderRef', 'paymentId',
@@ -1056,6 +1070,63 @@ service cloud.firestore {
         isAdminFast() ||
         resource.data.ownerUid == request.auth.uid
       );
+      allow create, update, delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 11. Segregated Financial Compartments (8 compartments — Admin SDK writes only)
+    // -------------------------------------------------------------------------
+    match /vendor_wallet_transactions/{txId} {
+      allow get, list: if hasVerifiedEmail() && (resource.data.uid == request.auth.uid || isAdminFast());
+      allow create, update, delete: if false;
+    }
+
+    match /courier_wallet_transactions/{txId} {
+      allow get, list: if hasVerifiedEmail() && (resource.data.uid == request.auth.uid || isAdminFast());
+      allow create, update, delete: if false;
+    }
+
+    match /courier_cash_events/{eventId} {
+      allow get, list: if hasVerifiedEmail() && (resource.data.courierId == request.auth.uid || isAdminFast());
+      allow create, update, delete: if false;
+    }
+
+    match /platform_ledger/{entryId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /order_escrow_ledger/{escrowId} {
+      allow get, list: if hasVerifiedEmail() && (resource.data.merchantId == request.auth.uid || isAdminFast());
+      allow create, update, delete: if false;
+    }
+
+    match /psp_settlement_tracking/{entryId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /payout_settlement_batches/{batchId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /refund_external_refs/{refId} {
+      allow read, write: if false;
+    }
+
+    match /regularization_debts/{debtId} {
+      allow get, list: if hasVerifiedEmail() && (
+        resource.data.uid == request.auth.uid ||
+        resource.data.userId == request.auth.uid ||
+        isAdminFast()
+      );
+      allow create, update, delete: if false;
+    }
+
+    match /legacy_wallet_archives/{uid} {
+      allow get: if hasVerifiedEmail() && (isOwner(uid) || isAdminFast());
+      allow list: if isAdmin();
       allow create, update, delete: if false;
     }
   }

@@ -15,6 +15,7 @@ export interface CompletePodResponsePayload {
   walletCreditApplied?: boolean;
   walletCreditAmountFCFA?: number;
   walletBalanceAfterFCFA?: number;
+  courierWalletBalanceAfterFCFA?: number;
   courierReleasedOnline?: boolean;
   deliveredAt?: number;
 }
@@ -628,14 +629,21 @@ export async function executeDeliveryStatusSync(
         prev && prev.id === orderId ? applyStatusPatchToOrder(prev, 'livree', note, data) : prev
       );
 
+      const nextCourierWalletBalance =
+        typeof data.courierWalletBalanceAfterFCFA === 'number'
+          ? data.courierWalletBalanceAfterFCFA
+          : typeof data.walletBalanceAfterFCFA === 'number'
+            ? data.walletBalanceAfterFCFA
+            : undefined;
+
       if (targetCourierId) {
         setCouriers((prev) =>
           prev.map((c) =>
             c.id === targetCourierId
               ? {
                   ...c,
-                  ...(typeof data.walletBalanceAfterFCFA === 'number'
-                    ? { walletBalanceFCFA: data.walletBalanceAfterFCFA }
+                  ...(typeof nextCourierWalletBalance === 'number'
+                    ? { courierWalletBalanceFCFA: nextCourierWalletBalance }
                     : {}),
                   totalDeliveries: (c.totalDeliveries || 0) + 1,
                   completedDeliveries: (c.completedDeliveries ?? c.totalDeliveries ?? 0) + 1,
@@ -648,9 +656,9 @@ export async function executeDeliveryStatusSync(
         );
 
         if (currentUserProfileUid && currentUserProfileUid === targetCourierId) {
-          if (typeof data.walletBalanceAfterFCFA === 'number' && setUserProfile) {
+          if (typeof nextCourierWalletBalance === 'number' && setUserProfile) {
             setUserProfile((prev) =>
-              prev ? { ...prev, walletBalanceFCFA: data.walletBalanceAfterFCFA } : prev
+              prev ? { ...prev, courierWalletBalanceFCFA: nextCourierWalletBalance } : prev
             );
           }
           if (data.courierReleasedOnline === true && setCourierSettings) {

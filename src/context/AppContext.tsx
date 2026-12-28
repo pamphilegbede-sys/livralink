@@ -186,6 +186,7 @@ export type AdminTab =
   | 'disputes'
   | 'pricing'
   | 'finance'
+  | 'saspay'
   | 'features'
   | 'email_settings'
   | 'email_templates'
@@ -339,7 +340,20 @@ interface AppContextType {
   deleteCourier: (id: string) => void;
   toggleCourierStatus: (id: string) => void;
   creditCourierWallet: (id: string, amount: number, note?: string) => void;
-  adjustCourierWallet: (id: string, amount: number, type: 'credit' | 'debit', note?: string) => void;
+  adjustCourierWallet: (
+    id: string,
+    amount: number,
+    type: 'credit' | 'debit',
+    note?: string,
+    idempotencyKey?: string
+  ) => Promise<{
+    ok: boolean;
+    balanceAfter?: number;
+    duplicate?: boolean;
+    txId?: string;
+    walletType?: 'courier';
+    error?: string;
+  }>;
   
   addMerchant: (newMerchant: Partial<Merchant>) => void;
   updateMerchant: (id: string, updates: Partial<Merchant>) => void;
@@ -770,7 +784,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     distanceKm: 1.0,
     etaMinutes: 10,
     status: 'hors_ligne',
-    walletBalanceFCFA: 0,
+    courierWalletBalanceFCFA: 0,
     priceFCFA: 100,
     commissionFCFA: 0,
     netEarningFCFA: 100,
@@ -4283,7 +4297,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       itemFormat: newOrderData.itemFormat || 'M',
       isFragile: Boolean(newOrderData.isFragile),
       itemValueCOD: typeof newOrderData.itemValueCOD === 'number' ? Math.round(newOrderData.itemValueCOD) : 0,
-      customerPaymentMode: newOrderData.customerPaymentMode === 'online' ? 'online' : 'cash_on_delivery',
+      customerPaymentMode:
+        newOrderData.customerPaymentMode === 'delivery_fee_online'
+          ? 'delivery_fee_online'
+          : newOrderData.customerPaymentMode === 'full_online' || newOrderData.customerPaymentMode === 'online'
+            ? 'full_online'
+            : 'cash_on_delivery',
       deliveryType: requestedDeliveryType,
       vehicleCategory: requestedVehicleCategory,
       ...(featureFlags.allowPromotions !== false && newOrderData.promoCode?.trim()
@@ -4545,7 +4564,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           distanceKm: 0.9,
           etaMinutes: 5,
           status: 'en_course',
-          walletBalanceFCFA: 0,
+          courierWalletBalanceFCFA: 0,
           priceFCFA: 100,
           commissionFCFA: 0,
           netEarningFCFA: 100,
@@ -5385,6 +5404,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       commissionSnapshot?: DeliveryOrder['commissionSnapshot'];
       remunerationSnapshot?: DeliveryOrder['remunerationSnapshot'];
       walletBalanceAfterFCFA?: number;
+      courierWalletBalanceAfterFCFA?: number;
+      commissionWalletBalanceAfterFCFA?: number;
+      commissionDebtAfterFCFA?: number;
       courierReleasedOnline?: boolean;
     } | null = null;
     let resolvedStatusNote = isTriFactorObject
@@ -5463,6 +5485,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           remunerationSnapshot: data.remunerationSnapshot,
           walletBalanceAfterFCFA:
             typeof data.walletBalanceAfterFCFA === 'number' ? data.walletBalanceAfterFCFA : undefined,
+          courierWalletBalanceAfterFCFA:
+            typeof data.courierWalletBalanceAfterFCFA === 'number'
+              ? data.courierWalletBalanceAfterFCFA
+              : undefined,
+          commissionWalletBalanceAfterFCFA:
+            typeof data.commissionWalletBalanceAfterFCFA === 'number'
+              ? data.commissionWalletBalanceAfterFCFA
+              : undefined,
+          commissionDebtAfterFCFA:
+            typeof data.commissionDebtAfterFCFA === 'number'
+              ? data.commissionDebtAfterFCFA
+              : undefined,
           courierReleasedOnline:
             typeof data.courierReleasedOnline === 'boolean' ? data.courierReleasedOnline : undefined,
         };
@@ -5573,16 +5607,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (
       assignedCourierId &&
       serverCompletePodPayload &&
-      (typeof serverCompletePodPayload.walletBalanceAfterFCFA === 'number' ||
+      (typeof serverCompletePodPayload.courierWalletBalanceAfterFCFA === 'number' ||
+        typeof serverCompletePodPayload.walletBalanceAfterFCFA === 'number' ||
+        typeof serverCompletePodPayload.commissionDebtAfterFCFA === 'number' ||
+        typeof serverCompletePodPayload.commissionWalletBalanceAfterFCFA === 'number' ||
         serverCompletePodPayload.courierReleasedOnline)
     ) {
+      const nextCourierBal =
+        typeof serverCompletePodPayload.courierWalletBalanceAfterFCFA === 'number'
+          ? serverCompletePodPayload.courierWalletBalanceAfterFCFA
+          : undefined;
+      const nextCommBal =
+        typeof serverCompletePodPayload.commissionWalletBalanceAfterFCFA === 'number'
+          ? serverCompletePodPayload.commissionWalletBalanceAfterFCFA
+          : undefined;
+      const nextCommDebt =
+        typeof serverCompletePodPayload.commissionDebtAfterFCFA === 'number'
+          ? serverCompletePodPayload.commissionDebtAfterFCFA
+          : undefined;
+
       setCouriers(prev =>
         prev.map(c => {
           if (c.id !== assignedCourierId) return c;
           return {
             ...c,
-            ...(typeof serverCompletePodPayload?.walletBalanceAfterFCFA === 'number'
-              ? { walletBalanceFCFA: serverCompletePodPayload.walletBalanceAfterFCFA }
+            ...(typeof nextCourierBal === 'number' ? { courierWalletBalanceFCFA: nextCourierBal } : {}),
+            ...(typeof nextCommBal === 'number' ? { commissionWalletBalanceFCFA: nextCommBal } : {}),
+            ...(typeof nextCommDebt === 'number'
+              ? { commissionDebtFCFA: nextCommDebt, commissionBlocked: nextCommDebt > 0 }
               : {}),
             ...(serverCompletePodPayload?.courierReleasedOnline ? { status: 'en_ligne' as const } : {}),
           };
@@ -5590,10 +5642,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
 
       if (userProfile?.uid === assignedCourierId) {
-        if (typeof serverCompletePodPayload.walletBalanceAfterFCFA === 'number') {
+        if (
+          typeof nextCourierBal === 'number' ||
+          typeof nextCommBal === 'number' ||
+          typeof nextCommDebt === 'number'
+        ) {
           setUserProfile(prev =>
             prev
-              ? { ...prev, walletBalanceFCFA: serverCompletePodPayload!.walletBalanceAfterFCFA }
+              ? {
+                  ...prev,
+                  ...(typeof nextCourierBal === 'number' ? { courierWalletBalanceFCFA: nextCourierBal } : {}),
+                  ...(typeof nextCommBal === 'number' ? { commissionWalletBalanceFCFA: nextCommBal } : {}),
+                  ...(typeof nextCommDebt === 'number'
+                    ? { commissionDebtFCFA: nextCommDebt, commissionBlocked: nextCommDebt > 0 }
+                    : {}),
+                }
               : prev
           );
         }
@@ -6933,7 +6996,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       distanceKm: 1.5,
       etaMinutes: 10,
       status: 'en_ligne',
-      walletBalanceFCFA: 0,
+      courierWalletBalanceFCFA: 0,
       priceFCFA: 2500,
       commissionFCFA: 0,
       netEarningFCFA: 2500,
@@ -6957,7 +7020,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             email: courier.email,
             vehicle: courier.vehicle,
             zone: courier.zone,
-            walletBalanceFCFA: 0,
             isKycVerified: false,
           }),
         });
@@ -7201,35 +7263,86 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void adjustCourierWallet(id, amount, 'credit', note);
   };
 
-  const adjustCourierWallet = async (id: string, amount: number, type: 'credit' | 'debit', note?: string) => {
+  const adjustCourierWallet = async (
+    id: string,
+    amount: number,
+    type: 'credit' | 'debit',
+    note?: string,
+    idempotencyKey?: string
+  ): Promise<{
+    ok: boolean;
+    balanceAfter?: number;
+    duplicate?: boolean;
+    txId?: string;
+    walletType?: 'courier';
+    error?: string;
+  }> => {
     const delta = Math.abs(Math.round(amount));
-    if (!delta) return;
+    if (!Number.isFinite(delta) || delta <= 0) {
+      const error = 'Montant d’ajustement invalide.';
+      showToast(error, 'error');
+      return { ok: false, error };
+    }
 
     if (!auth.currentUser || !isAdminAuthenticated) {
-      showToast('Authentification administrateur requise pour ajuster un portefeuille.', 'error');
-      return;
+      const error = 'Authentification administrateur requise pour ajuster un portefeuille.';
+      showToast(error, 'error');
+      return { ok: false, error };
     }
+
+    const effectiveIdempotencyKey =
+      typeof idempotencyKey === 'string' && idempotencyKey.trim().length >= 6
+        ? idempotencyKey.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 96)
+        : `cw_adj_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 
     try {
       const token = await auth.currentUser.getIdToken();
       const res = await fetch('/api/admin/wallet/adjust', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ targetUid: id, amount: delta, type, note }),
+        body: JSON.stringify({
+          targetUid: id,
+          walletType: 'courier',
+          amount: delta,
+          type,
+          note,
+          idempotencyKey: effectiveIdempotencyKey,
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
-        showToast(data.error || 'Échec de l\'ajustement portefeuille côté serveur.', 'error');
-        return;
+        const error = data.error || 'Échec de l\'ajustement portefeuille côté serveur.';
+        showToast(error, 'error');
+        return { ok: false, error };
       }
-      setCouriers(prev =>
-        prev.map(c => (c.id === id ? { ...c, walletBalanceFCFA: data.balanceAfter } : c))
-      );
+      const nextBalance = Number(data.balanceAfter);
+      // Never mutate frozen legacy walletBalanceFCFA (NEW-05)
+      if (Number.isFinite(nextBalance)) {
+        setCouriers(prev =>
+          prev.map(c => (c.id === id ? { ...c, courierWalletBalanceFCFA: nextBalance } : c))
+        );
+      }
       const opLabel = type === 'credit' ? `+${delta.toLocaleString('fr-FR')} FCFA` : `-${delta.toLocaleString('fr-FR')} FCFA`;
-      addAuditLog('system', `Portefeuille #${id} : ${opLabel}`, note || `Ajustement admin (${type})`);
-      showToast(`Portefeuille mis à jour : ${opLabel} (Solde : ${Number(data.balanceAfter).toLocaleString('fr-FR')} FCFA)`, 'success');
+      if (!data.duplicate) {
+        addAuditLog('system', `Portefeuille livreur #${id} : ${opLabel}`, note || `Ajustement admin (${type})`);
+      }
+      showToast(
+        data.duplicate
+          ? `Ajustement déjà appliqué (idempotence) — Solde livreur : ${Number(data.balanceAfter).toLocaleString('fr-FR')} FCFA`
+          : `Portefeuille livreur mis à jour : ${opLabel} (Solde : ${Number(data.balanceAfter).toLocaleString('fr-FR')} FCFA)`,
+        'success'
+      );
+      return {
+        ok: true,
+        balanceAfter: Number.isFinite(nextBalance) ? nextBalance : undefined,
+        duplicate: Boolean(data.duplicate),
+        txId: typeof data.txId === 'string' ? data.txId : undefined,
+        walletType: 'courier',
+      };
     } catch (err: any) {
-      showToast(err?.message || 'Erreur réseau lors de l\'ajustement portefeuille.', 'error');
+      const error = err?.message || 'Erreur réseau lors de l\'ajustement portefeuille.';
+      showToast(error, 'error');
+      return { ok: false, error };
     }
   };
 

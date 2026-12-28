@@ -183,7 +183,10 @@ class InMemoryFirestore implements P0FirestoreLike {
     const run = async (): Promise<T> => {
       const staging = new Map<string, Record<string, any> | null>();
       const txObj = {
-        get: async (ref: P0DocumentRef) => {
+        get: async (ref: any) => {
+          if (ref && typeof ref.path !== 'string' && typeof ref.get === 'function') {
+            return ref.get();
+          }
           const current = staging.has(ref.path)
             ? staging.get(ref.path) ?? undefined
             : this.docs.get(ref.path);
@@ -349,48 +352,100 @@ test('Free mode (commissionEnabled = false) charges 0 commission and creates no 
   assert.equal(pod.ok, true);
 
   const courier = (await db.doc('users/courier_free').get()).data()!;
-  assert.equal(courier.walletBalanceFCFA, 2000);
+  // Option 1 (cash_on_delivery) MUST NEVER credit a withdrawable electronic wallet
+  assert.equal(Number(courier.walletBalanceFCFA || 0), 0);
+  assert.equal(Number(courier.courierWalletBalanceFCFA || 0), 0);
   assert.equal(courier.commissionWalletBalanceFCFA, 0);
   assert.equal(courier.commissionDebtFCFA, 0);
   assert.equal(courier.commissionBlocked, false);
+  assert.equal((pod as any).cashEventRecorded, true);
 });
 
-test('Active prepaid mode charges strictly on deliveryFee (never COD), credits full earning, and ignores customer payment mode', async () => {
-  for (const mode of ['cash_on_delivery', 'online'] as const) {
+test('Active prepaid mode charges strictly on deliveryFee (never COD): COD debits prepaid wallet, paid online deducts from delivery fee', async () => {
+  // Option 1: cash_on_delivery -> courier receives full deliveryFee and pays commission from prepaid wallet
+  {
     const db = new InMemoryFirestore();
     await seedPrepaidPlatformConfig(db, { commissionEnabled: true, platformCommissionPercent: 5 });
     const { sec, otpCode } = await seedCourierAndOrder(db, {
-      courierUid: `courier_${mode}`,
-      orderId: `LL-MODE-${mode}`,
+      courierUid: 'courier_cash_on_delivery',
+      orderId: 'LL-MODE-cash_on_delivery',
       deliveryFee: 2000,
       itemValueCOD: 50000, // High COD MUST NOT affect commission!
-      customerPaymentMode: mode,
+      customerPaymentMode: 'cash_on_delivery',
       commissionWalletBalanceFCFA: 500,
       commissionEnabled: true,
       platformCommissionPercent: 5,
     });
 
     const pod = await sec.completeDeliveryPod({
-      cleanDocId: `LL-MODE-${mode}`,
-      callerUid: `courier_${mode}`,
+      cleanDocId: 'LL-MODE-cash_on_delivery',
+      callerUid: 'courier_cash_on_delivery',
       isAdmin: false,
       otpCode,
-      signatureDataUrl: `/api/pod/media?path=pod%2FLL-MODE-${mode}%2Fsig.png`,
+      signatureDataUrl: '/api/pod/media?path=pod%2FLL-MODE-cash_on_delivery%2Fsig.png',
       signedByName: 'Client Mode',
     });
     assert.equal(pod.ok, true);
 
-    const courier = (await db.doc(`users/courier_${mode}`).get()).data()!;
-    // Full delivery fee credited to earnings wallet (NO double charge!)
-    assert.equal(courier.walletBalanceFCFA, 2000);
-    // 5% of 2000 = 100 FCFA (NOT 5% of 52000!)
+    const courier = (await db.doc('users/courier_cash_on_delivery').get()).data()!;
+    // Option 1: physical cash only, NEVER credited into withdrawable wallet
+    assert.equal(Number(courier.walletBalanceFCFA || 0), 0);
+    assert.equal(Number(courier.courierWalletBalanceFCFA || 0), 0);
     assert.equal(courier.commissionWalletBalanceFCFA, 400);
     assert.equal(courier.commissionTotalPaidFCFA, 100);
     assert.equal(courier.commissionDebtFCFA, 0);
     assert.equal(courier.commissionBlocked, false);
 
-    const order = (await db.doc(`deliveries/LL-MODE-${mode}`).get()).data()!;
+    const order = (await db.doc('deliveries/LL-MODE-cash_on_delivery').get()).data()!;
     assert.equal(order.commissionSettlementStatus, 'paid_from_wallet');
+    assert.equal(order.commissionSnapshot.platformCommissionFCFA, 100);
+    assert.equal(order.cashEventRecorded, true);
+  }
+
+  // Option 3 (legacy alias online): blocked while unpaid, deducted directly from online fee when paid (zero prepaid debit)
+  {
+    const db = new InMemoryFirestore();
+    await seedPrepaidPlatformConfig(db, { commissionEnabled: true, platformCommissionPercent: 5 });
+    const { sec, otpCode } = await seedCourierAndOrder(db, {
+      courierUid: 'courier_online',
+      orderId: 'LL-MODE-online',
+      deliveryFee: 2000,
+      itemValueCOD: 50000,
+      customerPaymentMode: 'online',
+      commissionWalletBalanceFCFA: 500,
+      commissionEnabled: true,
+      platformCommissionPercent: 5,
+    });
+
+    const blockedPod = await sec.completeDeliveryPod({
+      cleanDocId: 'LL-MODE-online',
+      callerUid: 'courier_online',
+      isAdmin: false,
+      otpCode,
+      signatureDataUrl: '/api/pod/media?path=pod%2FLL-MODE-online%2Fsig.png',
+      signedByName: 'Client Mode',
+    });
+    assert.equal(blockedPod.ok, false);
+
+    await db.doc('deliveries/LL-MODE-online').update({ paymentStatus: 'paid' });
+    const pod = await sec.completeDeliveryPod({
+      cleanDocId: 'LL-MODE-online',
+      callerUid: 'courier_online',
+      isAdmin: false,
+      otpCode,
+      signatureDataUrl: '/api/pod/media?path=pod%2FLL-MODE-online%2Fsig.png',
+      signedByName: 'Client Mode',
+    });
+    assert.equal(pod.ok, true);
+
+    const courier = (await db.doc('users/courier_online').get()).data()!;
+    assert.equal(courier.courierWalletBalanceFCFA, 1900); // 2000 - 5% (100) in segregated courier compartment
+    assert.equal(Number(courier.walletBalanceFCFA || 0), 0); // legacy walletBalanceFCFA untouched
+    assert.equal(courier.commissionWalletBalanceFCFA, 500); // untouched
+    assert.equal(courier.commissionDebtFCFA, 0);
+
+    const order = (await db.doc('deliveries/LL-MODE-online').get()).data()!;
+    assert.equal(order.commissionSettlementStatus, 'deducted_from_online_payment');
     assert.equal(order.commissionSnapshot.platformCommissionFCFA, 100);
   }
 });

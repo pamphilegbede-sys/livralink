@@ -165,7 +165,10 @@ class InMemoryFirestore implements P0FirestoreLike {
     const run = async (): Promise<T> => {
       const staging = new Map<string, Record<string, any> | null>();
       const txObj = {
-        get: async (ref: P0DocumentRef) => {
+        get: async (ref: any) => {
+          if (ref && typeof ref.get === 'function' && typeof ref.path !== 'string') {
+            return ref.get();
+          }
           const current = staging.has(ref.path) ? staging.get(ref.path) ?? undefined : this.docs.get(ref.path);
           return this.makeSnap(ref.path, current);
         },

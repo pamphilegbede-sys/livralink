@@ -332,11 +332,12 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
       kycStatus: 'valide',
       status: 'en_course',
       isAvailable: false,
-      walletBalanceFCFA: 1000,
+      courierWalletBalanceFCFA: 1000,
+      walletBalanceFCFA: 0,
       totalDeliveries: 0,
     });
 
-    // A) Avec commission désactivée (OFF)
+    // A) Avec commission désactivée (OFF) — Option 2 payée en ligne
     await db.collection('system_config').doc('platform_settings').set({
       commissions: { commissionEnabled: false, platformCommissionPercent: 5 },
     });
@@ -346,6 +347,9 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
       courierId: 'courier_sb_1',
       clientName: 'Client Sandbox OFF',
       status: 'en_cours',
+      customerPaymentMode: 'delivery_fee_online',
+      paymentStatus: 'paid',
+      paidAmountFCFA: 1000,
       deliveryFee: 1000,
       itemValueCOD: 20000,
       remunerationSnapshot: {
@@ -372,9 +376,9 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
     assert.equal(resOff.commissionAmountFCFA, 0);
     assert.equal(resOff.walletCreditAmountFCFA, 1000);
     assert.equal(resOff.walletBalanceAfterFCFA, 2000);
-    assert.equal((await db.collection('wallet_transactions').doc('wtx_comm_LL-SB-OFF').get()).exists, false);
+    assert.equal((await db.collection('platform_ledger').doc('pl_comm_LL-SB-OFF').get()).exists, false);
 
-    // B) Admin active la commission à 5% avant la confirmation d'une course existante
+    // B) Admin active la commission à 5% avant la confirmation d'une course Option 2 existante
     await db.collection('system_config').doc('platform_settings').set({
       commissions: { commissionEnabled: true, platformCommissionPercent: 5 },
     });
@@ -384,6 +388,9 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
       courierId: 'courier_sb_1',
       clientName: 'Client Sandbox ON',
       status: 'en_cours',
+      customerPaymentMode: 'delivery_fee_online',
+      paymentStatus: 'paid',
+      paidAmountFCFA: 1500,
       deliveryFee: 1500,
       itemValueCOD: 35000,
       // Même si la course avait été estimée à 0% à la création, le calcul final se fait à la confirmation
@@ -420,7 +427,7 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
     assert.equal(delivOn.commissionSnapshot.platformCommissionFCFA, 75);
     assert.equal(delivOn.remunerationSnapshot.netCourierEarningFCFA, 1425);
 
-    const commTx = (await db.collection('wallet_transactions').doc('wtx_comm_LL-SB-ON').get()).data()!;
+    const commTx = (await db.collection('platform_ledger').doc('pl_comm_LL-SB-ON').get()).data()!;
     assert.equal(commTx.type, 'platform_commission');
     assert.equal(commTx.uid, 'platform');
     assert.equal(commTx.amountFCFA, 75);
@@ -437,7 +444,36 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
       signedByName: 'Client ON',
     });
     assert.equal(retryOn.ok, false);
-    assert.equal((await db.collection('users').doc('courier_sb_1').get()).data()!.walletBalanceFCFA, 3425);
+    assert.equal((await db.collection('users').doc('courier_sb_1').get()).data()!.courierWalletBalanceFCFA, 3425);
+
+    // C) Option 1 (cash_on_delivery) : AUCUN crédit électronique retirable, événement espèces enregistré
+    await db.collection('deliveries').doc('LL-SB-CASH').set({
+      id: '#LL-SB-CASH',
+      merchantId: 'vendor_sb_1',
+      courierId: 'courier_sb_1',
+      clientName: 'Client Sandbox Cash',
+      status: 'en_cours',
+      customerPaymentMode: 'cash_on_delivery',
+      deliveryFee: 2000,
+      itemValueCOD: 15000,
+    });
+    await db.collection('deliveries').doc('LL-SB-CASH').collection('private').doc('otp').set({ otpCode: '3334' });
+    const resCash = await svc.completeDeliveryPod({
+      cleanDocId: 'LL-SB-CASH',
+      callerUid: 'courier_sb_1',
+      isAdmin: false,
+      otpCode: '3334',
+      signatureDataUrl: '/api/pod/media?path=pod%2FLL-SB-CASH%2Fsig.png',
+      signedByName: 'Client Cash',
+    });
+    assert.equal(resCash.ok, true);
+    if (resCash.ok) {
+      assert.equal(resCash.walletCreditApplied, false);
+      assert.equal(resCash.walletCreditAmountFCFA, 0);
+      assert.equal(resCash.cashEventRecorded, true);
+    }
+    assert.equal((await db.collection('users').doc('courier_sb_1').get()).data()!.courierWalletBalanceFCFA, 3425);
+    assert.equal((await db.collection('courier_cash_events').doc('cash_LL-SB-CASH').get()).exists, true);
   });
 
   await t.test('3. Routes API Admin & Sandbox : bascule ON/OFF, sécurité RBAC, journal d’audit et bilan financier', async (tApi) => {
@@ -542,12 +578,15 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
     assert.equal(pubBody.config.commissions.commissionEnabled, true);
     assert.equal(pubBody.config.commissions.platformCommissionPercent, 5);
 
-    // Création course sandbox à 2000 F -> Confirmation POD -> 5% = 100 F commission / 1900 F livreur
+    // Création course sandbox Option 2 payée à 2000 F -> Confirmation POD -> 5% = 100 F commission / 1900 F livreur
     db.docs.set('deliveries/LL-API-ON', {
       id: '#LL-API-ON',
       merchantId: 'vendor_api_1',
       courierId: 'courier_api_1',
       status: 'en_cours',
+      customerPaymentMode: 'delivery_fee_online',
+      paymentStatus: 'paid',
+      paidAmountFCFA: 2000,
       deliveryFee: 2000,
       itemValueCOD: 25000,
       remunerationSnapshot: {
@@ -726,6 +765,9 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
       merchantId: 'vendor_sb_1',
       courierId: 'courier_indiv_tx',
       status: 'en_cours',
+      customerPaymentMode: 'delivery_fee_online',
+      paymentStatus: 'paid',
+      paidAmountFCFA: 1600,
       distanceKm: 4, // 4 * 250 = 1000 (>= 700)
       deliveryFee: 1600,
       itemValueCOD: 12000,
@@ -756,8 +798,8 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
     assert.equal(txRes.remunerationSnapshot?.platformCommissionFCFA, 50);
     assert.equal(txRes.commissionSnapshot?.platformCommissionFCFA, 50);
 
-    const wtxPod = (await db.collection('wallet_transactions').doc('wtx_pod_LL-INDIV-TX').get()).data()!;
-    const wtxComm = (await db.collection('wallet_transactions').doc('wtx_comm_LL-INDIV-TX').get()).data()!;
+    const wtxPod = (await db.collection('courier_wallet_transactions').doc('crwt_pod_LL-INDIV-TX').get()).data()!;
+    const wtxComm = (await db.collection('platform_ledger').doc('pl_comm_LL-INDIV-TX').get()).data()!;
     assert.equal(wtxPod.amountFCFA, 1150);
     assert.equal(wtxComm.amountFCFA, 50);
     assert.equal(txRes.walletCreditAmountFCFA, wtxPod.amountFCFA);
@@ -777,7 +819,8 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
       isKycVerified: true,
       kycStatus: 'valide',
       status: 'en_course',
-      walletBalanceFCFA: 500,
+      courierWalletBalanceFCFA: 500,
+      walletBalanceFCFA: 0,
       totalDeliveries: 0,
     });
 
@@ -790,6 +833,9 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
       merchantId: 'vendor_1',
       courierId: 'courier_conc',
       status: 'en_cours',
+      customerPaymentMode: 'delivery_fee_online',
+      paymentStatus: 'paid',
+      paidAmountFCFA: 2000,
       deliveryFee: 2000,
       itemValueCOD: 10000,
       commissionSnapshot: { commissionEnabled: false, platformCommissionFCFA: 0 },
@@ -819,8 +865,8 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
     const okCount = [r1, r2].filter((r) => r.ok).length;
     assert.equal(okCount, 1);
     const courierAfter = (await db.collection('users').doc('courier_conc').get()).data()!;
-    assert.equal(courierAfter.walletBalanceFCFA, 500 + 1900);
-    const commTxs = Array.from(db.docs.keys()).filter((k) => k.startsWith('wallet_transactions/wtx_comm_LL-CONC-1'));
+    assert.equal(courierAfter.courierWalletBalanceFCFA, 500 + 1900);
+    const commTxs = Array.from(db.docs.keys()).filter((k) => k.startsWith('platform_ledger/pl_comm_LL-CONC-1'));
     assert.equal(commTxs.length, 1);
 
     // Commande créée pendant que la commission était ON, puis admin bascule OFF avant POD -> 0% appliqué
@@ -832,6 +878,9 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
       merchantId: 'vendor_1',
       courierId: 'courier_conc',
       status: 'en_cours',
+      customerPaymentMode: 'delivery_fee_online',
+      paymentStatus: 'paid',
+      paidAmountFCFA: 2000,
       deliveryFee: 2000,
       itemValueCOD: 5000,
       commissionSnapshot: { commissionEnabled: true, platformCommissionFCFA: 100 },
@@ -925,7 +974,7 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
       itemValueCOD: 40000,
     });
 
-    // 4) Course en cours -> exclue des revenus encaissés, comptée uniquement dans estimatedPlatformCommissions
+    // 4) Course en cours Option 2 payée -> exclue des revenus encaissés, comptée uniquement dans estimatedPlatformCommissions
     db.docs.set('deliveries/LL-ACTIVE-1', {
       id: '#LL-ACTIVE-1',
       merchantId: 'vendor_post_1',
@@ -936,6 +985,9 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
       pickupLocation: { name: 'Shop', commune: 'Cotonou - Haie Vive', address: 'Rue 1', coordinates: [6.365, 2.418] },
       dropoffLocation: { name: 'Client', commune: 'Cotonou - Cadjehoun', address: 'Rue 2', coordinates: [6.357, 2.388] },
       status: 'en_cours',
+      customerPaymentMode: 'delivery_fee_online',
+      paymentStatus: 'paid',
+      paidAmountFCFA: 2000,
       deliveryFee: 2000,
       itemValueCOD: 25000,
       remunerationSnapshot: {
@@ -1364,7 +1416,7 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
       fixedOrderFeeFCFA: 25,
     });
 
-    // C) Activation explicite de vendorCommissionEnabled & serviceFeeEnabled -> tarifs personnalisés appliqués proprement
+    // C) Politique verrouillée (P0-B) : même si la config tente d'activer vendorCommissionEnabled & serviceFeeEnabled, ils restent verrouillés à false / 0%
     await db.collection('system_config').doc('platform_settings').set({
       commissions: {
         commissionEnabled: true,
@@ -1381,6 +1433,9 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
       courierId: 'courier_anom4',
       clientName: 'Client Custom Enabled',
       status: 'en_cours',
+      customerPaymentMode: 'delivery_fee_online',
+      paymentStatus: 'paid',
+      paidAmountFCFA: 1000,
       deliveryFee: 1000,
       remunerationSnapshot: {
         grossDeliveryFeeFCFA: 1000,
@@ -1401,17 +1456,19 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
     });
     assert.equal(resCustomEnabled.ok, true);
     if (!resCustomEnabled.ok) return;
-    assert.equal(resCustomEnabled.commissionSnapshot?.vendorCommissionEnabled, true);
-    assert.equal(resCustomEnabled.commissionSnapshot?.serviceFeeEnabled, true);
-    assert.equal(resCustomEnabled.commissionSnapshot?.vendorCommissionFCFA, 55); // 3% de 1000 (30) + 25 fixe
-    assert.equal(resCustomEnabled.commissionSnapshot?.serviceFeeFCFA, 20); // 2% de 1000
+    assert.equal(resCustomEnabled.commissionSnapshot?.vendorCommissionEnabled, false);
+    assert.equal(resCustomEnabled.commissionSnapshot?.serviceFeeEnabled, false);
+    assert.equal(resCustomEnabled.commissionSnapshot?.vendorCommissionFCFA, 0);
+    assert.equal(resCustomEnabled.commissionSnapshot?.serviceFeeFCFA, 0);
     assert.equal(resCustomEnabled.commissionSnapshot?.platformCommissionFCFA, 50);
-    assert.equal(resCustomEnabled.commissionSnapshot?.totalPlatformRevenueFCFA, 125);
+    assert.equal(resCustomEnabled.commissionSnapshot?.totalPlatformRevenueFCFA, 50);
 
-    // Aucun double crédit/débit dans wallet_transactions (3 * [wtx_pod_ + wtx_comm_] = 6)
-    const wtxKeys = Array.from(db.docs.keys()).filter((k) => k.startsWith('wallet_transactions/'));
-    assert.equal(wtxKeys.length, 6);
-    assert.equal(db.docs.get('users/courier_anom4')?.walletBalanceFCFA, 2850);
+    // Aucun double prélèvement dans platform_ledger (3 courses -> 3 écritures pl_comm_*)
+    const plKeys = Array.from(db.docs.keys()).filter((k) => k.startsWith('platform_ledger/'));
+    assert.equal(plKeys.length, 3);
+    // Seule LL-ANOM4-CUSTOM-ON (Option 2 payée) crédite le wallet électronique livreur (950 F)
+    assert.equal(db.docs.get('users/courier_anom4')?.courierWalletBalanceFCFA, 950);
+    assert.equal(Array.from(db.docs.keys()).filter((k) => k.startsWith('courier_cash_events/')).length, 2);
   });
 
   await t.test('12. Anomalie 5 : updateDeliveryStatus/POD sans statut livree optimiste ni fallback setDoc, avec rollback et synchro complète', async () => {
@@ -1434,7 +1491,7 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
     // A) Échec serveur sur complete-pod -> aucun setDoc livree, état restauré à en_cours
     let deliveriesState: any[] = [structuredClone(initialOrder)];
     let selectedState: any = structuredClone(initialOrder);
-    let couriersState: any[] = [{ id: 'courier_sync_1', walletBalanceFCFA: 500, totalDeliveries: 1, completedDeliveries: 1, status: 'en_course' }];
+    let couriersState: any[] = [{ id: 'courier_sync_1', courierWalletBalanceFCFA: 500, walletBalanceFCFA: 500, totalDeliveries: 1, completedDeliveries: 1, status: 'en_course' }];
     let setDocCalledForLivree = false;
     const toasts: Array<{ msg: string; type: string }> = [];
 
@@ -1473,7 +1530,7 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
     assert.equal(toasts[0]?.type, 'error');
 
     // B) Succès serveur sur complete-pod -> synchro deliveries, selectedDelivery, couriers, userProfile et courierSettings
-    let userProfileState: any = { uid: 'courier_sync_1', walletBalanceFCFA: 500 };
+    let userProfileState: any = { uid: 'courier_sync_1', courierWalletBalanceFCFA: 500, walletBalanceFCFA: 500 };
     let courierSettingsState: any = { isAvailable: false };
     let missionSynced = false;
 
@@ -1494,6 +1551,7 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
           walletCreditApplied: true,
           walletCreditAmountFCFA: 950,
           walletBalanceAfterFCFA: 1450,
+          courierWalletBalanceAfterFCFA: 1450,
           commissionApplied: true,
           commissionAmountFCFA: 50,
           commissionRatePercent: 5,
@@ -1538,9 +1596,11 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
     assert.equal(deliveriesState[0].status, 'livree');
     assert.equal(selectedState.status, 'livree');
     assert.equal(selectedState.walletCreditAmountFCFA, 950);
-    assert.equal(couriersState[0].walletBalanceFCFA, 1450);
+    assert.equal(couriersState[0].courierWalletBalanceFCFA, 1450);
+    assert.equal(couriersState[0].walletBalanceFCFA, 500);
     assert.equal(couriersState[0].status, 'en_ligne');
-    assert.equal(userProfileState.walletBalanceFCFA, 1450);
+    assert.equal(userProfileState.courierWalletBalanceFCFA, 1450);
+    assert.equal(userProfileState.walletBalanceFCFA, 500);
     assert.equal(courierSettingsState.isAvailable, true);
 
     // C) Transition non-POD (colis_recupere) : rollback si Firestore échoue
@@ -1616,9 +1676,10 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
       const deliveryFee = 2000;
       const expectedPlatformComm = c.commissionEnabled ? 100 : 0; // 5% de 2000
       const expectedCourierNet = deliveryFee - expectedPlatformComm;
-      const expectedVendorComm = c.vendorCommissionEnabled ? 200 : 0; // 10% de 2000
-      const expectedServiceFee = c.serviceFeeEnabled ? 80 : 0; // 4% de 2000
-      const expectedTotalPlatform = expectedPlatformComm + expectedVendorComm + expectedServiceFee;
+      // Politique métier figée : commission vendeur et frais de service verrouillés à false / 0%
+      const expectedVendorComm = 0;
+      const expectedServiceFee = 0;
+      const expectedTotalPlatform = expectedPlatformComm;
 
       const commissionsConfig = {
         commissionEnabled: c.commissionEnabled,
@@ -1629,20 +1690,20 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
         serviceFeePercent: 4,
       };
 
-      // A) Vérification calcul pur calculateCommissionBreakdown
+      // A) Vérification calcul pur calculateCommissionBreakdown (vendeur/service toujours verrouillés à 0%)
       const pure = calculateCommissionBreakdown({
         deliveryFeeFCFA: deliveryFee,
         commissionsConfig,
       });
       assert.equal(pure.commissionEnabled, c.commissionEnabled, `${c.label} pure.commissionEnabled`);
-      assert.equal(pure.vendorCommissionEnabled, c.vendorCommissionEnabled, `${c.label} pure.vendorCommissionEnabled`);
-      assert.equal(pure.serviceFeeEnabled, c.serviceFeeEnabled, `${c.label} pure.serviceFeeEnabled`);
+      assert.equal(pure.vendorCommissionEnabled, false, `${c.label} pure.vendorCommissionEnabled`);
+      assert.equal(pure.serviceFeeEnabled, false, `${c.label} pure.serviceFeeEnabled`);
       assert.equal(pure.platformCommissionFCFA, expectedPlatformComm, `${c.label} pure.platformCommissionFCFA`);
       assert.equal(pure.vendorCommissionFCFA, expectedVendorComm, `${c.label} pure.vendorCommissionFCFA`);
       assert.equal(pure.serviceFeeFCFA, expectedServiceFee, `${c.label} pure.serviceFeeFCFA`);
       assert.equal(pure.totalPlatformRevenueFCFA, expectedTotalPlatform, `${c.label} pure.totalPlatformRevenueFCFA`);
 
-      // B) Vérification transaction atomique POD dans Firestore sandbox
+      // B) Vérification transaction atomique POD Option 2 payée dans Firestore sandbox
       const courierId = `courier_mx_${i}`;
       const orderId = `LL-MX-${i}`;
       const otpCode = String(1000 + i);
@@ -1653,6 +1714,7 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
         isKycVerified: true,
         kycStatus: 'valide',
         status: 'en_course',
+        courierWalletBalanceFCFA: 0,
         walletBalanceFCFA: 0,
         totalDeliveries: 0,
       });
@@ -1665,6 +1727,9 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
         courierId,
         clientName: `Client ${c.label}`,
         status: 'en_cours',
+        customerPaymentMode: 'delivery_fee_online',
+        paymentStatus: 'paid',
+        paidAmountFCFA: deliveryFee,
         deliveryFee,
         itemValueCOD: 10000,
         remunerationSnapshot: {
@@ -1691,21 +1756,21 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
       assert.equal(podRes.commissionAmountFCFA, expectedPlatformComm, `${c.label} commissionAmountFCFA`);
       assert.equal(podRes.walletCreditAmountFCFA, expectedCourierNet, `${c.label} walletCreditAmountFCFA`);
       assert.equal(podRes.commissionSnapshot?.commissionEnabled, c.commissionEnabled, `${c.label} snap.commissionEnabled`);
-      assert.equal(podRes.commissionSnapshot?.vendorCommissionEnabled, c.vendorCommissionEnabled, `${c.label} snap.vendorCommissionEnabled`);
-      assert.equal(podRes.commissionSnapshot?.serviceFeeEnabled, c.serviceFeeEnabled, `${c.label} snap.serviceFeeEnabled`);
+      assert.equal(podRes.commissionSnapshot?.vendorCommissionEnabled, false, `${c.label} snap.vendorCommissionEnabled`);
+      assert.equal(podRes.commissionSnapshot?.serviceFeeEnabled, false, `${c.label} snap.serviceFeeEnabled`);
       assert.equal(podRes.commissionSnapshot?.platformCommissionFCFA, expectedPlatformComm, `${c.label} snap.platformCommissionFCFA`);
       assert.equal(podRes.commissionSnapshot?.vendorCommissionFCFA, expectedVendorComm, `${c.label} snap.vendorCommissionFCFA`);
       assert.equal(podRes.commissionSnapshot?.serviceFeeFCFA, expectedServiceFee, `${c.label} snap.serviceFeeFCFA`);
       assert.equal(podRes.commissionSnapshot?.totalPlatformRevenueFCFA, expectedTotalPlatform, `${c.label} snap.totalPlatformRevenueFCFA`);
 
-      const wtxPod = (await db.collection('wallet_transactions').doc(`wtx_pod_${orderId}`).get()).data()!;
-      assert.equal(wtxPod.amountFCFA, expectedCourierNet, `${c.label} wtx_pod`);
-      const wtxCommSnap = await db.collection('wallet_transactions').doc(`wtx_comm_${orderId}`).get();
-      assert.equal(wtxCommSnap.exists, c.commissionEnabled, `${c.label} wtx_comm exists`);
+      const wtxPod = (await db.collection('courier_wallet_transactions').doc(`crwt_pod_${orderId}`).get()).data()!;
+      assert.equal(wtxPod.amountFCFA, expectedCourierNet, `${c.label} crwt_pod`);
+      const wtxCommSnap = await db.collection('platform_ledger').doc(`pl_comm_${orderId}`).get();
+      assert.equal(wtxCommSnap.exists, c.commissionEnabled, `${c.label} pl_comm exists`);
       if (wtxCommSnap.exists) {
-        assert.equal(wtxCommSnap.data()!.amountFCFA, expectedPlatformComm, `${c.label} wtx_comm amount`);
+        assert.equal(wtxCommSnap.data()!.amountFCFA, expectedPlatformComm, `${c.label} pl_comm amount`);
       }
-      assert.equal(db.docs.get(`users/${courierId}`)?.walletBalanceFCFA, expectedCourierNet, `${c.label} courier wallet`);
+      assert.equal(db.docs.get(`users/${courierId}`)?.courierWalletBalanceFCFA, expectedCourierNet, `${c.label} courier wallet`);
     }
   });
 
@@ -1728,9 +1793,9 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
     assert.equal(legacyMerged.bundle.commissions.commissionEnabled, false);
     assert.equal(legacyMerged.bundle.commissions.platformCommissionPercent, 5);
     assert.equal(legacyMerged.bundle.commissions.vendorCommissionEnabled, false);
-    assert.equal(legacyMerged.bundle.commissions.vendorCommissionPercent, 4); // conservé sans écrasement
+    assert.equal(legacyMerged.bundle.commissions.vendorCommissionPercent, 0); // verrouillé à 0% (P0-B)
     assert.equal(legacyMerged.bundle.commissions.serviceFeeEnabled, false);
-    assert.equal(legacyMerged.bundle.commissions.serviceFeePercent, 2); // conservé sans écrasement
+    assert.equal(legacyMerged.bundle.commissions.serviceFeePercent, 0); // verrouillé à 0% (P0-B)
     const publicLegacy = extractPublicPlatformConfig(legacyMerged.bundle);
     assert.equal(publicLegacy.commissions.commissionEnabled, false);
     assert.equal(publicLegacy.commissions.vendorCommissionEnabled, false);
@@ -1748,6 +1813,7 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
       email: 'vendor-dec@livralink.bj',
       phone: '+22997004400',
       accountStatus: 'actif',
+      vendorWalletBalanceFCFA: 0,
       commercialConfig: { customCommissionRatePercent: 8, serviceFeePercent: 3, fixedOrderFeeFCFA: 0 },
     });
     db.docs.set('users/courier_dec_1', {
@@ -1759,6 +1825,7 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
       isKycVerified: true,
       kycStatus: 'valide',
       status: 'en_course',
+      courierWalletBalanceFCFA: 0,
       walletBalanceFCFA: 0,
       totalDeliveries: 0,
     });
@@ -1782,7 +1849,7 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
       await close();
     });
 
-    // 2) Bascule indépendante des 3 interrupteurs via POST /api/platform/config + validation stricte
+    // 2) Bascule indépendante des interrupteurs via POST /api/platform/config + validation stricte
     const badToggle = await fetch(`${baseUrl}/api/platform/config`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer admin-tok' },
@@ -1790,7 +1857,7 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
     });
     assert.equal(badToggle.status, 400);
 
-    // Activer UNIQUEMENT commissionEnabled=true (vendeur & service restent false)
+    // Activer UNIQUEMENT commissionEnabled=true (vendeur & service verrouillés à false / 0%)
     const toggleCourierOnly = await fetch(`${baseUrl}/api/platform/config`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer admin-tok' },
@@ -1819,7 +1886,7 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
     assert.equal(finCreated1.commissionSnapshot.vendorCommissionFCFA, 0);
     assert.equal(finCreated1.commissionSnapshot.serviceFeeFCFA, 0);
 
-    // Activer ensuite vendorCommissionEnabled=true & serviceFeeEnabled=true tout en coupant commissionEnabled=false
+    // Tenter d'activer vendorCommissionEnabled & serviceFeeEnabled tout en coupant commissionEnabled=false -> vendeur & service restent verrouillés à false / 0%
     const toggleVendorService = await fetch(`${baseUrl}/api/platform/config`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer admin-tok' },
@@ -1836,16 +1903,21 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
     assert.equal(toggleVendorService.status, 200);
     const bodyVS = await toggleVendorService.json();
     assert.equal(bodyVS.bundle.commissions.commissionEnabled, false);
-    assert.equal(bodyVS.bundle.commissions.vendorCommissionEnabled, true);
-    assert.equal(bodyVS.bundle.commissions.serviceFeeEnabled, true);
+    assert.equal(bodyVS.bundle.commissions.vendorCommissionEnabled, false);
+    assert.equal(bodyVS.bundle.commissions.serviceFeeEnabled, false);
+    assert.equal(bodyVS.bundle.commissions.vendorCommissionPercent, 0);
+    assert.equal(bodyVS.bundle.commissions.serviceFeePercent, 0);
 
-    // Commande créée avant la bascule (LL-DEC-SW1) reçoit à la POD la config live : 0 livreur, vendeur ON (8% custom), service ON (3% custom)
+    // Commande Option 2 payée créée avant la bascule (LL-DEC-SW1) -> 0 livreur, 0 vendeur, 0 service
     db.docs.set('deliveries/LL-DEC-SW1', {
       id: '#LL-DEC-SW1',
       merchantId: 'vendor_dec_1',
       courierId: 'courier_dec_1',
       clientName: 'Client Dec 1',
       status: 'en_cours',
+      customerPaymentMode: 'delivery_fee_online',
+      paymentStatus: 'paid',
+      paidAmountFCFA: 2000,
       deliveryFee: 2000,
       itemValueCOD: 20000,
       commissionSnapshot: finCreated1.commissionSnapshot,
@@ -1867,16 +1939,25 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
     assert.equal(podSw1Body.commissionApplied, false);
     assert.equal(podSw1Body.commissionAmountFCFA, 0);
     assert.equal(podSw1Body.walletCreditAmountFCFA, 2000);
-    assert.equal(podSw1Body.commissionSnapshot.vendorCommissionEnabled, true);
-    assert.equal(podSw1Body.commissionSnapshot.serviceFeeEnabled, true);
-    assert.equal(podSw1Body.commissionSnapshot.vendorCommissionFCFA, 160); // 8% custom de 2000
-    assert.equal(podSw1Body.commissionSnapshot.serviceFeeFCFA, 60); // 3% custom de 2000
+    assert.equal(podSw1Body.commissionSnapshot.vendorCommissionEnabled, false);
+    assert.equal(podSw1Body.commissionSnapshot.serviceFeeEnabled, false);
+    assert.equal(podSw1Body.commissionSnapshot.vendorCommissionFCFA, 0);
+    assert.equal(podSw1Body.commissionSnapshot.serviceFeeFCFA, 0);
 
-    // Bascule maintenant les 3 sur ON (5% livreur, vendeur ON, service ON) et passe une 2e course en POD (LL-DEC-SW2)
+    // Réactive commission livreur (5% sur frais de livraison uniquement) et passe une 2e course Option 3 payée en POD (LL-DEC-SW2)
     await fetch(`${baseUrl}/api/platform/config`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer admin-tok' },
       body: JSON.stringify({ commissions: { commissionEnabled: true } }),
+    });
+    db.docs.set('payments/pay_dec_sw2', {
+      id: 'pay_dec_sw2',
+      orderDocId: 'LL-DEC-SW2',
+      provider: 'saspay',
+      providerReference: 'pay_dec_sw2',
+      amountFCFA: 11000,
+      currency: 'XOF',
+      status: 'paid',
     });
     db.docs.set('deliveries/LL-DEC-SW2', {
       id: '#LL-DEC-SW2',
@@ -1884,9 +1965,11 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
       courierId: 'courier_dec_1',
       clientName: 'Client Dec 2',
       status: 'en_cours',
+      customerPaymentMode: 'full_online',
       deliveryFee: 1000,
       itemValueCOD: 10000,
       paymentStatus: 'paid',
+      paymentId: 'pay_dec_sw2',
       paidAmountFCFA: 11000,
       remunerationSnapshot: {
         grossDeliveryFeeFCFA: 1000,
@@ -1909,8 +1992,8 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
     const podSw2Body = await podSw2.json();
     assert.equal(podSw2Body.commissionAmountFCFA, 50);
     assert.equal(podSw2Body.walletCreditAmountFCFA, 950);
-    assert.equal(podSw2Body.commissionSnapshot.vendorCommissionFCFA, 80); // 8% de 1000
-    assert.equal(podSw2Body.commissionSnapshot.serviceFeeFCFA, 30); // 3% de 1000
+    assert.equal(podSw2Body.commissionSnapshot.vendorCommissionFCFA, 0);
+    assert.equal(podSw2Body.commissionSnapshot.serviceFeeFCFA, 0);
 
     // 3) Commandes non livrées (echec / en_attente / en_cours) + ancienne commande sans snapshot + remboursement
     db.docs.set('deliveries/LL-DEC-LEGACY', {
@@ -1937,7 +2020,7 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
       deliveryFee: 2000,
       itemValueCOD: 12000,
     });
-    // Remboursement sandbox sur LL-DEC-SW2 -> ne doit jamais altérer les commissions
+    // Remboursement sandbox vérifié (référence + preuve officielle Storage + ventilation post-POD) sur LL-DEC-SW2
     const refundRes = await fetch(`${baseUrl}/api/admin/refunds`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer admin-tok' },
@@ -1947,11 +2030,16 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
         amountFCFA: 1000,
         reason: 'Geste commercial sandbox',
         idempotencyKey: 'refund_dec_test_1',
+        externalRefundRef: 'EXT_DEC_TEST_1',
+        proofUrl: 'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0654978401.firebasestorage.app/o/refund_proofs%2Fdec_test_1%2Fproof.pdf?alt=media',
+        vendorReversalFCFA: 1000,
+        courierReversalFCFA: 0,
+        commissionReversalFCFA: 0,
       }),
     });
     assert.equal(refundRes.status, 201);
 
-    // 4) Contrôle /api/admin/finance/summary (séparation stricte livreur / vendeur / service + estimations actives + zéro rétroactivité)
+    // 4) Contrôle /api/admin/finance/summary (séparation stricte + 0% vendeur/service + estimations actives + zéro rétroactivité)
     const finSummary = await (
       await fetch(`${baseUrl}/api/admin/finance/summary`, {
         headers: { Authorization: 'Bearer admin-tok' },
@@ -1962,18 +2050,18 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
     assert.equal(finSummary.kpis.totalTurnoverCOD, 35000); // 20000 + 10000 + 5000 (exclut FAIL 40000 & ACTIVE 12000)
     assert.equal(finSummary.kpis.totalDeliveryFees, 4500); // 2000 + 1000 + 1500
     assert.equal(finSummary.kpis.totalPlatformCommissions, 50); // UNIQUEMENT SW2 (0 sur SW1, 0 rétroactif sur LEGACY)
-    assert.equal(finSummary.kpis.totalVendorCommissions, 240); // 160 (SW1) + 80 (SW2)
-    assert.equal(finSummary.kpis.totalServiceFees, 90); // 60 (SW1) + 30 (SW2)
+    assert.equal(finSummary.kpis.totalVendorCommissions, 0);
+    assert.equal(finSummary.kpis.totalServiceFees, 0);
     assert.equal(finSummary.kpis.estimatedPlatformCommissions, 100); // 5% sur ACTIVE (2000)
-    assert.equal(finSummary.kpis.estimatedVendorCommissions, 160); // 8% custom vendeur (vendor_dec_1) sur ACTIVE (2000)
-    assert.equal(finSummary.kpis.estimatedServiceFees, 60); // 3% custom vendeur (vendor_dec_1) sur ACTIVE (2000)
+    assert.equal(finSummary.kpis.estimatedVendorCommissions, 0);
+    assert.equal(finSummary.kpis.estimatedServiceFees, 0);
     assert.equal(finSummary.kpis.totalCourierEarnings, 4450); // 2000 (SW1) + 950 (SW2) + 1500 (LEGACY)
     assert.equal(finSummary.kpis.totalRefundsFCFA, 1000);
 
-    // Cohérence stricte wallet livreur vs grand livre wallet_transactions (pour les courses POD)
-    const courierWallet = db.docs.get('users/courier_dec_1')?.walletBalanceFCFA;
-    const podLedgerSum = ['wtx_pod_LL-DEC-SW1', 'wtx_pod_LL-DEC-SW2']
-      .map((id) => Number(db.docs.get(`wallet_transactions/${id}`)?.amountFCFA || 0))
+    // Cohérence stricte wallet livreur vs grand livre courier_wallet_transactions (pour les courses POD électroniques)
+    const courierWallet = db.docs.get('users/courier_dec_1')?.courierWalletBalanceFCFA;
+    const podLedgerSum = ['crwt_pod_LL-DEC-SW1', 'crwt_pod_LL-DEC-SW2']
+      .map((id) => Number(db.docs.get(`courier_wallet_transactions/${id}`)?.amountFCFA || 0))
       .reduce((a, b) => a + b, 0);
     assert.equal(courierWallet, 2950);
     assert.equal(podLedgerSum, 2950);
@@ -1992,9 +2080,9 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
     assert.equal(merchantDetail.stats.totalDeliveryFees, 4500);
     assert.equal(merchantDetail.stats.allOrdersSalesCOD, 87000); // inclut FAIL + ACTIVE
     assert.equal(merchantDetail.stats.allOrdersDeliveryFees, 9500);
-    assert.equal(merchantDetail.stats.totalCommissions, 240);
-    assert.equal(merchantDetail.stats.totalServiceFees, 90);
-    assert.equal(merchantDetail.stats.netVendorRevenue, 35000 - 240 - 90);
+    assert.equal(merchantDetail.stats.totalCommissions, 0);
+    assert.equal(merchantDetail.stats.totalServiceFees, 0);
+    assert.equal(merchantDetail.stats.netVendorRevenue, 35000);
 
     // 6) Vérification des défauts production obligatoires et séparation UI admin/vendeur
     assert.equal(DEFAULT_COMMISSIONS_CONFIG.commissionEnabled, false);
@@ -2003,7 +2091,10 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
     assert.equal(DEFAULT_COMMISSIONS_CONFIG.vendorCommissionPercent, 0);
     assert.equal(DEFAULT_COMMISSIONS_CONFIG.serviceFeeEnabled, false);
     assert.equal(DEFAULT_COMMISSIONS_CONFIG.serviceFeePercent, 0);
-    assert.deepEqual(mergePlatformConfigBundle().commissions, DEFAULT_PLATFORM_CONFIG_BUNDLE.commissions);
+    assert.deepEqual(mergePlatformConfigBundle().commissions, {
+      ...DEFAULT_PLATFORM_CONFIG_BUNDLE.commissions,
+      commissionCollectionMode: 'prepaid_wallet',
+    });
 
     const vendeurReportsSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/views/VendeurReports.tsx'), 'utf8');
     const vendeurSettingsSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/views/VendeurSettings.tsx'), 'utf8');
@@ -2136,7 +2227,7 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
     assert.equal(preAssignGeneralSnapshot.usedGeneralTariff, true);
     assert.equal(preAssignGeneralSnapshot.netCourierEarningFCFA, 1900);
 
-    // 1) Auto-dispatch acceptée par un livreur au tarif général
+    // 1) Auto-dispatch acceptée par un livreur au tarif général (Option 2 payée en ligne)
     db.docs.set('deliveries/LL-IND-GEN', {
       id: '#LL-IND-GEN',
       merchantId: 'vendor_ind_1',
@@ -2144,6 +2235,9 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
       dispatchState: 'offering',
       targetCourierId: 'courier_gen',
       offerExpiresAt: nowMs + 60_000,
+      customerPaymentMode: 'delivery_fee_online',
+      paymentStatus: 'paid',
+      paidAmountFCFA: 2000,
       deliveryFee: 2000,
       distanceKm: 10,
       itemValueCOD: 10000,
@@ -2174,7 +2268,7 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
     const podGenBody = await podGenRes.json();
     assert.equal(podGenBody.walletCreditAmountFCFA, 1900);
     assert.equal(podGenBody.commissionAmountFCFA, 100);
-    assert.equal(db.docs.get('users/courier_gen')!.walletBalanceFCFA, 1900);
+    assert.equal(db.docs.get('users/courier_gen')!.courierWalletBalanceFCFA, 1900);
 
     // 2) Auto-dispatch avec notification personnalisée + acceptation par livreur au tarif individuel A (2% comm, bonus, malus)
     // Eligible = 10 * 150 = 1500 ; comm 2% = 30 ; netBase = 1470 ; +300 fixed +200 bonus -100 malus = 1870
@@ -2182,6 +2276,9 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
       id: '#LL-IND-AUTO',
       merchantId: 'vendor_ind_1',
       status: 'en_attente',
+      customerPaymentMode: 'delivery_fee_online',
+      paymentStatus: 'paid',
+      paidAmountFCFA: 2000,
       deliveryFee: 2000,
       distanceKm: 10,
       itemValueCOD: 10000,
@@ -2241,7 +2338,7 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
       body: JSON.stringify({ otpCode: '2222', signatureDataUrl: '/api/pod/media?path=pod%2FLL-IND-AUTO%2Fsig.png', signedByName: 'Client' }),
     });
     assert.equal(podAutoDupRes.status === 200 || podAutoDupRes.status === 409, true);
-    assert.equal(db.docs.get('users/courier_indiv_a')!.walletBalanceFCFA, 1870);
+    assert.equal(db.docs.get('users/courier_indiv_a')!.courierWalletBalanceFCFA, 1870);
 
     // 4) Assignation administrative directe à courier_indiv_a + POD
     db.docs.get('users/courier_indiv_a')!.status = 'en_ligne';
@@ -2250,6 +2347,9 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
       id: '#LL-IND-ASSIGN',
       merchantId: 'vendor_ind_1',
       status: 'en_attente',
+      customerPaymentMode: 'delivery_fee_online',
+      paymentStatus: 'paid',
+      paidAmountFCFA: 2000,
       deliveryFee: 2000,
       distanceKm: 10,
       pickupLocation: { commune: 'Cotonou' },
@@ -2278,7 +2378,7 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
     assert.equal(podAssignRes.status, 200);
     const podAssignBody = await podAssignRes.json();
     assert.equal(podAssignBody.walletCreditAmountFCFA, 1870);
-    assert.equal(db.docs.get('users/courier_indiv_a')!.walletBalanceFCFA, 3740);
+    assert.equal(db.docs.get('users/courier_indiv_a')!.courierWalletBalanceFCFA, 3740);
 
     // 5) Réattribution de courier_indiv_a -> courier_indiv_b (plancher 1500 protège contre 5%, zéro fuite de malus/bonus de A)
     db.docs.set('deliveries/LL-IND-REASSIGN', {
@@ -2287,6 +2387,9 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
       status: 'assignee',
       courierId: 'courier_indiv_a',
       courierName: 'Coursier Indiv A',
+      customerPaymentMode: 'delivery_fee_online',
+      paymentStatus: 'paid',
+      paidAmountFCFA: 2000,
       deliveryFee: 2000,
       distanceKm: 10,
       remunerationSnapshot: assignBody.remunerationSnapshot,
@@ -2498,21 +2601,22 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
     });
     assert.equal(okCourierRes.status, 201);
     const createdCourier = db.docs.get('users/c_ok_1')!;
-    assert.equal(createdCourier.walletBalanceFCFA, 0);
+    assert.equal(createdCourier.courierWalletBalanceFCFA, 0);
+    assert.equal(createdCourier.walletBalanceFCFA, undefined);
     assert.equal(createdCourier.isKycVerified, false);
     assert.equal(createdCourier.kycStatus, 'non_soumis');
     const artificialTx = Array.from(db.docs.keys()).filter((k) => k.startsWith('wallet_transactions/'));
     assert.equal(artificialTx.length, 0);
 
     // 8) Ré-émission POST sur un uid existant rejetée (409) pour protéger le solde existant
-    db.docs.get('users/c_ok_1')!.walletBalanceFCFA = 2500;
+    db.docs.get('users/c_ok_1')!.courierWalletBalanceFCFA = 2500;
     const overwriteRes = await fetch(`${baseUrl}/api/admin/directory/user`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer couriers-mgr-tok' },
       body: JSON.stringify({ uid: 'c_ok_1', role: 'livreur', fullName: 'Overwrite Attempt' }),
     });
     assert.equal(overwriteRes.status, 409);
-    assert.equal(db.docs.get('users/c_ok_1')!.walletBalanceFCFA, 2500);
+    assert.equal(db.docs.get('users/c_ok_1')!.courierWalletBalanceFCFA, 2500);
 
     // 9) PATCH walletBalanceFCFA interdit (403)
     const patchWalletRes = await fetch(`${baseUrl}/api/admin/directory/user/c_ok_1`, {
@@ -2522,7 +2626,7 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
     });
     assert.equal(patchWalletRes.status, 403);
     assert.equal((await patchWalletRes.json()).code, 'WALLET_MUTATION_FORBIDDEN');
-    assert.equal(db.docs.get('users/c_ok_1')!.walletBalanceFCFA, 2500);
+    assert.equal(db.docs.get('users/c_ok_1')!.courierWalletBalanceFCFA, 2500);
 
     // 10) PATCH isKycVerified: true sans dossier KYC validé -> rejeté (403)
     const patchKycDeniedRes = await fetch(`${baseUrl}/api/admin/directory/user/c_ok_1`, {
@@ -2565,6 +2669,8 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
       body: JSON.stringify({ uid: 'v_ok_1', role: 'vendeur', fullName: 'Amina Vendeuse', storeName: 'Amina Shop' }),
     });
     assert.equal(okVendorRes.status, 201);
+    assert.equal(db.docs.get('users/v_ok_1')!.vendorWalletBalanceFCFA, 0);
+    assert.equal(db.docs.get('users/v_ok_1')!.walletBalanceFCFA, undefined);
     assert.equal(db.docs.get('users/v_ok_1')!.isKycVerified, false);
 
     const delVendorRes = await fetch(`${baseUrl}/api/admin/directory/user/v_ok_1`, {
@@ -2768,8 +2874,8 @@ test('Commission 5% Post-Livraison (Sandbox Isolée, Désactivée par Défaut)',
     assert.equal(kpis.totalVendorCommissions, 0);
     assert.equal(kpis.totalServiceFees, 0);
     assert.equal(kpis.estimatedPlatformCommissions, 30); // 2% de min(2000, 1500) = 30
-    assert.equal(kpis.estimatedVendorCommissions, 450); // 10% de 2000 (200) + 250 fixe
-    assert.equal(kpis.estimatedServiceFees, 80); // 4% de 2000
+    assert.equal(kpis.estimatedVendorCommissions, 0); // verrouillé à 0% (P0-B)
+    assert.equal(kpis.estimatedServiceFees, 0); // verrouillé à 0% (P0-B)
 
     // D. Endpoint GET /api/admin/couriers/:uid/details + absence de tarifs figés "100 FCFA/km net" / "100 F/km" dans server.ts
     const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');

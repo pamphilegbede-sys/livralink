@@ -77,6 +77,31 @@ export const DEFAULT_COMMISSIONS_CONFIG: CommissionsConfig = {
   commissionTopupMaxFCFA: 500000,
 };
 
+export const LOCKED_COMMISSION_POLICY = {
+  defaultCommissionEnabled: false,
+  defaultPlatformCommissionPercent: 5,
+  vendorCommissionEnabled: false,
+  vendorCommissionPercent: 0,
+  serviceFeeEnabled: false,
+  serviceFeePercent: 0,
+  debtToleranceFCFA: 0,
+} as const;
+
+export function enforceLockedCommissionPolicy<T extends Partial<CommissionsConfig>>(
+  raw?: T | null
+): T & Pick<
+  CommissionsConfig,
+  'vendorCommissionEnabled' | 'vendorCommissionPercent' | 'serviceFeeEnabled' | 'serviceFeePercent'
+> {
+  return {
+    ...(raw || ({} as T)),
+    vendorCommissionEnabled: false,
+    vendorCommissionPercent: 0,
+    serviceFeeEnabled: false,
+    serviceFeePercent: 0,
+  };
+}
+
 export const COMMISSION_DEBT_BLOCK_MESSAGE =
   'Votre solde de commissions est insuffisant. Veuillez recharger votre portefeuille pour pouvoir accepter de nouvelles missions. Les livraisons déjà commencées peuvent être terminées normalement.';
 
@@ -622,17 +647,19 @@ export function calculateCommissionBreakdown(params: {
     ...(params.commissionsConfig || {}),
   };
   const isCourierCommissionEnabled = comm.commissionEnabled === true;
-  const isVendorCommissionEnabled = comm.vendorCommissionEnabled === true;
-  const isServiceFeeEnabled = comm.serviceFeeEnabled === true;
-  const anyEnabled = isCourierCommissionEnabled || isVendorCommissionEnabled || isServiceFeeEnabled;
+  // Verrouillage métier strict (Lot P0-B) : la commission vendeur et les frais de service
+  // sont définitivement désactivés (0 %), quelles que soient les valeurs historiques en base.
+  const isVendorCommissionEnabled = false;
+  const isServiceFeeEnabled = false;
+  const anyEnabled = isCourierCommissionEnabled;
 
   if (deliveryFeeFCFA <= 0) {
     return {
       calculatedAt: new Date().toISOString(),
       confirmationStatus: anyEnabled ? 'estimated' : 'disabled',
       commissionEnabled: isCourierCommissionEnabled,
-      vendorCommissionEnabled: isVendorCommissionEnabled,
-      serviceFeeEnabled: isServiceFeeEnabled,
+      vendorCommissionEnabled: false,
+      serviceFeeEnabled: false,
       platformCommissionRatePercent: 0,
       vendorCommissionRatePercent: 0,
       serviceFeeRatePercent: 0,
@@ -646,7 +673,7 @@ export function calculateCommissionBreakdown(params: {
     };
   }
 
-  // 1. Commission livreur : contrôlée exclusivement par commissionEnabled
+  // 1. Commission livreur : contrôlée exclusivement par commissionEnabled, sur les frais de livraison uniquement
   let platformRatePct = 0;
   let courierCommissionFCFA = 0;
   if (isCourierCommissionEnabled) {
@@ -668,32 +695,15 @@ export function calculateCommissionBreakdown(params: {
   }
   const platformCommissionFCFA = courierCommissionFCFA;
 
-  // 2. Commission vendeur : contrôlée exclusivement par vendorCommissionEnabled
-  let vendorRatePct = 0;
-  let vendorCommissionFCFA = 0;
-  if (isVendorCommissionEnabled) {
-    vendorRatePct =
-      typeof params.vendorConfig?.customCommissionRatePercent === 'number' &&
-      Number.isFinite(params.vendorConfig.customCommissionRatePercent)
-        ? Math.max(0, Math.min(50, params.vendorConfig.customCommissionRatePercent))
-        : Math.max(0, Math.min(50, Number(comm.vendorCommissionPercent) || 0));
-    const vendorFixed = Math.max(0, Math.round(Number(params.vendorConfig?.fixedOrderFeeFCFA) || 0));
-    vendorCommissionFCFA = Math.round((deliveryFeeFCFA * vendorRatePct) / 100) + vendorFixed;
-  }
+  // 2. Commission vendeur verrouillée à 0 % (interdiction absolue de prélever sur itemValueCOD ou livraison)
+  const vendorRatePct = 0;
+  const vendorCommissionFCFA = 0;
 
-  // 3. Frais de service : contrôlés exclusivement par serviceFeeEnabled
-  let servicePct = 0;
-  let serviceFeeFCFA = 0;
-  if (isServiceFeeEnabled) {
-    servicePct =
-      typeof params.vendorConfig?.serviceFeePercent === 'number' &&
-      Number.isFinite(params.vendorConfig.serviceFeePercent)
-        ? Math.max(0, Math.min(30, params.vendorConfig.serviceFeePercent))
-        : Math.max(0, Math.min(30, Number(comm.serviceFeePercent) || 0));
-    serviceFeeFCFA = Math.round((deliveryFeeFCFA * servicePct) / 100);
-  }
+  // 3. Frais de service verrouillés à 0 %
+  const servicePct = 0;
+  const serviceFeeFCFA = 0;
 
-  const totalPlatformRevenueFCFA = vendorCommissionFCFA + platformCommissionFCFA + serviceFeeFCFA;
+  const totalPlatformRevenueFCFA = platformCommissionFCFA;
 
   return {
     calculatedAt: new Date().toISOString(),

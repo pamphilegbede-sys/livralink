@@ -247,6 +247,7 @@ test('P0-1: POD completion atomically credits courier wallet from remunerationSn
       status: 'en_course',
       isAvailable: false,
       walletBalanceFCFA: 2500,
+      courierWalletBalanceFCFA: 2500,
       totalDeliveries: 4,
       completedDeliveries: 4,
     });
@@ -257,6 +258,8 @@ test('P0-1: POD completion atomically credits courier wallet from remunerationSn
       courierId: 'courier_fin_1',
       clientName: 'Awa Client',
       status: 'en_cours',
+      customerPaymentMode: 'delivery_fee_online',
+      paymentStatus: 'paid',
       itemValueCOD: 50000, // MUST NEVER be credited to courier!
       deliveryFee: 1500,
       remunerationSnapshot: {
@@ -299,7 +302,8 @@ test('P0-1: POD completion atomically credits courier wallet from remunerationSn
     assert.equal(podRes.courierReleasedOnline, true);
 
     const courierAfter = (await db.collection('users').doc('courier_fin_1').get()).data()!;
-    assert.equal(courierAfter.walletBalanceFCFA, 3700); // 2500 + 1200, NEVER +50000 COD or +1500 deliveryFee
+    assert.equal(courierAfter.courierWalletBalanceFCFA, 3700); // 2500 + 1200, NEVER +50000 COD or +1500 deliveryFee
+    assert.equal(courierAfter.walletBalanceFCFA, 2500); // legacy untouched
     assert.equal(courierAfter.totalDeliveries, 5);
     assert.equal(courierAfter.completedDeliveries, 5);
     assert.equal(courierAfter.status, 'en_ligne');
@@ -310,7 +314,7 @@ test('P0-1: POD completion atomically credits courier wallet from remunerationSn
     assert.equal(delivAfter.walletCreditApplied, true);
     assert.equal(delivAfter.walletCreditAmountFCFA, 1200);
 
-    const wtxAfter = (await db.collection('wallet_transactions').doc('wtx_pod_LL-FIN-1').get()).data()!;
+    const wtxAfter = (await db.collection('courier_wallet_transactions').doc('crwt_pod_LL-FIN-1').get()).data()!;
     assert.equal(wtxAfter.uid, 'courier_fin_1');
     assert.equal(wtxAfter.type, 'delivery_earning');
     assert.equal(wtxAfter.direction, 'credit');
@@ -318,7 +322,7 @@ test('P0-1: POD completion atomically credits courier wallet from remunerationSn
     assert.equal(wtxAfter.balanceBefore, 2500);
     assert.equal(wtxAfter.balanceAfter, 3700);
     assert.equal(wtxAfter.orderDocId, 'LL-FIN-1');
-    assert.equal(wtxAfter.idempotencyKey, 'pod_credit_LL-FIN-1');
+    assert.equal(wtxAfter.idempotencyKey, 'pod_courier_credit_LL-FIN-1');
   });
 
   await t.test('2. Same delivery cannot be credited twice on sequential retry', async () => {
@@ -334,6 +338,7 @@ test('P0-1: POD completion atomically credits courier wallet from remunerationSn
       isKycVerified: true,
       status: 'en_course',
       walletBalanceFCFA: 1000,
+      courierWalletBalanceFCFA: 1000,
       totalDeliveries: 1,
     });
     await db.collection('deliveries').doc('LL-RETRY-1').set({
@@ -341,6 +346,8 @@ test('P0-1: POD completion atomically credits courier wallet from remunerationSn
       merchantId: 'vendor_1',
       courierId: 'courier_retry',
       status: 'en_cours',
+      customerPaymentMode: 'delivery_fee_online',
+      paymentStatus: 'paid',
       itemValueCOD: 30000,
       deliveryFee: 1000,
       remunerationSnapshot: { netCourierEarningFCFA: 850 },
@@ -373,7 +380,7 @@ test('P0-1: POD completion atomically credits courier wallet from remunerationSn
     if (!retry.ok) assert.equal(retry.status, 409);
 
     const courierAfter = (await db.collection('users').doc('courier_retry').get()).data()!;
-    assert.equal(courierAfter.walletBalanceFCFA, 1850);
+    assert.equal(courierAfter.courierWalletBalanceFCFA, 1850);
     assert.equal(courierAfter.totalDeliveries, 2);
   });
 
@@ -394,6 +401,7 @@ test('P0-1: POD completion atomically credits courier wallet from remunerationSn
       isKycVerified: true,
       status: 'en_course',
       walletBalanceFCFA: 500,
+      courierWalletBalanceFCFA: 500,
       totalDeliveries: 0,
     });
     await db.collection('deliveries').doc('LL-CONC-1').set({
@@ -401,6 +409,8 @@ test('P0-1: POD completion atomically credits courier wallet from remunerationSn
       merchantId: 'vendor_1',
       courierId: 'courier_conc',
       status: 'en_cours',
+      customerPaymentMode: 'delivery_fee_online',
+      paymentStatus: 'paid',
       itemValueCOD: 75000,
       deliveryFee: 2000,
       remunerationSnapshot: { netCourierEarningFCFA: 1700 },
@@ -443,7 +453,7 @@ test('P0-1: POD completion atomically credits courier wallet from remunerationSn
     assert.equal([r1, r2].filter((r) => !r.ok).length, 1);
 
     const courierAfter = (await db.collection('users').doc('courier_conc').get()).data()!;
-    assert.equal(courierAfter.walletBalanceFCFA, 2200);
+    assert.equal(courierAfter.courierWalletBalanceFCFA, 2200);
     assert.equal(courierAfter.totalDeliveries, 1);
   });
 
@@ -461,6 +471,7 @@ test('P0-1: POD completion atomically credits courier wallet from remunerationSn
       status: 'en_course',
       isAvailable: false,
       walletBalanceFCFA: 0,
+      courierWalletBalanceFCFA: 0,
       totalDeliveries: 2,
     });
     await db.collection('deliveries').doc('LL-DONE-1').set({
@@ -468,6 +479,8 @@ test('P0-1: POD completion atomically credits courier wallet from remunerationSn
       merchantId: 'vendor_1',
       courierId: 'courier_busy',
       status: 'en_cours',
+      customerPaymentMode: 'delivery_fee_online',
+      paymentStatus: 'paid',
       deliveryFee: 1000,
       remunerationSnapshot: { netCourierEarningFCFA: 900 },
     });
@@ -494,7 +507,7 @@ test('P0-1: POD completion atomically credits courier wallet from remunerationSn
     assert.equal(res.courierReleasedOnline, false);
 
     const courierAfter = (await db.collection('users').doc('courier_busy').get()).data()!;
-    assert.equal(courierAfter.walletBalanceFCFA, 900);
+    assert.equal(courierAfter.courierWalletBalanceFCFA, 900);
     assert.equal(courierAfter.status, 'en_course');
     assert.equal(courierAfter.isAvailable, false);
   });

@@ -23,6 +23,7 @@ export const ALL_ADMIN_PERMISSIONS: AdminPermission[] = [
   'finance.read',
   'finance.manage',
   'finance.refund',
+  'finance.settlement_override',
   'emails.read',
   'emails.manage',
   'contacts.manage',
@@ -47,7 +48,9 @@ export const ADMIN_ROLE_LABELS: Record<AdminRoleId, string> = {
 
 export const ADMIN_ROLE_PERMISSIONS: Record<AdminRoleId, AdminPermission[]> = {
   super_admin: [...ALL_ADMIN_PERMISSIONS],
-  admin_general: ALL_ADMIN_PERMISSIONS.filter((p) => p !== 'admins.manage'),
+  admin_general: ALL_ADMIN_PERMISSIONS.filter(
+    (p) => p !== 'admins.manage' && p !== 'finance.settlement_override'
+  ),
   admin_financier: [
     'overview.view',
     'vendors.read',

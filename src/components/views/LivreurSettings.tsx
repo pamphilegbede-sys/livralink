@@ -675,15 +675,22 @@ export const LivreurSettings: React.FC = () => {
               {/* Solde & Statut Card */}
               <div className="p-4 rounded-2xl bg-blue-50/60 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">Total Revenus Cumulés (Rapport)</span>
+                  <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">
+                    Solde électronique livreur (Options 2 &amp; 3)
+                  </span>
                   <div className="text-2xl font-black text-blue-700 dark:text-blue-400 font-mono">
-                    {(matchedCourier?.walletBalanceFCFA ?? 0).toLocaleString('fr-FR')} FCFA
+                    {(matchedCourier?.courierWalletBalanceFCFA ?? 0).toLocaleString('fr-FR')} FCFA
                   </div>
+                  {(matchedCourier?.legacyWalletBalanceFCFA ?? 0) > 0 && (
+                    <div className="text-[11px] text-amber-700 dark:text-amber-300 mt-0.5">
+                      Ancien solde historique gelé : {(matchedCourier?.legacyWalletBalanceFCFA ?? 0).toLocaleString('fr-FR')} FCFA
+                    </div>
+                  )}
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="px-3 py-1.5 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-bold text-xs border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5">
                     <Handshake className="w-4 h-4" />
-                    <span>Règlement Direct entre Parties</span>
+                    <span>Compartiments séparés</span>
                   </span>
                 </div>
               </div>

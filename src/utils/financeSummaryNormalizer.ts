@@ -13,6 +13,18 @@ export interface NormalizedFinanceKpis {
   payoutsSucceeded: number;
   payoutsPending: number;
   payoutsFailed: number;
+  onlinePaymentsCollectedFCFA: number;
+  cashCollectedOption1FCFA: number;
+  pendingEscrowFCFA: number;
+  settledFundsFCFA: number;
+  unsettledFundsFCFA: number;
+  openCommissionDebtsFCFA: number;
+  openRegularizationDebtsFCFA: number;
+  legacyFrozenTotalFCFA: number;
+  vendorWalletsTotalFCFA: number;
+  courierWalletsTotalFCFA: number;
+  commissionWalletsTotalFCFA: number;
+  pendingRefundsCount: number;
 }
 
 export interface NormalizedFinanceTransaction {
@@ -24,6 +36,8 @@ export interface NormalizedFinanceTransaction {
   note: string;
   createdAtIso: string;
   status?: string;
+  ledgerSource?: string;
+  isLegacyFrozen?: boolean;
 }
 
 export interface NormalizedFinanceSummary {
@@ -64,7 +78,12 @@ export function normalizeFinanceSummary(raw: any): NormalizedFinanceSummary | nu
       const direction: 'credit' | 'debit' =
         tx.direction === 'credit' || tx.direction === 'debit'
           ? tx.direction
-          : type === 'payout_debit' || type === 'payout' || type === 'withdrawal' || type === 'admin_debit'
+          : type === 'payout_debit' ||
+              type === 'payout' ||
+              type === 'withdrawal' ||
+              type === 'admin_debit' ||
+              type === 'admin_adjustment_debit' ||
+              type === 'refund_reversal'
           ? 'debit'
           : 'credit';
       const createdAtIso =
@@ -87,6 +106,8 @@ export function normalizeFinanceSummary(raw: any): NormalizedFinanceSummary | nu
         note: String(tx.note || defaultNote),
         createdAtIso,
         status: typeof tx.status === 'string' ? tx.status : undefined,
+        ledgerSource: typeof tx.ledgerSource === 'string' ? tx.ledgerSource : undefined,
+        isLegacyFrozen: Boolean(tx.isLegacyFrozen),
       };
     });
 
@@ -106,6 +127,18 @@ export function normalizeFinanceSummary(raw: any): NormalizedFinanceSummary | nu
       payoutsSucceeded: safeFiniteNumber(rawKpis.payoutsSucceeded),
       payoutsPending: safeFiniteNumber(rawKpis.payoutsPending),
       payoutsFailed: safeFiniteNumber(rawKpis.payoutsFailed),
+      onlinePaymentsCollectedFCFA: safeFiniteNumber(rawKpis.onlinePaymentsCollectedFCFA),
+      cashCollectedOption1FCFA: safeFiniteNumber(rawKpis.cashCollectedOption1FCFA),
+      pendingEscrowFCFA: safeFiniteNumber(rawKpis.pendingEscrowFCFA),
+      settledFundsFCFA: safeFiniteNumber(rawKpis.settledFundsFCFA),
+      unsettledFundsFCFA: safeFiniteNumber(rawKpis.unsettledFundsFCFA),
+      openCommissionDebtsFCFA: safeFiniteNumber(rawKpis.openCommissionDebtsFCFA),
+      openRegularizationDebtsFCFA: safeFiniteNumber(rawKpis.openRegularizationDebtsFCFA),
+      legacyFrozenTotalFCFA: safeFiniteNumber(rawKpis.legacyFrozenTotalFCFA),
+      vendorWalletsTotalFCFA: safeFiniteNumber(rawKpis.vendorWalletsTotalFCFA),
+      courierWalletsTotalFCFA: safeFiniteNumber(rawKpis.courierWalletsTotalFCFA),
+      commissionWalletsTotalFCFA: safeFiniteNumber(rawKpis.commissionWalletsTotalFCFA),
+      pendingRefundsCount: safeFiniteNumber(rawKpis.pendingRefundsCount),
     },
     transactions,
   };

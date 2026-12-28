@@ -148,6 +148,10 @@ export const LivreurWallet: React.FC = () => {
   const [topupAmount, setTopupAmount] = useState('2000');
   const [isInitiatingTopup, setIsInitiatingTopup] = useState(false);
   const [verifyingTopupId, setVerifyingTopupId] = useState<string | null>(null);
+  const [withdrawAmount, setWithdrawAmount] = useState('');
+  const [withdrawOperator, setWithdrawOperator] = useState<'mtn' | 'moov' | 'celtiis'>('mtn');
+  const [withdrawPhone, setWithdrawPhone] = useState('');
+  const [isWithdrawing, setIsWithdrawing] = useState(false);
 
   const activeUid = userProfile?.uid || firebaseUser?.uid || '';
   const isSupervisory = isAdminAuthenticated && isUserMasterAdmin;
@@ -157,8 +161,17 @@ export const LivreurWallet: React.FC = () => {
     (activeUid ? couriers.find((c) => c.id === activeUid) : undefined) ||
     (isSupervisory ? selectedCourier : undefined);
 
-  // Pour un nouveau livreur fraîchement inscrit : solde initial = 0 FCFA
-  const availableBalance = matchingCourier?.walletBalanceFCFA ?? 0;
+  // Solde électronique livreur (Options 2 & 3 confirmées uniquement). L'ancien champ walletBalanceFCFA est gelé/archivé.
+  const availableBalance =
+    matchingCourier?.courierWalletBalanceFCFA ??
+    userProfile?.courierWalletBalanceFCFA ??
+    0;
+  const legacyFrozenBalance =
+    matchingCourier?.legacyWalletBalanceFCFA ??
+    (matchingCourier?.legacyWalletFrozen ? matchingCourier?.walletBalanceFCFA ?? 0 : 0);
+  const cashCollectedFromProfile =
+    matchingCourier?.cashCollectedTotalFCFA ??
+    0;
 
   const fetchCommissionWallet = useCallback(async () => {
     const currentUser = auth.currentUser;
@@ -225,13 +238,33 @@ export const LivreurWallet: React.FC = () => {
     return Math.max(0, (d.deliveryFee || 0) - getConfirmedOrderCommissionFCFA(d));
   };
 
-  const pendingCODToReturn = myCompletedDeliveries.reduce(
+  const myOption1CompletedDeliveries = myCompletedDeliveries.filter(
+    (d) => (d.customerPaymentMode || 'cash_on_delivery') === 'cash_on_delivery'
+  );
+  const myElectronicCompletedDeliveries = myCompletedDeliveries.filter(
+    (d) =>
+      d.customerPaymentMode === 'delivery_fee_online' ||
+      d.customerPaymentMode === 'full_online'
+  );
+
+  // Correction P0-D : NE compter les espèces COD que sur les livraisons Option 1 (cash_on_delivery) !
+  const pendingCODToReturn = myOption1CompletedDeliveries.reduce(
     (sum, d) => sum + (d.itemValueCOD || 0),
     0
   );
 
   const totalConfirmedNetEarnings = myCompletedDeliveries.reduce(
     (sum, d) => sum + getConfirmedOrderNetFCFA(d),
+    0
+  );
+
+  const totalElectronicEarnings = myElectronicCompletedDeliveries.reduce(
+    (sum, d) => sum + getConfirmedOrderNetFCFA(d),
+    0
+  );
+
+  const totalCashDeliveryFees = myOption1CompletedDeliveries.reduce(
+    (sum, d) => sum + Math.max(0, (d.deliveryFee || 0) - getConfirmedOrderCommissionFCFA(d)),
     0
   );
 
@@ -256,8 +289,75 @@ export const LivreurWallet: React.FC = () => {
     commissionData?.blocked ?? isCourierBlockedByCommissionDebt(userProfile);
   const currentDebtFCFA =
     commissionData?.debtFCFA ?? Number(userProfile?.commissionDebtFCFA || 0);
+  const regularizationDebtFCFA = Math.max(
+    0,
+    Math.round(Number(matchingCourier?.regularizationDebtFCFA ?? userProfile?.regularizationDebtFCFA ?? 0))
+  );
+  const isRegularizationBlocked =
+    Boolean(matchingCourier?.regularizationBlocked ?? userProfile?.regularizationBlocked) ||
+    regularizationDebtFCFA > 0;
   const prepaidBalanceFCFA =
     commissionData?.balanceFCFA ?? Number(userProfile?.commissionWalletBalanceFCFA || 0);
+
+  const handleCourierWithdraw = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isWithdrawing) return;
+    const numericAmount = Number(withdrawAmount.trim());
+    if (!Number.isInteger(numericAmount) || numericAmount < 1000) {
+      showToast('Montant invalide : minimum 1 000 FCFA (entier).', 'error');
+      return;
+    }
+    if (withdrawPhone.trim().length < 8) {
+      showToast('Renseignez un numéro Mobile Money valide.', 'error');
+      return;
+    }
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+      showToast('Authentification requise.', 'error');
+      return;
+    }
+    setIsWithdrawing(true);
+    try {
+      const idToken = await currentUser.getIdToken();
+      const idempotencyKey = `crwd_${activeUid}_${Date.now()}`;
+      const verifyRes = await fetch('/api/wallet/verify-idempotency', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+        body: JSON.stringify({
+          idempotencyKey,
+          amount: numericAmount,
+          walletType: 'courier',
+        }),
+      });
+      const verifyData = await verifyRes.json().catch(() => null);
+      if (!verifyRes.ok || !verifyData?.allowed) {
+        showToast(verifyData?.error || 'Retrait refusé (fonds non rapprochés, solde insuffisant ou dette ouverte).', 'error');
+        return;
+      }
+
+      const commitRes = await fetch('/api/wallet/commit-payout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+        body: JSON.stringify({
+          idempotencyKey,
+          amount: numericAmount,
+          operator: withdrawOperator,
+          payoutPhone: withdrawPhone.trim(),
+        }),
+      });
+      const commitData = await commitRes.json().catch(() => null);
+      if (!commitRes.ok || !commitData?.success) {
+        showToast(commitData?.error || 'Échec du retrait livreur.', 'error');
+        return;
+      }
+      showToast(`Retrait enregistré (${commitData.providerReference || idempotencyKey}).`, 'success');
+      setWithdrawAmount('');
+    } catch {
+      showToast('Erreur réseau lors de la demande de retrait.', 'error');
+    } finally {
+      setIsWithdrawing(false);
+    }
+  };
 
   const handleInitiateTopup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -407,6 +507,23 @@ export const LivreurWallet: React.FC = () => {
               >
                 Recharger maintenant
               </button>
+            </div>
+          )}
+
+          {isRegularizationBlocked && (
+            <div
+              role="alert"
+              className="bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 rounded-2xl p-4 flex items-start gap-3"
+            >
+              <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="text-sm font-bold text-amber-900 dark:text-amber-200">
+                  Dette de régularisation ouverte : {regularizationDebtFCFA.toLocaleString('fr-FR')} FCFA
+                </p>
+                <p className="text-xs text-amber-800 dark:text-amber-300 leading-relaxed">
+                  Les retraits et nouvelles missions sont bloqués jusqu’à apurement de cette régularisation.
+                </p>
+              </div>
             </div>
           )}
 
@@ -899,56 +1016,95 @@ export const LivreurWallet: React.FC = () => {
                       <span className="text-xs text-slate-400 font-mono">Cotonou Hub</span>
                     </div>
                     <div className="text-xs text-slate-300 font-semibold uppercase tracking-wider">
-                      Solde de gains de courses
+                      Solde électronique livreur (Options 2 &amp; 3 · retirable)
                     </div>
                     <div className="text-3xl sm:text-4xl font-black tracking-tight text-white flex items-baseline gap-2">
                       <span>{availableBalance.toLocaleString('fr-FR')}</span>
                       <span className="text-sm font-bold text-blue-300">FCFA</span>
                     </div>
                     <p className="text-xs text-slate-300">
-                      Total des gains nets confirmés :{' '}
+                      Gains électroniques (Options 2 &amp; 3) :{' '}
                       <strong className="text-white">
+                        {totalElectronicEarnings.toLocaleString('fr-FR')} FCFA
+                      </strong>{' '}
+                      · Frais Option 1 déjà encaissés main à main (non retirables) :{' '}
+                      <strong className="text-amber-200">
+                        {totalCashDeliveryFees.toLocaleString('fr-FR')} FCFA
+                      </strong>
+                    </p>
+                    {legacyFrozenBalance > 0 && (
+                      <p className="text-[11px] text-amber-200 bg-amber-500/15 border border-amber-400/30 rounded-xl px-3 py-1.5 inline-block">
+                        Ancien solde historique gelé / en cours de réconciliation :{' '}
+                        <strong className="font-mono">{legacyFrozenBalance.toLocaleString('fr-FR')} FCFA</strong>{' '}
+                        (non retirable automatiquement).
+                      </p>
+                    )}
+                    <p className="text-[11px] text-slate-400">
+                      Total des rémunérations nettes cumulées (tous modes) :{' '}
+                      <strong className="text-slate-200">
                         {totalConfirmedNetEarnings.toLocaleString('fr-FR')} FCFA
                       </strong>
+                      {cashCollectedFromProfile > 0
+                        ? ` · Encaissements physiques enregistrés : ${cashCollectedFromProfile.toLocaleString('fr-FR')} FCFA`
+                        : ''}
                     </p>
                   </div>
 
-                  {/* Direct settlement info */}
-                  <div className="bg-white/10 backdrop-blur-md p-4 rounded-2xl border border-white/15 max-w-sm w-full space-y-3">
+                  {/* Courier Electronic Withdrawal Form (explicit walletType: 'courier') */}
+                  <form
+                    onSubmit={handleCourierWithdraw}
+                    className="bg-white/10 backdrop-blur-md p-4 rounded-2xl border border-white/15 max-w-sm w-full space-y-2.5"
+                  >
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-bold text-white flex items-center gap-1.5">
                         <Handshake className="w-4 h-4 text-emerald-400 shrink-0" />
-                        <span>Règlement Direct (Main à main / MoMo)</span>
-                      </span>
-                      <span className="px-2 py-0.5 rounded bg-emerald-500/30 text-emerald-300 font-bold text-[10px]">
-                        Direct
+                        <span>Retrait Mobile Money (fonds rapprochés)</span>
                       </span>
                     </div>
-
-                    <p className="text-xs text-slate-200 leading-relaxed">
-                      Les encaissements et règlements s&apos;effectuent directement entre vendeurs,
-                      livreurs et clients (opérateurs Bénin : MTN MoMo, Moov Money, Celtiis Cash).
+                    <p className="text-[11px] text-slate-300 leading-snug">
+                      Seuls les gains électroniques (Options 2 &amp; 3) rapprochés par l’administration sont retirables. Les espèces Option 1 ne sont jamais retirables.
                     </p>
-
-                    <div className="pt-1 flex items-center justify-between text-[11px] text-slate-300 border-t border-white/15">
-                      <span className="flex items-center gap-1">
-                        <TrendingUp className="w-3.5 h-3.5 text-blue-300" />
-                        <span>Suivi comptable actif</span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          showToast(
-                            'Les règlements de courses sont distincts du portefeuille prépayé de commissions LivraLink.',
-                            'info'
-                          )
-                        }
-                        className="min-h-[44px] text-blue-300 hover:text-white font-bold underline cursor-pointer inline-flex items-center"
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="number"
+                        min={1000}
+                        step={100}
+                        placeholder="Montant FCFA"
+                        value={withdrawAmount}
+                        onChange={(e) => setWithdrawAmount(e.target.value)}
+                        className="px-3 py-2 rounded-xl bg-slate-900/70 border border-white/20 text-white text-xs placeholder:text-slate-400"
+                      />
+                      <select
+                        value={withdrawOperator}
+                        onChange={(e) => setWithdrawOperator(e.target.value as 'mtn' | 'moov' | 'celtiis')}
+                        className="px-2.5 py-2 rounded-xl bg-slate-900/70 border border-white/20 text-white text-xs font-bold"
                       >
-                        En savoir plus
-                      </button>
+                        <option value="mtn">MTN MoMo</option>
+                        <option value="moov">Moov Money</option>
+                        <option value="celtiis">Celtiis Cash</option>
+                      </select>
                     </div>
-                  </div>
+                    <input
+                      type="tel"
+                      placeholder="Numéro bénéficiaire (ex: 0197...)"
+                      value={withdrawPhone}
+                      onChange={(e) => setWithdrawPhone(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-900/70 border border-white/20 text-white text-xs placeholder:text-slate-400"
+                    />
+                    <button
+                      type="submit"
+                      disabled={isWithdrawing || availableBalance < 1000 || isBlocked || isRegularizationBlocked}
+                      className="w-full min-h-[40px] py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      {isWithdrawing
+                        ? 'Vérification...'
+                        : isBlocked || isRegularizationBlocked
+                          ? 'Retrait bloqué (dette ouverte)'
+                          : availableBalance < 1000
+                            ? 'Minimum 1 000 FCFA requis'
+                            : 'Demander un retrait'}
+                    </button>
+                  </form>
                 </div>
               </div>
 
@@ -974,7 +1130,7 @@ export const LivreurWallet: React.FC = () => {
 
                 <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-1">
                   <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold">
-                    <span>ENCAISSEMENTS MARCHAND (COD)</span>
+                    <span>ESPÈCES PRODUIT (OPTION 1 UNIQUEMENT)</span>
                     <span className="p-1.5 bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 rounded-lg inline-flex items-center justify-center">
                       <CreditCard className="w-4 h-4" />
                     </span>
@@ -984,7 +1140,7 @@ export const LivreurWallet: React.FC = () => {
                     <span className="text-xs text-slate-400 dark:text-slate-500">FCFA</span>
                   </div>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                    À reverser aux commerçants partenaires
+                    {myOption1CompletedDeliveries.length} course(s) espèces · À reverser aux vendeurs (non retirable)
                   </p>
                 </div>
 

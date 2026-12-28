@@ -1,8 +1,10 @@
 import crypto from 'crypto';
 import {
+  cancelSasPayCheckoutSessionOnServer,
   createSasPayCheckoutSessionOnServer,
   evaluatePayoutProviderConfig,
   evaluateSasPayConfig,
+  getSasPayCheckoutSessionStatusOnServer,
   isSimulatedProviderReference,
   MobileMoneyHttpGetter,
   MobileMoneyHttpPoster,
@@ -15,8 +17,23 @@ import {
   getPayoutIdempotencyDocId,
   P0FirestoreLike,
 } from './p0Security';
-import { extractProviderTransactionPayload } from './mobileMoneyAdapters';
+import {
+  extractProviderTransactionPayload,
+  SASPAY_DOCUMENTED_WEBHOOK_EVENTS,
+} from './mobileMoneyAdapters';
 import { verifyAndCreditCommissionTopup } from './commissionWalletService';
+import {
+  isOnlineCustomerPaymentMode,
+  resolveOrderPaymentBreakdown,
+} from '../utils/paymentModes';
+import {
+  computeNetSettledFromLedger,
+  evaluateLegacyPayoutFallback,
+  fetchAllCompartmentLedgerEntries,
+  FINANCIAL_COLLECTIONS,
+  LEGACY_PAYOUT_REGULARIZATION_PROCEDURE,
+  stageOrderEscrowAndSettlementPending,
+} from './financialLedgerService';
 
 export interface MobileMoneyWebhookHandleResult {
   ok: boolean;
@@ -24,8 +41,12 @@ export interface MobileMoneyWebhookHandleResult {
   code?: string;
   duplicate?: boolean;
   alreadyTerminal?: boolean;
-  type?: 'order_payment' | 'payout' | 'commission_topup';
+  type?: 'order_payment' | 'payout' | 'commission_topup' | 'admin_checkout' | 'settlement' | 'wallet_transfer' | 'webhook_test';
+  eventType?: string;
   orderDocId?: string;
+  sessionId?: string;
+  requiresAdminRegularization?: boolean;
+  regularizationProcedure?: string;
   topupId?: string;
   topupStatus?: string;
   paymentId?: string;
@@ -97,19 +118,22 @@ export async function handleMobileMoneyWebhook(
 
   const isProduction = String(env.NODE_ENV || '').trim().toLowerCase() === 'production';
   const readiness = evaluatePayoutProviderConfig(env);
+  const saspayCfg = evaluateSasPayConfig(env);
   const hasSasPayWebhookHeaders = Boolean(
     headers['x-webhook-event'] ||
       headers['X-Webhook-Event'] ||
       ((headers['x-webhook-signature'] || headers['X-Webhook-Signature']) &&
         (headers['x-webhook-timestamp'] || headers['X-Webhook-Timestamp']))
   );
+  const treatAsSasPayWebhook =
+    hasSasPayWebhookHeaders || (saspayCfg.ready && !readiness.ready);
   const webhookSecret = (
-    hasSasPayWebhookHeaders || readiness.mode === 'saspay'
+    treatAsSasPayWebhook || readiness.mode === 'saspay'
       ? env.SASPAY_WEBHOOK_SECRET || env.MOBILE_MONEY_WEBHOOK_SECRET || ''
       : env.MOBILE_MONEY_WEBHOOK_SECRET || env.SASPAY_WEBHOOK_SECRET || ''
   ).trim();
 
-  if (isProduction && readiness.isSimulated) {
+  if (isProduction && !treatAsSasPayWebhook && readiness.isSimulated) {
     return {
       ok: false,
       status: 503,
@@ -128,7 +152,7 @@ export async function handleMobileMoneyWebhook(
   }
 
   const sigCheck = verifyOfficialMobileMoneyWebhook({
-    configuredMode: readiness.mode,
+    configuredMode: treatAsSasPayWebhook ? 'saspay' : readiness.mode,
     headers,
     rawBody,
     secret: webhookSecret,
@@ -183,17 +207,29 @@ export async function handleMobileMoneyWebhook(
     .trim()
     .toLowerCase();
   const eventId = String(parsed.eventId || parsed.id || parsed.event_id || '').trim().slice(0, 128);
+  const effectiveWebhookProvider = sigCheck.provider || (treatAsSasPayWebhook ? 'saspay' : readiness.mode);
   const providerReference = String(
-    dataObj.providerReference ||
-      dataObj.reference ||
-      dataObj.transactionId ||
-      dataObj.transaction_id ||
-      dataObj.externalId ||
-      extracted.providerReference ||
-      extracted.providerTransactionId ||
-      parsed.providerReference ||
-      parsed.reference ||
-      ''
+    effectiveWebhookProvider === 'saspay'
+      ? dataObj.providerReference ||
+          extracted.providerTransactionId ||
+          dataObj.id ||
+          dataObj.transaction_id ||
+          dataObj.transactionId ||
+          dataObj.reference ||
+          extracted.providerReference ||
+          parsed.providerReference ||
+          parsed.reference ||
+          ''
+      : dataObj.providerReference ||
+          dataObj.reference ||
+          dataObj.transactionId ||
+          dataObj.transaction_id ||
+          dataObj.externalId ||
+          extracted.providerReference ||
+          extracted.providerTransactionId ||
+          parsed.providerReference ||
+          parsed.reference ||
+          ''
   )
     .trim()
     .slice(0, 128);
@@ -218,14 +254,114 @@ export async function handleMobileMoneyWebhook(
 
   const provider = sigCheck.provider || readiness.mode;
 
-  // SasPay transaction.created : accusé de réception 200 sans créditer ni marquer payé
+  // SasPay webhook.test : validation de signature et journalisation dans webhook_events
+  if (eventType === 'webhook.test') {
+    const dedupKey = eventId || `test_${nowMs}_${sha256Hex(rawText).slice(0, 12)}`;
+    const eventDocRef = db.collection(COLLECTIONS.WEBHOOK_EVENTS).doc(getWebhookEventDocId(provider, `test:${dedupKey}`));
+    const existingTest = await eventDocRef.get();
+    if (!existingTest?.exists) {
+      await eventDocRef.set({
+        id: eventDocRef.id,
+        provider,
+        type: 'webhook_test',
+        eventType: 'webhook.test',
+        eventId: dedupKey,
+        providerReference: providerReference || 'webhook.test',
+        status: 'test_received',
+        processed: true,
+        signatureVerified: true,
+        timestampSeconds: sigCheck.timestampSeconds || Math.floor(nowMs / 1000),
+        processedAt: nowMs,
+        createdAt: nowMs,
+      });
+    }
+    return {
+      ok: true,
+      status: 200,
+      duplicate: Boolean(existingTest?.exists),
+      code: 'WEBHOOK_TEST_ACKNOWLEDGED',
+      type: 'webhook_test',
+      eventType: 'webhook.test',
+      provider,
+      providerReference: providerReference || 'webhook.test',
+    };
+  }
+
+  // SasPay settlement.* & wallet_transfer.* : accusé de réception idempotent + journalisation
+  if (eventType.startsWith('settlement.') || eventType.startsWith('wallet_transfer.')) {
+    const isSettlement = eventType.startsWith('settlement.');
+    const evtCategory = isSettlement ? 'settlement' : 'wallet_transfer';
+    const rawAmountNum = Number(dataObj.amount ?? dataObj.amountFCFA ?? NaN);
+    const dedupKey = eventId || `${evtCategory}_${providerReference || sha256Hex(rawText).slice(0, 16)}_${eventType}`;
+    const eventDocRef = db.collection(COLLECTIONS.WEBHOOK_EVENTS).doc(getWebhookEventDocId(provider, `${evtCategory}:${dedupKey}`));
+    const existingEvt = await eventDocRef.get();
+    if (!existingEvt?.exists) {
+      await eventDocRef.set({
+        id: eventDocRef.id,
+        provider,
+        type: evtCategory,
+        eventType,
+        eventId: dedupKey,
+        providerReference: providerReference || '',
+        ...(Number.isFinite(rawAmountNum) ? { amountFCFA: Math.round(rawAmountNum) } : {}),
+        ...(typeof dataObj.currency === 'string' && dataObj.currency.trim()
+          ? { currency: dataObj.currency.trim().toUpperCase().slice(0, 8) }
+          : {}),
+        status: 'acknowledged',
+        processed: true,
+        signatureVerified: true,
+        processedAt: nowMs,
+        createdAt: nowMs,
+      });
+    }
+    return {
+      ok: true,
+      status: 200,
+      duplicate: Boolean(existingEvt?.exists),
+      code: 'EVENT_ACKNOWLEDGED',
+      type: evtCategory,
+      eventType,
+      provider,
+      providerReference: providerReference || undefined,
+    };
+  }
+
+  // SasPay transaction.created : accusé de réception 200 + journalisation SANS créditer ni marquer payé
   if (eventType === 'transaction.created') {
+    const refForLog = extracted.providerTransactionId || providerReference || '';
+    const dedupKey = eventId || `tx_created_${refForLog || sha256Hex(rawText).slice(0, 16)}`;
+    const eventDocRef = db.collection(COLLECTIONS.WEBHOOK_EVENTS).doc(getWebhookEventDocId(provider, `created:${dedupKey}`));
+    try {
+      const existingCreated = await eventDocRef.get();
+      if (!existingCreated?.exists) {
+        await eventDocRef.set({
+          id: eventDocRef.id,
+          provider,
+          type: extracted.topupId ? 'commission_topup' : extracted.orderDocId ? 'order_payment' : 'admin_checkout',
+          eventType: 'transaction.created',
+          eventId: dedupKey,
+          providerReference: refForLog,
+          ...(extracted.topupId ? { topupId: extracted.topupId } : {}),
+          ...(extracted.orderDocId ? { orderDocId: extracted.orderDocId } : {}),
+          ...(typeof extracted.amountFCFA === 'number' ? { amountFCFA: extracted.amountFCFA } : {}),
+          ...(extracted.currency ? { currency: extracted.currency } : {}),
+          status: 'acknowledged_no_credit',
+          processed: false,
+          signatureVerified: true,
+          processedAt: nowMs,
+          createdAt: nowMs,
+        });
+      }
+    } catch {
+      // Ne bloque jamais l'accusé de réception transaction.created
+    }
     return {
       ok: true,
       status: 200,
       code: 'EVENT_ACKNOWLEDGED_NO_CREDIT',
+      eventType: 'transaction.created',
       provider,
-      providerReference: extracted.providerTransactionId || providerReference || undefined,
+      providerReference: refForLog || undefined,
       topupId: extracted.topupId,
     };
   }
@@ -286,12 +422,164 @@ export async function handleMobileMoneyWebhook(
       code: verifyRes.code,
       duplicate: verifyRes.duplicate,
       type: 'commission_topup',
+      eventType,
       topupId: extracted.topupId,
       topupStatus: verifyRes.topupStatus,
       provider,
       providerReference: extracted.providerTransactionId || providerReference,
       error: verifyRes.error,
     };
+  }
+
+  // =========================================================================
+  // BRANCH 0B: Standalone Admin SasPay Checkout Session (no linked delivery order)
+  // =========================================================================
+  const isAdminCheckoutEvent =
+    provider === 'saspay' &&
+    eventType.startsWith('transaction.') &&
+    (extracted.customMetadata?.operationType === 'admin_checkout' ||
+      (!extracted.orderDocId && !extracted.topupId && Boolean(extracted.customMetadata?.sessionId || providerReference)));
+
+  if (isAdminCheckoutEvent && providerReference) {
+    const metaSessionId =
+      typeof extracted.customMetadata?.sessionId === 'string'
+        ? extracted.customMetadata.sessionId.trim()
+        : '';
+    let matchedSessionRef: any = null;
+    let matchedSessionData: any = null;
+
+    if (metaSessionId) {
+      const candidateRef = db
+        .collection(PAYMENT_SESSIONS_COLLECTION)
+        .doc(`ps_${metaSessionId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80)}`);
+      const snap = await candidateRef.get();
+      if (snap?.exists) {
+        matchedSessionRef = candidateRef;
+        matchedSessionData = snap.data() || {};
+      }
+    }
+
+    if (!matchedSessionRef) {
+      const q = await db
+        .collection(PAYMENT_SESSIONS_COLLECTION)
+        .where('providerTransactionId', '==', providerReference)
+        .limit(1)
+        .get();
+      if (!q?.empty && q.docs?.[0]) {
+        matchedSessionRef = db.collection(PAYMENT_SESSIONS_COLLECTION).doc(q.docs[0].id);
+        matchedSessionData = q.docs[0].data() || {};
+      }
+    }
+
+    if (matchedSessionRef && matchedSessionData?.operationType === 'admin_checkout') {
+      const dedupKey = eventId || `admchk_${providerReference}_${eventType}`;
+      const eventDocRef = db.collection(COLLECTIONS.WEBHOOK_EVENTS).doc(getWebhookEventDocId(provider, dedupKey));
+      const existingEvt = await eventDocRef.get();
+      if (existingEvt?.exists && existingEvt.data()?.processed === true) {
+        return {
+          ok: true,
+          status: 200,
+          duplicate: true,
+          type: 'admin_checkout',
+          eventType,
+          sessionId: String(matchedSessionData.sessionId || ''),
+          provider,
+          providerReference,
+        };
+      }
+
+      const verifyRes = await verifySasPayPaymentS2S({
+        paymentId: providerReference,
+        env,
+        httpGet,
+      });
+      if (!verifyRes.verified) {
+        return {
+          ok: false,
+          status: 422,
+          code: 'S2S_VERIFICATION_FAILED',
+          type: 'admin_checkout',
+          eventType,
+          provider,
+          providerReference,
+          error: verifyRes.error || 'Vérification serveur SasPay impossible.',
+        };
+      }
+
+      if (verifyRes.currency !== 'XOF') {
+        return {
+          ok: false,
+          status: 422,
+          code: 'INVALID_CURRENCY',
+          type: 'admin_checkout',
+          eventType,
+          provider,
+          providerReference,
+          error: `Devise invalide (${verifyRes.currency || 'absente'}). XOF requis.`,
+        };
+      }
+
+      const expectedAmt = Math.round(Number(matchedSessionData.amountFCFA || 0));
+      if (expectedAmt > 0 && (typeof verifyRes.amountFCFA !== 'number' || verifyRes.amountFCFA !== expectedAmt)) {
+        return {
+          ok: false,
+          status: 422,
+          code: 'S2S_AMOUNT_MISMATCH',
+          type: 'admin_checkout',
+          eventType,
+          provider,
+          providerReference,
+          error: 'Montant confirmé par SasPay incohérent avec la session checkout.',
+        };
+      }
+
+      const newSessionStatus =
+        verifyRes.status === 'approved'
+          ? 'approved'
+          : verifyRes.status === 'cancelled'
+            ? 'cancelled'
+            : verifyRes.status === 'failed'
+              ? 'failed'
+              : 'pending';
+
+      await matchedSessionRef.update({
+        status: newSessionStatus,
+        ...(newSessionStatus === 'approved' ? { paidAt: nowMs, paidAtIso: new Date(nowMs).toISOString() } : {}),
+        verifiedAt: nowMs,
+        webhookReceivedAt: nowMs,
+        updatedAt: nowMs,
+      });
+
+      await eventDocRef.set({
+        id: eventDocRef.id,
+        provider,
+        type: 'admin_checkout',
+        eventType,
+        eventId: dedupKey,
+        sessionId: String(matchedSessionData.sessionId || ''),
+        providerReference,
+        amountFCFA: verifyRes.amountFCFA,
+        currency: 'XOF',
+        status: 'processed',
+        processed: true,
+        paymentStatus: newSessionStatus === 'approved' ? 'paid' : newSessionStatus,
+        signatureVerified: true,
+        processedAt: nowMs,
+        createdAt: nowMs,
+      });
+
+      return {
+        ok: true,
+        status: 200,
+        duplicate: false,
+        type: 'admin_checkout',
+        eventType,
+        sessionId: String(matchedSessionData.sessionId || ''),
+        paymentStatus: newSessionStatus === 'approved' ? 'paid' : 'failed',
+        provider,
+        providerReference,
+      };
+    }
   }
 
   // =========================================================================
@@ -502,36 +790,111 @@ export async function handleMobileMoneyWebhook(
 
       const userRef = db.collection(COLLECTIONS.USERS).doc(targetUid);
       const userLockRef = db.collection(COLLECTIONS.PAYOUT_USER_LOCKS).doc(targetUid);
-      const wtxRef = db.collection(COLLECTIONS.WALLET_TRANSACTIONS).doc(`wtx_${targetIdemDocId}`);
-      const [userSnap, userLockSnap, wtxSnap] = await Promise.all([
+      const wtxId = `wtx_${targetIdemDocId}`;
+      const legacyWtxRef = db.collection(COLLECTIONS.WALLET_TRANSACTIONS).doc(wtxId);
+      const vendorWtxRef = db.collection(FINANCIAL_COLLECTIONS.VENDOR_WALLET_TRANSACTIONS).doc(wtxId);
+      const courierWtxRef = db.collection(FINANCIAL_COLLECTIONS.COURIER_WALLET_TRANSACTIONS).doc(wtxId);
+      const [userSnap, userLockSnap, legacyWtxSnap, vendorWtxSnap, courierWtxSnap] = await Promise.all([
         tx.get(userRef),
         tx.get(userLockRef),
-        tx.get(wtxRef),
+        tx.get(legacyWtxRef),
+        tx.get(vendorWtxRef),
+        tx.get(courierWtxRef),
       ]);
 
+      // Enforce valid state transition before resolving wallet compartment / ledger collection.
+      if (outcome === 'succeeded' && idemData.status !== 'processing' && idemData.status !== 'uncertain') {
+        return {
+          ok: false as const,
+          status: 409,
+          code: 'INVALID_PAYOUT_STATE',
+          error: `Impossible de valider un retrait dans l'état "${String(idemData.status || 'inconnu')}".`,
+        };
+      }
+
+      // Resolve wallet compartment strictly (NEW-04 + NEW-09):
+      // - 'vendor' -> vendor_wallet_transactions / vendorWalletBalanceFCFA
+      // - 'courier' -> courier_wallet_transactions / courierWalletBalanceFCFA
+      // - legacy ONLY for verifiable pre-cutoff historical payouts (both existence in
+      //   wallet_transactions AND verifiable age < LEGACY_PAYOUT_CUTOFF_MS).
+      // Any recent, missing-timestamp, or corrupted walletType is rejected and audited.
+      const rawWalletType = idemData.walletType;
+      const legacyDecision = evaluateLegacyPayoutFallback({
+        rawWalletType,
+        idemData,
+        legacyWtxExists: legacyWtxSnap.exists,
+        legacyWtxData: legacyWtxSnap.exists ? legacyWtxSnap.data() : null,
+      });
+
+      if (!legacyDecision.allowed) {
+        onAnomaly?.(
+          legacyDecision.anomalyType,
+          `Reconciliation payout ${targetIdemDocId} refusée (${legacyDecision.code}) : ${legacyDecision.error}`
+        );
+        return {
+          ok: false as const,
+          status: 409,
+          code: legacyDecision.code,
+          requiresAdminRegularization: true as const,
+          regularizationProcedure: legacyDecision.regularizationProcedure,
+          error: legacyDecision.error,
+        };
+      }
+
+      const resolvedWalletType = legacyDecision.walletType;
+      const isVerifiableLegacyFallback = legacyDecision.isLegacy;
+
+      const targetBalanceField =
+        resolvedWalletType === 'vendor'
+          ? 'vendorWalletBalanceFCFA'
+          : resolvedWalletType === 'courier'
+            ? 'courierWalletBalanceFCFA'
+            : 'walletBalanceFCFA';
+      const targetLedgerCollection =
+        resolvedWalletType === 'vendor'
+          ? FINANCIAL_COLLECTIONS.VENDOR_WALLET_TRANSACTIONS
+          : resolvedWalletType === 'courier'
+            ? FINANCIAL_COLLECTIONS.COURIER_WALLET_TRANSACTIONS
+            : COLLECTIONS.WALLET_TRANSACTIONS;
+      const targetWtxRef =
+        resolvedWalletType === 'vendor'
+          ? vendorWtxRef
+          : resolvedWalletType === 'courier'
+            ? courierWtxRef
+            : legacyWtxRef;
+      const targetWtxSnap =
+        resolvedWalletType === 'vendor'
+          ? vendorWtxSnap
+          : resolvedWalletType === 'courier'
+            ? courierWtxSnap
+            : legacyWtxSnap;
+
+      const legacyAuditMeta = isVerifiableLegacyFallback
+        ? {
+            legacyFallbackUsed: true,
+            legacyFallbackReason: legacyDecision.legacyReason || 'verified_legacy_wtx_exists',
+          }
+        : {};
+
       if (outcome === 'succeeded') {
-        if (idemData.status !== 'processing' && idemData.status !== 'uncertain') {
-          return {
-            ok: false as const,
-            status: 409,
-            code: 'INVALID_PAYOUT_STATE',
-            error: `Impossible de valider un retrait dans l'état "${String(idemData.status || 'inconnu')}".`,
-          };
-        }
         const finalRef = providerReference || idemData.providerReference || `WH_${targetIdemDocId.slice(0, 12)}`;
         tx.update(idemRef, {
           status: 'committed',
           providerReference: finalRef,
+          reconciledLedgerCollection: targetLedgerCollection,
           processingExpiresAt: 0,
           webhookReconciledAt: nowMs,
           committedAt: nowMs,
           updatedAt: nowMs,
+          ...legacyAuditMeta,
         });
-        if (wtxSnap.exists) {
-          tx.update(wtxRef, {
+        if (targetWtxSnap.exists) {
+          tx.update(targetWtxRef, {
             status: 'committed',
             providerReference: finalRef,
+            webhookReconciledAt: nowMs,
             updatedAt: nowMs,
+            ...legacyAuditMeta,
           });
         }
         if (userLockSnap.exists && userLockSnap.data()?.activeDocKeyId === targetIdemDocId) {
@@ -545,38 +908,72 @@ export async function handleMobileMoneyWebhook(
           eventId: dedupSeed,
           providerReference: finalRef,
           payoutDocId: targetIdemDocId,
+          walletType: resolvedWalletType,
+          ledgerCollection: targetLedgerCollection,
           status: 'processed',
           processedAt: nowMs,
+          ...legacyAuditMeta,
         });
         return { ok: true as const, status: 200, duplicate: false, payoutStatus: 'committed' as const };
       }
 
       // outcome === 'failed': restore balance only if it was debited ('processing' or 'uncertain')
       const wasDebited = idemData.status === 'processing' || idemData.status === 'uncertain';
+      if (wasDebited && isVerifiableLegacyFallback && userSnap.exists && userSnap.data()?.legacyWalletFrozen === true) {
+        onAnomaly?.(
+          'PAYOUT_WEBHOOK_LEGACY_FROZEN',
+          `Échec webhook sur retrait legacy ${targetIdemDocId} alors que walletBalanceFCFA est gelé : revue manuelle requise.`
+        );
+        return {
+          ok: false as const,
+          status: 409,
+          code: 'LEGACY_WALLET_FROZEN',
+          requiresAdminRegularization: true as const,
+          regularizationProcedure: LEGACY_PAYOUT_REGULARIZATION_PROCEDURE,
+          error: 'Ancien solde portefeuille gelé : la restitution d’un retrait historique échoué nécessite une régularisation administrative contrôlée.',
+        };
+      }
       let restoredBalance: number | undefined;
       if (wasDebited && userSnap.exists) {
-        const currentBal = Number(userSnap.data()?.walletBalanceFCFA ?? 0);
+        const currentBal = Number(userSnap.data()?.[targetBalanceField] ?? 0);
         restoredBalance = currentBal + reservedAmount;
         tx.update(userRef, {
-          walletBalanceFCFA: restoredBalance,
+          [targetBalanceField]: restoredBalance,
           updatedAt: nowMs,
         });
       }
 
       tx.update(idemRef, {
         status: 'failed',
+        reconciledLedgerCollection: targetLedgerCollection,
         processingExpiresAt: 0,
         failedAt: nowMs,
         webhookReconciledAt: nowMs,
         providerError: String(dataObj.reason || dataObj.error || 'WEBHOOK_PAYOUT_FAILED').slice(0, 200),
         updatedAt: nowMs,
+        ...legacyAuditMeta,
       });
-      if (wtxSnap.exists) {
-        tx.update(wtxRef, {
-          status: 'reversed',
+      // Append-only reversal ledger entry (never mutate original debit entry in place)
+      if (wasDebited) {
+        const revDocId = `wrev_${targetIdemDocId}`.slice(0, 90);
+        tx.set(db.collection(targetLedgerCollection).doc(revDocId), {
+          id: revDocId,
+          uid: String(idemData.uid || ''),
+          walletType: resolvedWalletType,
+          idempotencyDocId: targetIdemDocId,
+          type: 'payout_reversal_credit',
+          direction: 'credit',
+          status: 'committed',
+          amountFCFA: reservedAmount,
+          currency: 'XOF',
+          relatedPayoutDocId: targetIdemDocId,
           ...(typeof restoredBalance === 'number' ? { balanceAfter: restoredBalance } : {}),
-          note: 'Webhook PSP : échec du virement — solde restitué',
+          provider: provider,
+          providerReference: providerReference || '',
+          note: 'Webhook PSP : échec du virement — contre-passation créditée (journal append-only)',
+          createdAt: nowMs,
           updatedAt: nowMs,
+          ...legacyAuditMeta,
         });
       }
       if (userLockSnap.exists && userLockSnap.data()?.activeDocKeyId === targetIdemDocId) {
@@ -590,11 +987,38 @@ export async function handleMobileMoneyWebhook(
         eventId: dedupSeed,
         providerReference: providerReference || '',
         payoutDocId: targetIdemDocId,
+        walletType: resolvedWalletType,
+        ledgerCollection: targetLedgerCollection,
         status: 'processed',
         processedAt: nowMs,
+        ...legacyAuditMeta,
       });
       return { ok: true as const, status: 200, duplicate: false, payoutStatus: 'failed' as const };
     });
+
+    if (!txResult.ok && 'requiresAdminRegularization' in txResult && txResult.requiresAdminRegularization && typeof (db as any).collection === 'function') {
+      try {
+        await db.collection('financial_anomalies').doc(`anom_payout_${targetIdemDocId}`).set(
+          {
+            id: `anom_payout_${targetIdemDocId}`,
+            category: 'payout_reconciliation',
+            code: txResult.code || 'AMBIGUOUS_LEGACY_PAYOUT',
+            payoutDocId: targetIdemDocId,
+            provider,
+            providerReference: providerReference || '',
+            source: 'webhook',
+            error: txResult.error,
+            requiresAdminRegularization: true,
+            regularizationProcedure: txResult.regularizationProcedure || LEGACY_PAYOUT_REGULARIZATION_PROCEDURE,
+            recordedAt: nowMs,
+            recordedAtIso: new Date(nowMs).toISOString(),
+          },
+          { merge: true }
+        );
+      } catch {
+        // Non-fatal anomaly audit persistence
+      }
+    }
 
     return {
       ...txResult,
@@ -838,12 +1262,16 @@ export async function handleMobileMoneyWebhook(
   const eventRef = db.collection(COLLECTIONS.WEBHOOK_EVENTS).doc(eventDedupId);
   const paymentRef = db.collection(COLLECTIONS.PAYMENTS).doc(paymentDocId);
   const deliveryRef = db.collection(COLLECTIONS.DELIVERIES).doc(cleanOrderDocId);
+  const escrowRef = db.collection(FINANCIAL_COLLECTIONS.ORDER_ESCROW_LEDGER).doc(`esc_${cleanOrderDocId}`);
+  const settlementRef = db.collection(FINANCIAL_COLLECTIONS.PSP_SETTLEMENT_TRACKING).doc(`stl_ord_${cleanOrderDocId}`);
 
   const txResult = await db.runTransaction(async (tx) => {
-    const [eventSnap, paymentSnap, deliverySnap] = await Promise.all([
+    const [eventSnap, paymentSnap, deliverySnap, escrowSnap, settlementSnap] = await Promise.all([
       tx.get(eventRef),
       tx.get(paymentRef),
       tx.get(deliveryRef),
+      tx.get(escrowRef),
+      tx.get(settlementRef),
     ]);
 
     if (eventSnap.exists) {
@@ -905,12 +1333,16 @@ export async function handleMobileMoneyWebhook(
     }
 
     const deliveryData = deliverySnap.data() || {};
-    const expectedAmount = Math.round(
-      Number(
-        deliveryData.totalCustomerPayable ??
-          Number(deliveryData.itemValueCOD || 0) + Number(deliveryData.deliveryFee || 0)
-      )
-    );
+    const paymentBreakdown = resolveOrderPaymentBreakdown(deliveryData);
+    if (!paymentBreakdown.requiresOnlinePayment) {
+      return {
+        ok: false as const,
+        status: 409,
+        code: 'PAYMENT_MODE_NOT_ONLINE',
+        error: 'Cette commande est réglée main à main (Option 1).',
+      };
+    }
+    const expectedAmount = paymentBreakdown.onlinePayableFCFA;
 
     if (!Number.isFinite(expectedAmount) || expectedAmount <= 0 || rawAmount !== expectedAmount) {
       onAnomaly?.(
@@ -959,15 +1391,40 @@ export async function handleMobileMoneyWebhook(
     });
 
     if (outcome === 'paid') {
+      const stagedMode =
+        paymentBreakdown.normalizedMode === 'delivery_fee_online' ? 'delivery_fee_online' : 'full_online';
+      stageOrderEscrowAndSettlementPending({
+        tx,
+        db,
+        orderDocId: cleanOrderDocId,
+        orderDisplayId: String(deliveryData.id || `#${cleanOrderDocId}`),
+        merchantId: String(deliveryData.merchantId || ''),
+        customerPaymentMode: stagedMode,
+        paidAmountFCFA: rawAmount,
+        productAmountFCFA: stagedMode === 'full_online' ? paymentBreakdown.itemValueCOD : 0,
+        deliveryFeeFCFA: paymentBreakdown.deliveryFeeFCFA,
+        paymentId: paymentDocId,
+        provider,
+        providerReference,
+        nowMs,
+        nowIso,
+        escrowExists: Boolean(escrowSnap?.exists),
+        settlementExists: Boolean(settlementSnap?.exists),
+      });
       tx.update(deliveryRef, {
         paymentStatus: 'paid',
         paidAt: nowMs,
         paidAtIso: nowIso,
         paidAmountFCFA: rawAmount,
+        onlinePayableFCFA: expectedAmount,
+        cashToCollectByCourierFCFA: 0,
+        productPaidExternally: paymentBreakdown.productPaidExternally,
         paymentCurrency: 'XOF',
         paymentProvider: provider,
         paymentProviderRef: providerReference,
         paymentId: paymentDocId,
+        escrowStatus: stagedMode === 'full_online' ? 'pending_pod' : 'not_applicable',
+        settlementStatus: 'unsettled',
         refundedAmountFCFA: Number(deliveryData.refundedAmountFCFA || 0),
         refundStatus: deliveryData.refundStatus || 'none',
         updatedAt: nowMs,
@@ -1093,7 +1550,11 @@ export async function confirmOrderPaymentFromServerCheck(
   }
 
   const readiness = evaluatePayoutProviderConfig(env);
-  if (!readiness.liveConfigured) {
+  const saspayCfg = evaluateSasPayConfig(env);
+  const useSasPayPayin = saspayCfg.ready && !readiness.liveConfigured;
+  const activePayinProvider = useSasPayPayin ? 'saspay' : readiness.mode;
+
+  if (!saspayCfg.ready && !readiness.liveConfigured) {
     onAnomaly?.(
       'CLIENT_PAYMENT_SPOOF_ATTEMPT',
       `Tentative de confirmation paiement côté client sans PSP configuré par ${callerUid} sur ${cleanOrderDocId} (claimed=${String(clientClaimedStatus || '')})`
@@ -1130,16 +1591,25 @@ export async function confirmOrderPaymentFromServerCheck(
     };
   }
 
-  const s2s = await verifyTransactionWithMobileMoneyApi({
-    mode: readiness.mode,
-    baseUrl: (env.MOBILE_MONEY_API_BASE_URL || '').trim(),
-    apiKey: (env.MOBILE_MONEY_API_KEY || '').trim(),
-    providerReference: cleanRef,
-    resourceType: 'transaction',
-    env,
-    httpGet,
-    httpPost,
-  });
+  const s2s = useSasPayPayin
+    ? await verifySasPayPaymentS2S({ paymentId: cleanRef, env, httpGet }).then((res) => ({
+        verified: res.verified,
+        status: res.status === 'approved' ? ('paid' as const) : res.status === 'pending' ? ('pending' as const) : ('failed' as const),
+        amountFCFA: res.amountFCFA,
+        currency: res.currency,
+        orderDocId: res.orderDocId,
+        error: res.error,
+      }))
+    : await verifyTransactionWithMobileMoneyApi({
+        mode: readiness.mode,
+        baseUrl: (env.MOBILE_MONEY_API_BASE_URL || '').trim(),
+        apiKey: (env.MOBILE_MONEY_API_KEY || '').trim(),
+        providerReference: cleanRef,
+        resourceType: 'transaction',
+        env,
+        httpGet,
+        httpPost,
+      });
 
   if (!s2s.verified) {
     return {
@@ -1182,12 +1652,19 @@ export async function confirmOrderPaymentFromServerCheck(
     };
   }
 
-  const paymentDocId = getPaymentDocId(readiness.mode, cleanRef);
+  const paymentDocId = getPaymentDocId(activePayinProvider, cleanRef);
   const paymentRef = db.collection(COLLECTIONS.PAYMENTS).doc(paymentDocId);
   const deliveryRef = db.collection(COLLECTIONS.DELIVERIES).doc(cleanOrderDocId);
+  const escrowRef = db.collection(FINANCIAL_COLLECTIONS.ORDER_ESCROW_LEDGER).doc(`esc_${cleanOrderDocId}`);
+  const settlementRef = db.collection(FINANCIAL_COLLECTIONS.PSP_SETTLEMENT_TRACKING).doc(`stl_ord_${cleanOrderDocId}`);
 
   return db.runTransaction(async (tx) => {
-    const [paySnap, delivSnap] = await Promise.all([tx.get(paymentRef), tx.get(deliveryRef)]);
+    const [paySnap, delivSnap, escrowSnap, settlementSnap] = await Promise.all([
+      tx.get(paymentRef),
+      tx.get(deliveryRef),
+      tx.get(escrowRef),
+      tx.get(settlementRef),
+    ]);
 
     if (paySnap.exists) {
       const existingPay = paySnap.data() || {};
@@ -1217,14 +1694,22 @@ export async function confirmOrderPaymentFromServerCheck(
     }
 
     const delivData = delivSnap.data() || {};
-    const expectedAmount = Math.round(
-      Number(
-        delivData.totalCustomerPayable ??
-          Number(delivData.itemValueCOD || 0) + Number(delivData.deliveryFee || 0)
-      )
-    );
+    const paymentBreakdown = resolveOrderPaymentBreakdown(delivData);
+    if (!paymentBreakdown.requiresOnlinePayment) {
+      return {
+        ok: false as const,
+        status: 409,
+        code: 'PAYMENT_MODE_NOT_ONLINE',
+        error: 'Cette commande est réglée main à main (Option 1).',
+      };
+    }
+    const expectedAmount = paymentBreakdown.onlinePayableFCFA;
 
-    if (typeof s2s.amountFCFA !== 'number' || s2s.amountFCFA !== expectedAmount) {
+    if (
+      typeof s2s.amountFCFA !== 'number' ||
+      !Number.isInteger(s2s.amountFCFA) ||
+      s2s.amountFCFA !== expectedAmount
+    ) {
       return {
         ok: false as const,
         status: 422,
@@ -1233,14 +1718,48 @@ export async function confirmOrderPaymentFromServerCheck(
       };
     }
 
+    if (
+      delivData.paymentStatus === 'paid' &&
+      delivData.paymentProviderRef &&
+      delivData.paymentProviderRef !== cleanRef
+    ) {
+      return {
+        ok: false as const,
+        status: 409,
+        code: 'ORDER_ALREADY_PAID',
+        error: 'Cette commande est déjà réglée par une autre transaction confirmée.',
+      };
+    }
+
     const nowIso = new Date(nowMs).toISOString();
+    const stagedMode =
+      paymentBreakdown.normalizedMode === 'delivery_fee_online' ? 'delivery_fee_online' : 'full_online';
+    stageOrderEscrowAndSettlementPending({
+      tx,
+      db,
+      orderDocId: cleanOrderDocId,
+      orderDisplayId: String(delivData.id || `#${cleanOrderDocId}`),
+      merchantId: String(delivData.merchantId || ''),
+      customerPaymentMode: stagedMode,
+      paidAmountFCFA: s2s.amountFCFA,
+      productAmountFCFA: stagedMode === 'full_online' ? paymentBreakdown.itemValueCOD : 0,
+      deliveryFeeFCFA: paymentBreakdown.deliveryFeeFCFA,
+      paymentId: paymentDocId,
+      provider: activePayinProvider,
+      providerReference: cleanRef,
+      nowMs,
+      nowIso,
+      escrowExists: Boolean(escrowSnap?.exists),
+      settlementExists: Boolean(settlementSnap?.exists),
+    });
+
     tx.set(paymentRef, {
       id: paymentDocId,
       orderDocId: cleanOrderDocId,
       orderId: String(delivData.id || `#${cleanOrderDocId}`),
       merchantId: String(delivData.merchantId || ''),
       ...(delivData.clientId ? { clientId: String(delivData.clientId) } : {}),
-      provider: readiness.mode,
+      provider: activePayinProvider,
       providerReference: cleanRef,
       amountFCFA: s2s.amountFCFA,
       currency: 'XOF',
@@ -1257,10 +1776,15 @@ export async function confirmOrderPaymentFromServerCheck(
       paidAt: nowMs,
       paidAtIso: nowIso,
       paidAmountFCFA: s2s.amountFCFA,
+      onlinePayableFCFA: expectedAmount,
+      cashToCollectByCourierFCFA: 0,
+      productPaidExternally: paymentBreakdown.productPaidExternally,
       paymentCurrency: 'XOF',
-      paymentProvider: readiness.mode,
+      paymentProvider: activePayinProvider,
       paymentProviderRef: cleanRef,
       paymentId: paymentDocId,
+      escrowStatus: stagedMode === 'full_online' ? 'pending_pod' : 'not_applicable',
+      settlementStatus: 'unsettled',
       refundedAmountFCFA: Number(delivData.refundedAmountFCFA || 0),
       refundStatus: delivData.refundStatus || 'none',
       updatedAt: nowMs,
@@ -1369,7 +1893,7 @@ export async function createSasPayOrderCheckout(
         error: 'Vous ne pouvez pas initier un paiement pour cette commande.',
       };
     }
-    if (deliv.customerPaymentMode && deliv.customerPaymentMode !== 'online') {
+    if (!isOnlineCustomerPaymentMode(deliv.customerPaymentMode)) {
       return {
         ok: false as const,
         status: 409,
@@ -1386,18 +1910,14 @@ export async function createSasPayOrderCheckout(
       };
     }
 
-    const authoritativeAmount = Math.round(
-      Number(
-        deliv.totalCustomerPayable ??
-          Number(deliv.itemValueCOD || 0) + Number(deliv.deliveryFee || 0)
-      )
-    );
+    const paymentBreakdown = resolveOrderPaymentBreakdown(deliv);
+    const authoritativeAmount = paymentBreakdown.onlinePayableFCFA;
     if (!Number.isFinite(authoritativeAmount) || authoritativeAmount <= 0) {
       return {
         ok: false as const,
         status: 400,
         code: 'INVALID_AMOUNT',
-        error: 'Montant certifié de la commande invalide.',
+        error: 'Montant en ligne certifié de la commande invalide.',
       };
     }
 
@@ -1444,6 +1964,9 @@ export async function createSasPayOrderCheckout(
       ok: true as const,
       duplicate: false,
       amountFCFA: authoritativeAmount,
+      customerPaymentMode: paymentBreakdown.normalizedMode,
+      productAmountFCFA: paymentBreakdown.productPaidExternally ? 0 : paymentBreakdown.itemValueCOD,
+      deliveryFeeFCFA: paymentBreakdown.deliveryFeeFCFA,
       orderIdLabel: String(deliv.id || `#${cleanOrderDocId}`),
       orderDocId: cleanOrderDocId,
     };
@@ -1468,7 +1991,10 @@ export async function createSasPayOrderCheckout(
 
   const createRes = await createSasPayCheckoutSessionOnServer({
     amountFCFA: lockResult.amountFCFA,
-    description: `Paiement commande LivraLink ${lockResult.orderIdLabel}`,
+    description:
+      lockResult.customerPaymentMode === 'delivery_fee_online'
+        ? `Frais de livraison LivraLink ${lockResult.orderIdLabel}`
+        : `Paiement intégral commande LivraLink ${lockResult.orderIdLabel}`,
     returnUrl,
     customerEmail,
     customerName,
@@ -1476,6 +2002,10 @@ export async function createSasPayOrderCheckout(
       operationType: 'order_payment',
       orderDocId: cleanOrderDocId,
       payerUid: callerUid,
+      customerPaymentMode: lockResult.customerPaymentMode || 'full_online',
+      productAmountFCFA: Number(lockResult.productAmountFCFA || 0),
+      deliveryFeeFCFA: Number(lockResult.deliveryFeeFCFA || 0),
+      enabledChannels: cfg.enabledNetworks.join(','),
     },
     env,
     httpPost,
@@ -1497,17 +2027,23 @@ export async function createSasPayOrderCheckout(
   }
 
   const sessionDocRef = db.collection(PAYMENT_SESSIONS_COLLECTION).doc(`ps_${createRes.sessionId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80)}`);
+  const hasRealTxId = Boolean(createRes.providerTransactionId && createRes.providerTransactionId !== createRes.sessionId);
   const sessionRecord = {
     id: sessionDocRef.id,
     sessionId: createRes.sessionId,
-    providerTransactionId: createRes.providerTransactionId || createRes.sessionId,
+    ...(hasRealTxId ? { providerTransactionId: createRes.providerTransactionId } : {}),
+    hasTransactionId: hasRealTxId,
     checkoutUrl: createRes.checkoutUrl,
     orderDocId: cleanOrderDocId,
     ownerUid: callerUid,
+    merchantId: String((await db.collection(COLLECTIONS.DELIVERIES).doc(cleanOrderDocId).get()).data()?.merchantId || ''),
     provider: 'saspay',
     country: 'BJ',
     currency: 'XOF',
     amountFCFA: lockResult.amountFCFA,
+    customerPaymentMode: lockResult.customerPaymentMode,
+    productAmountFCFA: lockResult.productAmountFCFA,
+    deliveryFeeFCFA: lockResult.deliveryFeeFCFA,
     status: 'pending',
     environment: createRes.environment || cfg.environment,
     createdAt: nowMs,
@@ -1520,7 +2056,8 @@ export async function createSasPayOrderCheckout(
       status: 'ready',
       sessionId: createRes.sessionId,
       checkoutUrl: createRes.checkoutUrl,
-      providerTransactionId: createRes.providerTransactionId || createRes.sessionId,
+      ...(hasRealTxId ? { providerTransactionId: createRes.providerTransactionId } : {}),
+      hasTransactionId: hasRealTxId,
       updatedAt: Date.now(),
     }),
     sessionDocRef.set(sessionRecord),
@@ -1592,7 +2129,55 @@ export async function verifySasPayOrderPayment(
     };
   }
 
-  const verifyId = String(sessionData.providerTransactionId || cleanSessionId).trim();
+  let verifyId = typeof sessionData.providerTransactionId === 'string' && sessionData.providerTransactionId.trim()
+    ? sessionData.providerTransactionId.trim()
+    : '';
+  const lockRef = db.collection(PAYMENT_SESSIONS_COLLECTION).doc(getOrderCheckoutLockId(orderDocId));
+
+  // If SasPay returned transaction: null on creation, inspect official session status endpoint first
+  if (!verifyId || verifyId === cleanSessionId) {
+    const statusRes = await getSasPayCheckoutSessionStatusOnServer({
+      sessionId: cleanSessionId,
+      env,
+      httpGet,
+    });
+    if (statusRes.ok) {
+      const stUpper = String(statusRes.sessionStatus || '').toUpperCase();
+      if (statusRes.transaction && statusRes.transaction.trim()) {
+        verifyId = statusRes.transaction.trim();
+        await sessionDocRef.update({
+          providerTransactionId: verifyId,
+          hasTransactionId: true,
+          updatedAt: nowMs,
+        });
+      } else if (stUpper === 'CANCELLED' || stUpper === 'CANCELED' || stUpper === 'FAILED' || stUpper === 'EXPIRED') {
+        const mappedSt = stUpper === 'CANCELLED' || stUpper === 'CANCELED' ? 'cancelled' : 'failed';
+        await Promise.all([
+          sessionDocRef.update({ status: mappedSt, updatedAt: nowMs }),
+          lockRef.update({ status: mappedSt, updatedAt: nowMs }).catch(() => {}),
+        ]);
+        return {
+          ok: true,
+          status: 200,
+          orderDocId,
+          paymentStatus: 'failed',
+          providerReference: cleanSessionId,
+        };
+      } else if (stUpper === 'PENDING' || stUpper === 'OPEN' || stUpper === 'CREATED') {
+        return {
+          ok: true,
+          status: 200,
+          orderDocId,
+          paymentStatus: 'pending',
+          providerReference: cleanSessionId,
+        };
+      }
+    }
+    if (!verifyId) {
+      verifyId = cleanSessionId;
+    }
+  }
+
   const s2s = await verifySasPayPaymentS2S({
     paymentId: verifyId,
     env,
@@ -1639,7 +2224,18 @@ export async function verifySasPayOrderPayment(
   }
 
   if (s2s.status === 'failed' || s2s.status === 'cancelled') {
-    await sessionDocRef.update({ status: s2s.status, updatedAt: nowMs });
+    await Promise.all([
+      sessionDocRef.update({ status: s2s.status, updatedAt: nowMs }),
+      lockRef
+        .get()
+        .then((ls: any) => {
+          if (ls?.exists && String(ls.data()?.sessionId || '') === cleanSessionId) {
+            return lockRef.update({ status: s2s.status, updatedAt: nowMs });
+          }
+          return undefined;
+        })
+        .catch(() => {}),
+    ]);
     return {
       ok: true,
       status: 200,
@@ -1651,10 +2247,17 @@ export async function verifySasPayOrderPayment(
 
   const paymentDocId = getPaymentDocId('saspay', verifyId);
   const paymentRef = db.collection(COLLECTIONS.PAYMENTS).doc(paymentDocId);
+  const escrowRef = db.collection(FINANCIAL_COLLECTIONS.ORDER_ESCROW_LEDGER).doc(`esc_${orderDocId}`);
+  const settlementRef = db.collection(FINANCIAL_COLLECTIONS.PSP_SETTLEMENT_TRACKING).doc(`stl_ord_${orderDocId}`);
   const nowIso = new Date(nowMs).toISOString();
 
   return db.runTransaction(async (tx: any) => {
-    const [paySnap, delivSnap] = await Promise.all([tx.get(paymentRef), tx.get(deliveryRef)]);
+    const [paySnap, delivSnap, escrowSnap, settlementSnap] = await Promise.all([
+      tx.get(paymentRef),
+      tx.get(deliveryRef),
+      tx.get(escrowRef),
+      tx.get(settlementRef),
+    ]);
     if (paySnap?.exists) {
       const existingPay = paySnap.data() || {};
       if (existingPay.orderDocId && existingPay.orderDocId !== orderDocId) {
@@ -1682,13 +2285,34 @@ export async function verifySasPayOrderPayment(
       return { ok: false as const, status: 404, code: 'ORDER_NOT_FOUND', error: 'Commande introuvable.' };
     }
     const delivData = delivSnap.data() || {};
-    const expectedAmount = Math.round(
-      Number(
-        delivData.totalCustomerPayable ??
-          Number(delivData.itemValueCOD || 0) + Number(delivData.deliveryFee || 0)
-      )
-    );
-    if (typeof s2s.amountFCFA !== 'number' || s2s.amountFCFA !== expectedAmount) {
+    if (
+      delivData.paymentStatus === 'paid' &&
+      delivData.paymentProviderRef &&
+      delivData.paymentProviderRef !== verifyId
+    ) {
+      return {
+        ok: false as const,
+        status: 409,
+        code: 'ORDER_ALREADY_PAID',
+        error: 'Cette commande est déjà réglée par une autre transaction confirmée.',
+      };
+    }
+
+    const paymentBreakdown = resolveOrderPaymentBreakdown(delivData);
+    const expectedAmount = paymentBreakdown.onlinePayableFCFA;
+    if (!paymentBreakdown.requiresOnlinePayment || expectedAmount <= 0) {
+      return {
+        ok: false as const,
+        status: 409,
+        code: 'PAYMENT_MODE_NOT_ONLINE',
+        error: 'Cette commande ne relève pas d’un paiement en ligne SasPay.',
+      };
+    }
+    if (
+      typeof s2s.amountFCFA !== 'number' ||
+      !Number.isInteger(s2s.amountFCFA) ||
+      s2s.amountFCFA !== expectedAmount
+    ) {
       onAnomaly?.(
         'PAYMENT_AMOUNT_MISMATCH',
         `SasPay verify (${s2s.amountFCFA}) != attendu (${expectedAmount}) sur ${orderDocId}`
@@ -1700,6 +2324,27 @@ export async function verifySasPayOrderPayment(
         error: `Montant SasPay (${s2s.amountFCFA ?? 0} FCFA) incohérent avec la commande (${expectedAmount} FCFA).`,
       };
     }
+
+    const stagedMode =
+      paymentBreakdown.normalizedMode === 'delivery_fee_online' ? 'delivery_fee_online' : 'full_online';
+    stageOrderEscrowAndSettlementPending({
+      tx,
+      db,
+      orderDocId,
+      orderDisplayId: String(delivData.id || `#${orderDocId}`),
+      merchantId: String(delivData.merchantId || ''),
+      customerPaymentMode: stagedMode,
+      paidAmountFCFA: s2s.amountFCFA,
+      productAmountFCFA: stagedMode === 'full_online' ? paymentBreakdown.itemValueCOD : 0,
+      deliveryFeeFCFA: paymentBreakdown.deliveryFeeFCFA,
+      paymentId: paymentDocId,
+      provider: 'saspay',
+      providerReference: verifyId,
+      nowMs,
+      nowIso,
+      escrowExists: Boolean(escrowSnap?.exists),
+      settlementExists: Boolean(settlementSnap?.exists),
+    });
 
     tx.set(paymentRef, {
       id: paymentDocId,
@@ -1723,10 +2368,15 @@ export async function verifySasPayOrderPayment(
       paidAt: nowMs,
       paidAtIso: nowIso,
       paidAmountFCFA: s2s.amountFCFA,
+      onlinePayableFCFA: expectedAmount,
+      cashToCollectByCourierFCFA: 0,
+      productPaidExternally: paymentBreakdown.productPaidExternally,
       paymentCurrency: 'XOF',
       paymentProvider: 'saspay',
       paymentProviderRef: verifyId,
       paymentId: paymentDocId,
+      escrowStatus: stagedMode === 'full_online' ? 'pending_pod' : 'not_applicable',
+      settlementStatus: 'unsettled',
       updatedAt: nowMs,
     });
     tx.update(sessionDocRef, { status: 'approved', verifiedAt: nowMs, updatedAt: nowMs });
@@ -1742,3 +2392,709 @@ export async function verifySasPayOrderPayment(
     };
   });
 }
+
+// =========================================================================
+// SASPAY — ADMINISTRATION CHECKOUT API & JOURNAL WEBHOOKS
+// =========================================================================
+
+export async function createAdminSasPayCheckoutSession(
+  db: P0FirestoreLike,
+  params: {
+    adminUid: string;
+    amountFCFA: number;
+    description: string;
+    customerEmail?: string;
+    customerName?: string;
+    customerPhone?: string;
+    orderDocId?: string;
+    returnUrl?: string;
+    env?: NodeJS.ProcessEnv;
+    nowMs?: number;
+    httpPost?: MobileMoneyHttpPoster;
+  }
+): Promise<{
+  ok: boolean;
+  status: number;
+  code?: string;
+  duplicate?: boolean;
+  session?: Record<string, any>;
+  error?: string;
+}> {
+  const {
+    adminUid,
+    amountFCFA,
+    description,
+    customerEmail,
+    customerName,
+    customerPhone,
+    orderDocId,
+    returnUrl,
+    env = process.env,
+    nowMs = Date.now(),
+    httpPost,
+  } = params;
+
+  // Si rattaché à une commande existante, passe par le flux verrouillé anti-doublon officiel
+  if (orderDocId && orderDocId.trim()) {
+    const orderRes = await createSasPayOrderCheckout(db, {
+      callerUid: adminUid,
+      isAdmin: true,
+      orderIdInput: orderDocId.trim(),
+      returnUrl,
+      customerEmail,
+      customerName,
+      env,
+      nowMs,
+      httpPost,
+    });
+    if (!orderRes.ok) {
+      return orderRes;
+    }
+    return {
+      ok: true,
+      status: orderRes.status,
+      duplicate: orderRes.duplicate,
+      session: {
+        sessionId: orderRes.sessionId,
+        checkoutUrl: orderRes.checkoutUrl,
+        orderDocId: orderRes.orderDocId,
+        amountFCFA: orderRes.amountFCFA,
+        currency: orderRes.currency || 'XOF',
+        status: 'pending',
+        operationType: 'order_payment',
+        description: description.trim().slice(0, 180) || `Paiement commande ${orderRes.orderDocId}`,
+        createdAt: nowMs,
+      },
+    };
+  }
+
+  const amountInt = Math.round(Number(amountFCFA) || 0);
+  if (!Number.isFinite(amountInt) || amountInt < 100 || amountInt > 50_000_000) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'INVALID_AMOUNT',
+      error: 'Le montant doit être un entier compris entre 100 et 50 000 000 FCFA.',
+    };
+  }
+
+  const cleanDesc = String(description || '').trim().slice(0, 180);
+  if (!cleanDesc) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'MISSING_DESCRIPTION',
+      error: 'Veuillez fournir une description de paiement.',
+    };
+  }
+
+  const cfg = evaluateSasPayConfig(env);
+  if (!cfg.ready) {
+    return {
+      ok: false,
+      status: 503,
+      code: 'SASPAY_NOT_CONFIGURED',
+      error: cfg.invalidReason || 'SasPay n’est pas encore configuré côté serveur.',
+    };
+  }
+
+  const createRes = await createSasPayCheckoutSessionOnServer({
+    amountFCFA: amountInt,
+    description: cleanDesc,
+    country: 'BJ',
+    customerEmail: customerEmail?.trim() || undefined,
+    customerName: customerName?.trim() || undefined,
+    customerPhone: customerPhone?.trim() || undefined,
+    returnUrl,
+    metadata: {
+      operationType: 'admin_checkout',
+      createdByAdminUid: adminUid,
+    },
+    env,
+    httpPost,
+  });
+
+  if (!createRes.ok || !createRes.sessionId || !createRes.checkoutUrl) {
+    return {
+      ok: false,
+      status: createRes.status || 502,
+      code: createRes.code || 'SASPAY_CREATE_FAILED',
+      error: createRes.error || 'Impossible de créer la session checkout SasPay.',
+    };
+  }
+
+  const cleanDocKey = `ps_${createRes.sessionId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80)}`;
+  const nowIso = new Date(nowMs).toISOString();
+  const record: Record<string, any> = {
+    id: cleanDocKey,
+    sessionId: createRes.sessionId,
+    ...(createRes.slug ? { slug: createRes.slug } : {}),
+    providerTransactionId: createRes.providerTransactionId || createRes.sessionId,
+    checkoutUrl: createRes.checkoutUrl,
+    operationType: 'admin_checkout',
+    ownerUid: adminUid,
+    createdByAdminUid: adminUid,
+    description: cleanDesc,
+    ...(customerEmail?.trim() ? { customerEmail: customerEmail.trim().slice(0, 160) } : {}),
+    ...(customerName?.trim() ? { customerName: customerName.trim().slice(0, 120) } : {}),
+    ...(customerPhone?.trim() ? { customerPhone: customerPhone.trim().slice(0, 32) } : {}),
+    provider: 'saspay',
+    country: 'BJ',
+    currency: 'XOF',
+    amountFCFA: amountInt,
+    status: (createRes.sessionStatus || 'pending').toLowerCase(),
+    environment: createRes.environment || cfg.environment,
+    ...(createRes.expiresAt ? { expiresAt: createRes.expiresAt } : {}),
+    createdAt: nowMs,
+    createdAtIso: nowIso,
+    updatedAt: nowMs,
+  };
+
+  await db.collection(PAYMENT_SESSIONS_COLLECTION).doc(cleanDocKey).set(record);
+
+  return {
+    ok: true,
+    status: 201,
+    session: record,
+  };
+}
+
+export async function cancelAdminSasPayCheckoutSession(
+  db: P0FirestoreLike,
+  params: {
+    sessionId: string;
+    env?: NodeJS.ProcessEnv;
+    nowMs?: number;
+    httpPost?: MobileMoneyHttpPoster;
+  }
+): Promise<{
+  ok: boolean;
+  status: number;
+  code?: string;
+  sessionId?: string;
+  sessionStatus?: string;
+  error?: string;
+}> {
+  const cleanSessionId = String(params.sessionId || '').trim().slice(0, 128);
+  const nowMs = params.nowMs ?? Date.now();
+  const cancelRes = await cancelSasPayCheckoutSessionOnServer({
+    sessionId: cleanSessionId,
+    env: params.env,
+    httpPost: params.httpPost,
+  });
+
+  if (!cancelRes.ok) {
+    return cancelRes;
+  }
+
+  const docRef = db
+    .collection(PAYMENT_SESSIONS_COLLECTION)
+    .doc(`ps_${cleanSessionId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80)}`);
+  const snap = await docRef.get();
+  if (snap?.exists) {
+    const data = snap.data() || {};
+    await docRef.update({
+      status: 'cancelled',
+      cancelledAt: nowMs,
+      updatedAt: nowMs,
+    });
+    if (data.orderDocId) {
+      const lockRef = db
+        .collection(PAYMENT_SESSIONS_COLLECTION)
+        .doc(getOrderCheckoutLockId(String(data.orderDocId)));
+      const lockSnap = await lockRef.get();
+      if (lockSnap?.exists && String(lockSnap.data()?.sessionId || '') === cleanSessionId) {
+        await lockRef.update({ status: 'cancelled', updatedAt: nowMs });
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    status: 200,
+    sessionId: cancelRes.sessionId || cleanSessionId,
+    sessionStatus: cancelRes.sessionStatus || 'CANCELLED',
+  };
+}
+
+export async function verifyAdminSasPayCheckoutSession(
+  db: P0FirestoreLike,
+  params: {
+    adminUid: string;
+    sessionId: string;
+    env?: NodeJS.ProcessEnv;
+    nowMs?: number;
+    httpGet?: MobileMoneyHttpGetter;
+    onAnomaly?: (type: string, details: string) => void;
+  }
+): Promise<{
+  ok: boolean;
+  status: number;
+  code?: string;
+  sessionId?: string;
+  sessionStatus?: string;
+  paymentStatus?: 'paid' | 'pending' | 'failed';
+  orderDocId?: string;
+  providerReference?: string;
+  amountFCFA?: number;
+  currency?: string;
+  error?: string;
+}> {
+  const { adminUid, sessionId, env = process.env, nowMs = Date.now(), httpGet, onAnomaly } = params;
+  const cleanSessionId = String(sessionId || '').trim().slice(0, 128);
+  if (!cleanSessionId || isSimulatedProviderReference(cleanSessionId)) {
+    return { ok: false, status: 400, code: 'INVALID_SESSION_ID', error: 'Identifiant de session invalide.' };
+  }
+
+  const docRef = db
+    .collection(PAYMENT_SESSIONS_COLLECTION)
+    .doc(`ps_${cleanSessionId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80)}`);
+  const snap = await docRef.get();
+  const localData = snap?.exists ? snap.data() || {} : null;
+
+  // Commande liée -> délègue au vérificateur transactionnel strict
+  if (localData && localData.orderDocId && localData.operationType !== 'admin_checkout') {
+    const res = await verifySasPayOrderPayment(db, {
+      callerUid: adminUid,
+      isAdmin: true,
+      sessionId: cleanSessionId,
+      env,
+      nowMs,
+      httpGet,
+      onAnomaly,
+    });
+    return {
+      ok: res.ok,
+      status: res.status,
+      code: res.code,
+      sessionId: cleanSessionId,
+      orderDocId: res.orderDocId,
+      paymentStatus: res.paymentStatus,
+      sessionStatus: res.paymentStatus === 'paid' ? 'PAID' : res.paymentStatus === 'failed' ? 'FAILED' : 'PENDING',
+      providerReference: res.providerReference,
+      error: res.error,
+    };
+  }
+
+  const verifyId = String(localData?.providerTransactionId || cleanSessionId).trim();
+  const s2s = await verifySasPayPaymentS2S({
+    paymentId: verifyId,
+    env,
+    httpGet,
+  });
+
+  if (!s2s.verified) {
+    return {
+      ok: false,
+      status: 502,
+      code: 'S2S_VERIFICATION_FAILED',
+      sessionId: cleanSessionId,
+      error: s2s.error || 'Vérification serveur SasPay impossible.',
+    };
+  }
+
+  if (s2s.currency !== 'XOF') {
+    onAnomaly?.('ADMIN_CHECKOUT_INVALID_CURRENCY', `Admin SasPay session ${cleanSessionId}: devise ${s2s.currency}`);
+    return {
+      ok: false,
+      status: 422,
+      code: 'INVALID_CURRENCY',
+      sessionId: cleanSessionId,
+      error: `Devise invalide (${s2s.currency || 'absente'}). Seul XOF est accepté.`,
+    };
+  }
+
+  if (
+    localData &&
+    typeof localData.amountFCFA === 'number' &&
+    localData.amountFCFA > 0 &&
+    (typeof s2s.amountFCFA !== 'number' || s2s.amountFCFA !== Math.round(localData.amountFCFA))
+  ) {
+    onAnomaly?.(
+      'ADMIN_CHECKOUT_AMOUNT_MISMATCH',
+      `Admin SasPay session ${cleanSessionId}: ${s2s.amountFCFA} != ${localData.amountFCFA}`
+    );
+    return {
+      ok: false,
+      status: 422,
+      code: 'AMOUNT_MISMATCH',
+      sessionId: cleanSessionId,
+      error: `Montant SasPay (${s2s.amountFCFA ?? 0} FCFA) incohérent avec la session locale (${localData.amountFCFA} FCFA).`,
+    };
+  }
+
+  if (snap?.exists) {
+    const nextStatus =
+      s2s.status === 'approved'
+        ? 'approved'
+        : s2s.status === 'cancelled'
+          ? 'cancelled'
+          : s2s.status === 'failed'
+            ? 'failed'
+            : 'pending';
+    await docRef.update({
+      status: nextStatus,
+      ...(nextStatus === 'approved' ? { paidAt: nowMs, paidAtIso: new Date(nowMs).toISOString() } : {}),
+      verifiedAt: nowMs,
+      updatedAt: nowMs,
+    });
+  }
+
+  return {
+    ok: true,
+    status: 200,
+    sessionId: cleanSessionId,
+    sessionStatus:
+      s2s.status === 'approved'
+        ? 'PAID'
+        : s2s.status === 'cancelled'
+          ? 'CANCELLED'
+          : s2s.status === 'failed'
+            ? 'FAILED'
+            : 'PENDING',
+    paymentStatus: s2s.status === 'approved' ? 'paid' : s2s.status === 'pending' ? 'pending' : 'failed',
+    providerReference: s2s.providerReference || verifyId,
+    amountFCFA: s2s.amountFCFA,
+    currency: s2s.currency,
+  };
+}
+
+function isFirestoreIamPermissionDenied(err: any): boolean {
+  const code = String(err?.code ?? '');
+  const msg = String(err?.message || err || '');
+  return code === '7' || /PERMISSION_DENIED|Missing or insufficient permissions/i.test(msg);
+}
+
+export async function getAdminSasPayOverview(
+  db: P0FirestoreLike | null,
+  params?: {
+    env?: NodeJS.ProcessEnv;
+    appOrigin?: string;
+    limit?: number;
+  }
+): Promise<{
+  config: {
+    ready: boolean;
+    environment: 'sandbox' | 'live';
+    baseUrl: string;
+    enabledNetworks: string[];
+    payoutSupported: false;
+    hasApiKey: boolean;
+    hasWebhookSecret: boolean;
+    missingEnvVars: string[];
+    country: 'BJ';
+    currency: 'XOF';
+  };
+  webhooks: {
+    primaryUrl: string;
+    legacyAliasUrl: string;
+    requiredHeaders: string[];
+    replayToleranceSeconds: number;
+    documentedEvents: readonly string[];
+  };
+  storageStatus: 'ok' | 'iam_permission_denied' | 'firestore_unavailable';
+  storageWarning?: string;
+  kpis: {
+    totalSessions: number;
+    pendingSessions: number;
+    paidSessions: number;
+    failedOrCancelledSessions: number;
+    confirmedVolumeFCFA: number;
+    webhooksReceived: number;
+    testWebhooksReceived: number;
+  };
+  sessions: Array<Record<string, any>>;
+  recentWebhooks: Array<Record<string, any>>;
+}> {
+  const env = params?.env || process.env;
+  const maxItems = Math.min(100, Math.max(10, Number(params?.limit || 50)));
+  const cfg = evaluateSasPayConfig(env);
+  const origin = (params?.appOrigin || env.APP_URL || env.PUBLIC_SITE_URL || 'https://livralink.oxy-dev.cc')
+    .trim()
+    .replace(/\/+$/, '');
+
+  const basePayload = {
+    config: {
+      ready: cfg.ready,
+      environment: cfg.environment,
+      baseUrl: cfg.baseUrl,
+      enabledNetworks: cfg.enabledNetworks,
+      payoutSupported: false as const,
+      hasApiKey: Boolean(cfg.apiKey),
+      hasWebhookSecret: Boolean(cfg.webhookSecret && cfg.webhookSecret.length >= 16),
+      missingEnvVars: cfg.missingEnvVars,
+      country: 'BJ' as const,
+      currency: 'XOF' as const,
+    },
+    webhooks: {
+      primaryUrl: `${origin}/api/webhooks/saspay`,
+      legacyAliasUrl: `${origin}/api/webhooks/mobile-money`,
+      requiredHeaders: ['X-Webhook-Signature', 'X-Webhook-Timestamp', 'X-Webhook-Event'],
+      replayToleranceSeconds: 300,
+      documentedEvents: SASPAY_DOCUMENTED_WEBHOOK_EVENTS,
+    },
+  };
+
+  const emptyKpis = {
+    totalSessions: 0,
+    pendingSessions: 0,
+    paidSessions: 0,
+    failedOrCancelledSessions: 0,
+    confirmedVolumeFCFA: 0,
+    webhooksReceived: 0,
+    testWebhooksReceived: 0,
+  };
+
+  if (!db) {
+    return {
+      ...basePayload,
+      storageStatus: 'firestore_unavailable',
+      storageWarning:
+        'Historique local indisponible (base de données serveur non initialisée). La configuration, l’API Live SasPay et les tarifs marchands restent accessibles.',
+      kpis: emptyKpis,
+      sessions: [],
+      recentWebhooks: [],
+    };
+  }
+
+  let sessionsSnap: any;
+  let webhooksSnap: any;
+  try {
+    [sessionsSnap, webhooksSnap] = await Promise.all([
+      db.collection(PAYMENT_SESSIONS_COLLECTION).limit(maxItems * 2).get(),
+      db.collection(COLLECTIONS.WEBHOOK_EVENTS).limit(maxItems).get(),
+    ]);
+  } catch (err: any) {
+    if (isFirestoreIamPermissionDenied(err)) {
+      return {
+        ...basePayload,
+        storageStatus: 'iam_permission_denied',
+        storageWarning:
+          'Droits IAM Firestore insuffisants pour lire l’historique local et le journal des webhooks côté serveur. La configuration, l’API Live SasPay et les tarifs marchands restent accessibles.',
+        kpis: emptyKpis,
+        sessions: [],
+        recentWebhooks: [],
+      };
+    }
+    throw err;
+  }
+
+  const rawSessions = (sessionsSnap?.docs || []).map((doc: any) => ({
+    id: doc.id,
+    ...(doc.data() || {}),
+  }));
+  const sessions = rawSessions
+    .filter((s: any) => !String(s.id || '').startsWith('pslock_'))
+    .sort((a: any, b: any) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
+    .slice(0, maxItems);
+
+  const recentWebhooks = (webhooksSnap?.docs || [])
+    .map((doc: any) => ({ id: doc.id, ...(doc.data() || {}) }))
+    .sort((a: any, b: any) => Number(b.processedAt || b.createdAt || 0) - Number(a.processedAt || a.createdAt || 0))
+    .slice(0, maxItems);
+
+  let pendingSessions = 0;
+  let paidSessions = 0;
+  let failedOrCancelledSessions = 0;
+  let confirmedVolumeFCFA = 0;
+
+  for (const s of sessions) {
+    const st = String(s.status || '').toLowerCase();
+    if (st === 'approved' || st === 'paid') {
+      paidSessions += 1;
+      confirmedVolumeFCFA += Math.round(Number(s.amountFCFA || 0));
+    } else if (st === 'failed' || st === 'cancelled' || st === 'expired') {
+      failedOrCancelledSessions += 1;
+    } else {
+      pendingSessions += 1;
+    }
+  }
+
+  const testWebhooksReceived = recentWebhooks.filter(
+    (w: any) => String(w.eventType || '').toLowerCase() === 'webhook.test'
+  ).length;
+
+  return {
+    ...basePayload,
+    storageStatus: 'ok',
+    kpis: {
+      totalSessions: sessions.length,
+      pendingSessions,
+      paidSessions,
+      failedOrCancelledSessions,
+      confirmedVolumeFCFA,
+      webhooksReceived: recentWebhooks.length,
+      testWebhooksReceived,
+    },
+    sessions,
+    recentWebhooks,
+  };
+}
+
+/**
+ * Synthèse du portefeuille vendeur (fonds issus de l'Option 3 `full_online` après POD,
+ * fonds en séquestre en attente de livraison, et historique des crédits / retraits).
+ */
+export async function getVendorWalletOverview(
+  db: P0FirestoreLike,
+  params: {
+    merchantUid: string;
+    limit?: number;
+  }
+): Promise<{
+  walletBalanceFCFA: number;
+  vendorWalletBalanceFCFA: number;
+  pendingOnlineProductFCFA: number;
+  pendingEscrowFCFA: number;
+  settledAvailableFCFA: number;
+  unsettledBalanceFCFA: number;
+  legacyWalletBalanceFCFA: number;
+  legacyWalletFrozen: boolean;
+  regularizationDebtFCFA: number;
+  totalVendorEarnedFCFA: number;
+  payoutPhone: string;
+  payoutOperator: string;
+  transactions: Array<Record<string, any>>;
+  onlineOrders: Array<Record<string, any>>;
+}> {
+  const cleanUid = String(params.merchantUid || '').trim();
+  const maxItems = Math.min(100, Math.max(10, Number(params.limit || 40)));
+  const userRef = db.collection(COLLECTIONS.USERS).doc(cleanUid);
+  const [userSnap, allVendorEntries, legacyTxSnap, delivSnap, settleSnap] = await Promise.all([
+    userRef.get(),
+    fetchAllCompartmentLedgerEntries(
+      db as unknown as any,
+      FINANCIAL_COLLECTIONS.VENDOR_WALLET_TRANSACTIONS,
+      cleanUid
+    ),
+    db.collection(COLLECTIONS.WALLET_TRANSACTIONS).where('uid', '==', cleanUid).limit(maxItems).get(),
+    db.collection(COLLECTIONS.DELIVERIES).where('merchantId', '==', cleanUid).limit(maxItems * 2).get(),
+    db.collection(FINANCIAL_COLLECTIONS.PSP_SETTLEMENT_TRACKING).where('merchantId', '==', cleanUid).limit(500).get(),
+  ]);
+
+  const userData = userSnap?.exists ? userSnap.data() || {} : {};
+  const vendorWalletBalanceFCFA = Math.max(
+    0,
+    Math.round(Number(userData.vendorWalletBalanceFCFA ?? 0) || 0)
+  );
+  const legacyWalletBalanceFCFA = Math.max(
+    0,
+    Math.round(Number(userData.legacyWalletBalanceFCFA ?? userData.walletBalanceFCFA ?? 0) || 0)
+  );
+  const legacyWalletFrozen = Boolean(userData.legacyWalletFrozen);
+  const regularizationDebtFCFA = Math.max(
+    0,
+    Math.round(Number(userData.regularizationDebtFCFA ?? 0) || 0)
+  );
+  const payoutPhone = String(userData.payoutPhone || userData.phone || '').trim();
+  const payoutOperator = String(userData.payoutOperator || 'MTN MoMo').trim();
+
+  const settleByOrder = new Map<string, Record<string, any>>();
+  for (const doc of settleSnap?.docs || []) {
+    const s = doc.data() || {};
+    if (s.orderDocId) settleByOrder.set(String(s.orderDocId), s);
+  }
+
+  // Ensure every orderDocId referenced in vendor ledger credits has its settlement tracking loaded
+  const missingOrderIds = Array.from(
+    new Set(
+      allVendorEntries
+        .filter((e: any) => String(e.direction || '').toLowerCase() === 'credit' && typeof e.orderDocId === 'string' && e.orderDocId.trim())
+        .map((e: any) => String(e.orderDocId).trim())
+        .filter((oid) => !settleByOrder.has(oid))
+    )
+  );
+  if (missingOrderIds.length > 0) {
+    const trackingCol = db.collection(FINANCIAL_COLLECTIONS.PSP_SETTLEMENT_TRACKING);
+    await Promise.all(
+      missingOrderIds.map(async (oid) => {
+        const snap = await trackingCol.doc(`stl_ord_${oid}`).get().catch(() => null);
+        if (snap?.exists) settleByOrder.set(oid, snap.data() || {});
+      })
+    );
+  }
+
+  const netSettled = computeNetSettledFromLedger({
+    entries: allVendorEntries,
+    trackingByOrder: settleByOrder,
+  });
+
+  const vendorTxs = allVendorEntries.map((entry: any) => ({
+    ledgerSource: 'vendor_ledger',
+    ...entry,
+  }));
+  const legacyTxs = (legacyTxSnap?.docs || []).map((doc: any) => ({
+    id: doc.id,
+    ledgerSource: 'legacy_archive',
+    isLegacyFrozen: true,
+    ...(doc.data() || {}),
+  }));
+  const transactions = [...vendorTxs, ...legacyTxs]
+    .sort((a: any, b: any) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
+    .slice(0, maxItems);
+
+  let pendingOnlineProductFCFA = 0;
+  let totalVendorEarnedFCFA = 0;
+  const onlineOrders: Array<Record<string, any>> = [];
+
+  for (const doc of delivSnap?.docs || []) {
+    const d = doc.data() || {};
+    const breakdown = resolveOrderPaymentBreakdown(d);
+    if (!breakdown.requiresOnlinePayment) continue;
+
+    const st = String(d.status || '').toLowerCase();
+    const isPaid = d.paymentStatus === 'paid';
+    const settleDoc = settleByOrder.get(doc.id);
+    if (breakdown.normalizedMode === 'full_online' && isPaid) {
+      if (d.vendorCreditApplied === true) {
+        const credited = Math.max(
+          0,
+          Math.round(Number(d.vendorCreditAmountFCFA ?? breakdown.itemValueCOD) || 0)
+        );
+        totalVendorEarnedFCFA += credited;
+      } else if (st !== 'echec' && st !== 'retourne_vendeur' && st !== 'annulee') {
+        pendingOnlineProductFCFA += breakdown.itemValueCOD;
+      }
+    }
+
+    onlineOrders.push({
+      id: String(d.id || `#${doc.id}`),
+      firestoreDocId: doc.id,
+      clientName: String(d.clientName || ''),
+      status: st,
+      customerPaymentMode: breakdown.normalizedMode,
+      paymentStatus: String(d.paymentStatus || 'unpaid'),
+      escrowStatus: String(d.escrowStatus || (breakdown.normalizedMode === 'full_online' && isPaid ? 'pending_pod' : 'not_applicable')),
+      settlementStatus: String(settleDoc?.settlementStatus || d.settlementStatus || (isPaid ? 'unsettled' : 'not_applicable')),
+      itemValueCOD: breakdown.itemValueCOD,
+      deliveryFee: breakdown.deliveryFeeFCFA,
+      onlinePayableFCFA: breakdown.onlinePayableFCFA,
+      vendorCreditApplied: Boolean(d.vendorCreditApplied),
+      vendorCreditAmountFCFA: Number(d.vendorCreditAmountFCFA || 0),
+      createdAt: Number(d.createdAt || 0),
+    });
+  }
+
+  onlineOrders.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+
+  const settledAvailableFCFA = Math.min(netSettled.availableSettledFCFA, vendorWalletBalanceFCFA);
+  const unsettledBalanceFCFA = Math.max(0, Math.min(netSettled.unsettledTotalFCFA, vendorWalletBalanceFCFA - settledAvailableFCFA));
+
+  return {
+    walletBalanceFCFA: vendorWalletBalanceFCFA,
+    vendorWalletBalanceFCFA,
+    pendingOnlineProductFCFA,
+    pendingEscrowFCFA: pendingOnlineProductFCFA,
+    settledAvailableFCFA,
+    unsettledBalanceFCFA,
+    legacyWalletBalanceFCFA,
+    legacyWalletFrozen,
+    regularizationDebtFCFA,
+    totalVendorEarnedFCFA,
+    payoutPhone,
+    payoutOperator,
+    transactions,
+    onlineOrders: onlineOrders.slice(0, maxItems),
+  };
+}
+

@@ -113,7 +113,7 @@ export const createFreshCourierEntity = (profile: Partial<UserProfile> & { uid: 
     locationUpdatedAt: profile.locationUpdatedAt,
     locationSource: profile.locationSource,
     locationAccuracyMeters: profile.locationAccuracyMeters,
-    walletBalanceFCFA: 0,
+    courierWalletBalanceFCFA: 0,
     priceFCFA: 2000,
     commissionFCFA: 0,
     netEarningFCFA: 2000,

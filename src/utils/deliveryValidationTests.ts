@@ -269,13 +269,13 @@ export async function executeIsolatedAdminValidationSuite(
   try {
     const sandboxCourier = {
       id: 'sandbox_courier_mock',
-      walletBalanceFCFA: 0,
+      courierWalletBalanceFCFA: 0,
       status: 'en_ligne' as 'en_ligne' | 'hors_ligne',
     };
-    sandboxCourier.walletBalanceFCFA += 500;
+    sandboxCourier.courierWalletBalanceFCFA += 500;
     sandboxCourier.status = 'hors_ligne';
     sandboxCourier.status = 'en_ligne';
-    const passed = sandboxCourier.walletBalanceFCFA === 500 && sandboxCourier.status === 'en_ligne';
+    const passed = sandboxCourier.courierWalletBalanceFCFA === 500 && sandboxCourier.status === 'en_ligne';
     results.push({
       id: 't-courier-lifecycle',
       name: 'Flotte & Portefeuille (Simulation Sandbox Sans Impact Réel)',

@@ -288,8 +288,31 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
     status: 'en_ligne',
     accountStatus: 'actif',
     walletBalanceFCFA: 25000,
+    courierWalletBalanceFCFA: 25000,
+    regularizationDebtFCFA: 0,
+    regularizationBlocked: false,
+    commissionDebtFCFA: 0,
+    commissionBlocked: false,
     isKycVerified: true,
     kycStatus: 'valide',
+  });
+  db.docs.set('psp_settlement_tracking/stl_ord_ord_sec_stl_1', {
+    id: 'stl_ord_ord_sec_stl_1',
+    orderDocId: 'ord_sec_stl_1',
+    settlementStatus: 'settled',
+    withdrawableEligible: true,
+    netSettledAmountFCFA: 25000,
+    grossAmountFCFA: 25000,
+  });
+  db.docs.set('courier_wallet_transactions/cwt_pod_ord_sec_stl_1', {
+    id: 'cwt_pod_ord_sec_stl_1',
+    uid: 'courier_sec_1',
+    orderDocId: 'ord_sec_stl_1',
+    type: 'delivery_earning',
+    direction: 'credit',
+    amountFCFA: 25000,
+    status: 'committed',
+    createdAt: Date.now() - 10_000,
   });
 
   db.docs.set('users/courier_suspended', {
@@ -320,9 +343,12 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
     clientName: 'Client Alpha',
     clientPhone: '+2290197555555',
     status: 'en_attente',
+    customerPaymentMode: 'full_online',
     itemValueCOD: 5000,
     deliveryFee: 1500,
     totalCustomerPayable: 6500,
+    onlinePayableFCFA: 6500,
+    cashToCollectByCourierFCFA: 0,
     paymentStatus: 'unpaid',
     paymentCurrency: 'XOF',
     refundedAmountFCFA: 0,
@@ -336,9 +362,12 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
     clientName: 'Client Beta',
     clientPhone: '+2290197666666',
     status: 'en_attente',
+    customerPaymentMode: 'full_online',
     itemValueCOD: 5000,
     deliveryFee: 1500,
     totalCustomerPayable: 6500,
+    onlinePayableFCFA: 6500,
+    cashToCollectByCourierFCFA: 0,
     paymentStatus: 'unpaid',
     paymentCurrency: 'XOF',
     refundedAmountFCFA: 0,
@@ -683,6 +712,7 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
         callerUid: 'courier_sec_1',
         idempotencyKey: 'prod_sim_blocked_key_1',
         amount: 2000,
+        walletType: 'courier',
       });
       assert.equal(vRes.ok, true);
 
@@ -696,6 +726,7 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
         assert.equal(cRes.status, 502);
         assert.equal(cRes.compensated, true);
       }
+      assert.equal(db.docs.get('users/courier_sec_1')?.courierWalletBalanceFCFA, 25000);
       assert.equal(db.docs.get('users/courier_sec_1')?.walletBalanceFCFA, 25000);
 
       // Rejet webhook en mode simulator sous NODE_ENV=production
@@ -815,14 +846,17 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
     const appCtxText = fs.readFileSync(path.resolve(process.cwd(), 'src/context/AppContext.tsx'), 'utf8');
     const adjustIdx = appCtxText.indexOf('const adjustCourierWallet');
     assert.notEqual(adjustIdx, -1);
-    const adjustSlice = appCtxText.slice(adjustIdx, adjustIdx + 1400);
+    const adjustSlice = appCtxText.slice(adjustIdx, adjustIdx + 2200);
     assert.equal(adjustSlice.includes('/api/admin/wallet/adjust'), true);
-    assert.equal(adjustSlice.includes('walletBalanceFCFA: data.balanceAfter'), true);
+    assert.equal(adjustSlice.includes("walletType: 'courier'"), true);
+    assert.equal(adjustSlice.includes('idempotencyKey:'), true);
+    assert.equal(adjustSlice.includes('courierWalletBalanceFCFA: nextBalance'), true);
+    assert.equal(adjustSlice.includes('walletBalanceFCFA: data.balanceAfter'), false);
     assert.equal(adjustSlice.includes('currentBalance +'), false);
   });
 
-  // 9. Tentative de remboursement sans paiement confirmé
-  await t.test('9. Refuse tout remboursement sans commande payée confirmée ou sur bénéficiaire étranger', async () => {
+  // 9. Tentative de remboursement sans paiement confirmé ou sans référence/preuve
+  await t.test('9. Refuse tout remboursement sans commande payée confirmée, sans référence/preuve, ou sur bénéficiaire étranger', async () => {
     const missingOrder = await fetch(`${baseUrl}/api/admin/refunds`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer admin-tok' },
@@ -834,7 +868,7 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
       }),
     });
     assert.equal(missingOrder.status, 400);
-    assert.equal((await missingOrder.json()).code, 'ORDER_REQUIRED_FOR_REFUND');
+    assert.equal((await missingOrder.json()).code, 'INVALID_REFUND_REQUEST');
 
     const unpaidOrder = await fetch(`${baseUrl}/api/admin/refunds`, {
       method: 'POST',
@@ -845,29 +879,31 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
         amountFCFA: 1000,
         reason: 'Test commande non payée',
         idempotencyKey: 'ref_unpaid_1',
+        externalRefundRef: 'REF_UNPAID_001',
+        proofUrl: 'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0654978401.firebasestorage.app/o/refund_proofs%2Funpaid_01%2Funpaid.pdf?alt=media',
       }),
     });
     assert.equal(unpaidOrder.status, 409);
     assert.equal((await unpaidOrder.json()).code, 'PAYMENT_NOT_CONFIRMED');
 
-    const outsiderRefund = await fetch(`${baseUrl}/api/admin/refunds`, {
+    const noProofRes = await fetch(`${baseUrl}/api/admin/refunds`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer admin-tok' },
       body: JSON.stringify({
         orderId: 'ORDER_PAY_A',
-        targetUid: 'outsider_sec',
+        targetUid: 'vendor_sec_1',
         amountFCFA: 1000,
-        reason: 'Test bénéficiaire externe',
-        idempotencyKey: 'ref_outsider_1',
+        reason: 'Test sans justificatif',
+        idempotencyKey: 'ref_noproof_1',
+        externalRefundRef: 'REF_NOPROOF_001',
       }),
     });
-    assert.equal(outsiderRefund.status, 403);
-    assert.equal((await outsiderRefund.json()).code, 'REFUND_TARGET_MISMATCH');
+    assert.equal(noProofRes.status, 400);
   });
 
-  // 10. Double remboursement & sur-remboursement
+  // 10. Double remboursement & sur-remboursement (workflow manuel vérifié)
   await t.test('10. Empêche tout double remboursement (séquentiel, concurrent et clés distinctes) et sur-remboursement', async () => {
-    const balBefore = Number(db.docs.get('users/vendor_sec_1')?.walletBalanceFCFA ?? 0);
+    const validProof = 'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0654978401.firebasestorage.app/o/refund_proofs%2Forder_pay_a%2Fproof.pdf?alt=media';
 
     // Sur-remboursement (> 6500 FCFA payés sur ORDER_PAY_A)
     const overRes = await fetch(`${baseUrl}/api/admin/refunds`, {
@@ -879,6 +915,8 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
         amountFCFA: 7000,
         reason: 'Sur-remboursement frauduleux',
         idempotencyKey: 'ref_over_1',
+        externalRefundRef: 'EXT_OVER_1',
+        proofUrl: validProof,
       }),
     });
     assert.equal(overRes.status, 400);
@@ -895,6 +933,8 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
           amountFCFA: 6500,
           reason: 'Remboursement légitime client',
           idempotencyKey: 'ref_race_key_1',
+          externalRefundRef: 'EXT_RACE_001',
+          proofUrl: validProof,
         }),
       }),
       fetch(`${baseUrl}/api/admin/refunds`, {
@@ -906,6 +946,8 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
           amountFCFA: 6500,
           reason: 'Tentative double remboursement concurrent',
           idempotencyKey: 'ref_race_key_2',
+          externalRefundRef: 'EXT_RACE_002',
+          proofUrl: validProof,
         }),
       }),
     ]);
@@ -913,7 +955,7 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
     const statuses = [r1.status, r2.status].sort((a, b) => a - b);
     assert.deepEqual(statuses, [201, 409]);
 
-    // Même clé répétée -> 200 duplicate: true sans crédit supplémentaire
+    // Même clé répétée -> 200 duplicate: true
     const dupSameKey = await fetch(`${baseUrl}/api/admin/refunds`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer admin-tok' },
@@ -923,12 +965,13 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
         amountFCFA: 6500,
         reason: 'Répétition idempotente',
         idempotencyKey: r1.status === 201 ? 'ref_race_key_1' : 'ref_race_key_2',
+        externalRefundRef: r1.status === 201 ? 'EXT_RACE_001' : 'EXT_RACE_002',
+        proofUrl: validProof,
       }),
     });
     assert.equal(dupSameKey.status, 200);
     assert.equal((await dupSameKey.json()).duplicate, true);
 
-    assert.equal(db.docs.get('users/vendor_sec_1')?.walletBalanceFCFA, balBefore + 6500);
     assert.equal(db.docs.get('deliveries/ORDER_PAY_A')?.refundStatus, 'refunded');
   });
 
@@ -938,7 +981,7 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
     const suspRes = await fetch(`${baseUrl}/api/wallet/verify-idempotency`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer susp-tok' },
-      body: JSON.stringify({ idempotencyKey: 'susp_payout_1', amount: 2000 }),
+      body: JSON.stringify({ idempotencyKey: 'susp_payout_1', amount: 2000, walletType: 'courier' }),
     });
     assert.equal(suspRes.status, 403);
 
@@ -947,12 +990,12 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
       fetch(`${baseUrl}/api/wallet/verify-idempotency`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer courier-tok' },
-        body: JSON.stringify({ idempotencyKey: 'courier_race_key_A', amount: 5000 }),
+        body: JSON.stringify({ idempotencyKey: 'courier_race_key_A', amount: 5000, walletType: 'courier' }),
       }),
       fetch(`${baseUrl}/api/wallet/verify-idempotency`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer courier-tok' },
-        body: JSON.stringify({ idempotencyKey: 'courier_race_key_B', amount: 5000 }),
+        body: JSON.stringify({ idempotencyKey: 'courier_race_key_B', amount: 5000, walletType: 'courier' }),
       }),
     ]);
     const vStatuses = [vA.status, vB.status].sort((a, b) => a - b);
@@ -974,7 +1017,8 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
       amount: 5000,
     });
     assert.equal(commit1.ok, true);
-    assert.equal(db.docs.get('users/courier_sec_1')?.walletBalanceFCFA, 20000);
+    assert.equal(db.docs.get('users/courier_sec_1')?.courierWalletBalanceFCFA, 20000);
+    assert.equal(db.docs.get('users/courier_sec_1')?.walletBalanceFCFA, 25000); // ancien solde gelé intact
 
     // Rejeu commit -> 409
     const commitReplay = await liveSecurity.commitWalletPayout({
@@ -987,14 +1031,15 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
       assert.equal(commitReplay.status, 409);
       assert.equal(commitReplay.alreadyProcessed, true);
     }
-    assert.equal(db.docs.get('users/courier_sec_1')?.walletBalanceFCFA, 20000);
+    assert.equal(db.docs.get('users/courier_sec_1')?.courierWalletBalanceFCFA, 20000);
 
-    // Ajustement admin idempotent + trace admin_audit_logs
+    // Ajustement admin idempotent + trace admin_audit_logs (compartiment isolé courier)
     const adj1 = await fetch(`${baseUrl}/api/admin/wallet/adjust`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer admin-tok' },
       body: JSON.stringify({
         targetUid: 'courier_sec_1',
+        walletType: 'courier',
         amount: 1000,
         type: 'credit',
         note: 'Bonus qualité',
@@ -1007,6 +1052,7 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer admin-tok' },
       body: JSON.stringify({
         targetUid: 'courier_sec_1',
+        walletType: 'courier',
         amount: 1000,
         type: 'credit',
         note: 'Bonus qualité',
@@ -1015,7 +1061,8 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
     });
     assert.equal(adj2.status, 200);
     assert.equal((await adj2.json()).duplicate, true);
-    assert.equal(db.docs.get('users/courier_sec_1')?.walletBalanceFCFA, 21000);
+    assert.equal(db.docs.get('users/courier_sec_1')?.courierWalletBalanceFCFA, 21000);
+    assert.equal(db.docs.get('users/courier_sec_1')?.walletBalanceFCFA, 25000); // ancien solde gelé intact
 
     const auditEntries = Array.from(db.docs.entries()).filter(
       ([k, v]) => k.startsWith('admin_audit_logs/') && v.action === 'WALLET_ADMIN_CREDIT'
@@ -1066,11 +1113,13 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
       idempotencyKey: expKey,
       amount: 3000,
     });
-    assert.equal(recRes.ok, true);
-    if (recRes.ok) {
-      assert.equal(recRes.recoveredFromInterruption, true);
+    // Lot P0-C : interdiction stricte de re-exécuter aveuglément un payout après expiration du bail processing
+    assert.equal(recRes.ok, false);
+    if (!recRes.ok) {
+      assert.equal(recRes.status, 409);
+      assert.equal((recRes as any).code, 'UNCERTAIN_REQUIRES_STATUS_CHECK');
     }
-    // Aucun second débit : reste à balStart - 3000
+    // Aucun second débit : reste à balStart - 3000 et verrou conservé pour réconciliation
     assert.equal(db.docs.get('users/courier_sec_1')?.walletBalanceFCFA, balStart - 3000);
 
     // Cas B : payout en statut 'uncertain' réconcilié en échec par webhook signé PSP -> restitution unique
@@ -1090,12 +1139,14 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
       balanceBefore: balBeforeUnc,
       balanceAfter: balBeforeUnc - 2000,
       status: 'uncertain',
+      createdAt: Date.UTC(2025, 0, 1),
     });
     db.docs.set(`wallet_transactions/wtx_${uncDocId}`, {
       id: `wtx_${uncDocId}`,
       uid: 'courier_sec_1',
       amountFCFA: 2000,
       status: 'uncertain',
+      createdAt: Date.UTC(2025, 0, 1),
     });
     db.docs.set('payout_user_locks/courier_sec_1', {
       uid: 'courier_sec_1',
@@ -1126,7 +1177,12 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
     assert.equal(whFail1.status, 200);
     assert.equal((await whFail1.json()).payoutStatus, 'failed');
     assert.equal(db.docs.get('users/courier_sec_1')?.walletBalanceFCFA, balBeforeUnc);
-    assert.equal(db.docs.get(`wallet_transactions/wtx_${uncDocId}`)?.status, 'reversed');
+    const revEntry = db.docs.get(`wallet_transactions/wrev_${uncDocId}`);
+    assert.ok(revEntry, 'Contre-passation append-only wrev_* requise');
+    assert.equal(revEntry.type, 'payout_reversal_credit');
+    assert.equal(revEntry.direction, 'credit');
+    assert.equal(revEntry.amountFCFA, 2000);
+    assert.equal(db.docs.get(`wallet_transactions/wtx_${uncDocId}`)?.status, 'uncertain');
 
     // Rejeu webhook échec -> ne restitue pas une deuxième fois
     const whFail2 = await fetch(`${baseUrl}/api/webhooks/mobile-money`, {

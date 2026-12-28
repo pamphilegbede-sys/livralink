@@ -50,6 +50,13 @@ export interface UserProfile {
   kycRejectionReason?: string;
   kycSubmittedAt?: string;
   walletBalanceFCFA?: number;
+  vendorWalletBalanceFCFA?: number;
+  courierWalletBalanceFCFA?: number;
+  legacyWalletBalanceFCFA?: number;
+  legacyWalletFrozen?: boolean;
+  legacyWalletFrozenAt?: number;
+  regularizationDebtFCFA?: number;
+  regularizationBlocked?: boolean;
   commissionWalletBalanceFCFA?: number;
   commissionDebtFCFA?: number;
   commissionBlocked?: boolean;

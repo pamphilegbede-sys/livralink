@@ -1,5 +1,6 @@
 import {
   DEFAULT_PLATFORM_CONFIG_BUNDLE,
+  enforceLockedCommissionPolicy,
   normalizePricingConfig,
 } from '../utils/pricingCalculator';
 import {
@@ -299,7 +300,7 @@ export function mergePlatformConfigBundle(raw?: Record<string, any> | null): Pla
       ...DEFAULT_PLATFORM_CONFIG_BUNDLE.courierRemuneration,
       ...(data.courierRemuneration || {}),
     },
-    commissions: {
+    commissions: enforceLockedCommissionPolicy({
       ...DEFAULT_PLATFORM_CONFIG_BUNDLE.commissions,
       ...(data.commissions || {}),
       commissionEnabled:
@@ -315,33 +316,16 @@ export function mergePlatformConfigBundle(raw?: Record<string, any> | null): Pla
             data.commissions.courierCommissionPercent > 0
           ? Math.min(50, Math.max(0, data.commissions.courierCommissionPercent))
           : DEFAULT_PLATFORM_CONFIG_BUNDLE.commissions.platformCommissionPercent,
-      vendorCommissionEnabled:
-        typeof data.commissions?.vendorCommissionEnabled === 'boolean'
-          ? data.commissions.vendorCommissionEnabled
-          : false,
-      vendorCommissionPercent:
-        typeof data.commissions?.vendorCommissionPercent === 'number' &&
-        Number.isFinite(data.commissions.vendorCommissionPercent)
-          ? Math.min(50, Math.max(0, data.commissions.vendorCommissionPercent))
-          : DEFAULT_PLATFORM_CONFIG_BUNDLE.commissions.vendorCommissionPercent,
+      vendorCommissionEnabled: false,
+      vendorCommissionPercent: 0,
       courierCommissionPercent:
         typeof data.commissions?.courierCommissionPercent === 'number' &&
         Number.isFinite(data.commissions.courierCommissionPercent)
           ? Math.min(50, Math.max(0, data.commissions.courierCommissionPercent))
           : DEFAULT_PLATFORM_CONFIG_BUNDLE.commissions.courierCommissionPercent,
-      serviceFeeEnabled:
-        typeof data.commissions?.serviceFeeEnabled === 'boolean'
-          ? data.commissions.serviceFeeEnabled
-          : false,
-      serviceFeePercent:
-        typeof data.commissions?.serviceFeePercent === 'number' &&
-        Number.isFinite(data.commissions.serviceFeePercent)
-          ? Math.min(30, Math.max(0, data.commissions.serviceFeePercent))
-          : DEFAULT_PLATFORM_CONFIG_BUNDLE.commissions.serviceFeePercent,
-      ...(data.commissions?.commissionCollectionMode === 'prepaid_wallet' ||
-      data.commissions?.commissionCollectionMode === 'earnings_deduction'
-        ? { commissionCollectionMode: data.commissions.commissionCollectionMode }
-        : {}),
+      serviceFeeEnabled: false,
+      serviceFeePercent: 0,
+      commissionCollectionMode: 'prepaid_wallet',
       commissionTopupMinFCFA:
         typeof data.commissions?.commissionTopupMinFCFA === 'number' &&
         Number.isFinite(data.commissions.commissionTopupMinFCFA)
@@ -356,7 +340,7 @@ export function mergePlatformConfigBundle(raw?: Record<string, any> | null): Pla
       data.commissions.commissionsActivatedAt.trim()
         ? { commissionsActivatedAt: data.commissions.commissionsActivatedAt.trim() }
         : {}),
-    },
+    }),
     featureFlags: {
       ...DEFAULT_PLATFORM_FEATURE_FLAGS,
       ...(data.featureFlags || {}),
@@ -541,12 +525,12 @@ export function extractPublicPlatformConfig(bundle: PlatformConfigBundle) {
     },
     commissions: {
       commissionEnabled: bundle.commissions.commissionEnabled === true,
-      commissionCollectionMode: bundle.commissions.commissionCollectionMode || 'prepaid_wallet',
+      commissionCollectionMode: 'prepaid_wallet',
       platformCommissionPercent: Number(bundle.commissions.platformCommissionPercent ?? 5),
-      vendorCommissionEnabled: bundle.commissions.vendorCommissionEnabled === true,
-      vendorCommissionPercent: Number(bundle.commissions.vendorCommissionPercent ?? 0),
-      serviceFeeEnabled: bundle.commissions.serviceFeeEnabled === true,
-      serviceFeePercent: Number(bundle.commissions.serviceFeePercent ?? 0),
+      vendorCommissionEnabled: false,
+      vendorCommissionPercent: 0,
+      serviceFeeEnabled: false,
+      serviceFeePercent: 0,
       commissionTopupMinFCFA: Number(bundle.commissions.commissionTopupMinFCFA ?? 500),
       commissionTopupMaxFCFA: Number(bundle.commissions.commissionTopupMaxFCFA ?? 500000),
     },

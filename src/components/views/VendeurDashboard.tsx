@@ -9,6 +9,7 @@ import { PaginationControls } from '../common/PaginationControls';
 
 import { OnboardingGuideModal } from '../modals/OnboardingGuideModal';
 import { VendeurFAQSection } from '../vendeur/VendeurFAQSection';
+import { VendeurWalletPanel } from '../vendeur/VendeurWalletPanel';
 import { filterVendorDeliveries, buildVendorDeliveryCsv } from '../../utils/deliveryIsolation';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import {
@@ -354,6 +355,9 @@ export const VendeurDashboard: React.FC = () => {
               </div>
             </div>
           </section>
+
+          {/* Portefeuille vendeur — Option 3 (paiements produits en ligne via SasPay) */}
+          <VendeurWalletPanel />
 
           {/* 2. Live Order Bar (If active) */}
           {liveOrder && (

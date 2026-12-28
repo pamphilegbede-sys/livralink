@@ -15,6 +15,7 @@ import {
   COMMISSION_DEBT_BLOCK_MESSAGE,
   isCourierBlockedByCommissionDebt,
 } from '../../utils/pricingCalculator';
+import { resolveOrderPaymentBreakdown } from '../../utils/paymentModes';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import {
   calculateDistanceKm,
@@ -901,9 +902,35 @@ export const LivreurMissions: React.FC = () => {
                             Trajet : <strong className="text-indigo-900 dark:text-indigo-200">{displayKm} km • ~{displayDuration}</strong>
                           </span>
                         </span>
-                        <span className="bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 px-2.5 py-1 rounded-lg text-[11px]">
-                          COD à percevoir : <strong className="text-emerald-700 dark:text-emerald-300">{order.itemValueCOD.toLocaleString('fr-FR')} FCFA</strong>
-                        </span>
+                        {(() => {
+                          const payBreakdown = resolveOrderPaymentBreakdown({
+                            customerPaymentMode: order.customerPaymentMode,
+                            itemValueCOD: order.itemValueCOD,
+                            deliveryFee: order.deliveryFee,
+                          });
+                          if (payBreakdown.normalizedMode === 'cash_on_delivery') {
+                            return (
+                              <span className="bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 px-2.5 py-1 rounded-lg text-[11px]">
+                                À encaisser (COD) :{' '}
+                                <strong className="text-emerald-700 dark:text-emerald-300">
+                                  {payBreakdown.cashToCollectByCourierFCFA.toLocaleString('fr-FR')} FCFA
+                                </strong>
+                              </span>
+                            );
+                          }
+                          if (payBreakdown.normalizedMode === 'delivery_fee_online') {
+                            return (
+                              <span className="bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300 border border-teal-200 dark:border-teal-800/60 px-2.5 py-1 rounded-lg text-[11px]">
+                                <strong>0 FCFA à encaisser</strong> — Livraison payée en ligne
+                              </span>
+                            );
+                          }
+                          return (
+                            <span className="bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60 px-2.5 py-1 rounded-lg text-[11px]">
+                              <strong>0 FCFA à encaisser</strong> — Tout payé en ligne
+                            </span>
+                          );
+                        })()}
                         <span className="bg-blue-50 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60 px-2.5 py-1 rounded-lg text-[11px]">
                           {order.status === 'livree' ? (
                             (() => {

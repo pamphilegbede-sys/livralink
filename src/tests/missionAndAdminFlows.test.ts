@@ -118,20 +118,40 @@ test('csvExport security & timeframe filtering', async (t) => {
   });
 });
 
-test('adminReconciliation preserves walletBalanceFCFA and extended KYC fields', () => {
-  const courier = mapFirestoreUserToCourier(
+test('adminReconciliation isolates courierWalletBalanceFCFA from legacy walletBalanceFCFA and preserves extended KYC fields', () => {
+  const courierIsolated = mapFirestoreUserToCourier(
     {
       uid: 'courier_1',
       fullName: 'Koffi Mensah',
       role: 'livreur',
-      walletBalanceFCFA: 42500,
+      courierWalletBalanceFCFA: 42500,
+      walletBalanceFCFA: 99000,
+      legacyWalletFrozen: true,
     },
     'courier_1'
   );
-  assert.equal(courier.walletBalanceFCFA, 42500);
+  assert.equal(courierIsolated.courierWalletBalanceFCFA, 42500);
+  assert.equal(courierIsolated.legacyWalletBalanceFCFA, 99000);
+  assert.equal(courierIsolated.legacyWalletFrozen, true);
+  assert.equal(courierIsolated.walletBalanceFCFA, undefined);
+
+  const courierLegacyOnly = mapFirestoreUserToCourier(
+    {
+      uid: 'courier_legacy_only',
+      fullName: 'Legacy Only',
+      role: 'livreur',
+      walletBalanceFCFA: 42500,
+    },
+    'courier_legacy_only'
+  );
+  assert.equal(courierLegacyOnly.courierWalletBalanceFCFA, 0);
+  assert.equal(courierLegacyOnly.legacyWalletBalanceFCFA, 42500);
+  assert.equal(courierLegacyOnly.walletBalanceFCFA, undefined);
 
   const courierDefault = mapFirestoreUserToCourier({ uid: 'courier_2', role: 'livreur' }, 'courier_2');
-  assert.equal(courierDefault.walletBalanceFCFA, 0);
+  assert.equal(courierDefault.courierWalletBalanceFCFA, 0);
+  assert.equal(courierDefault.legacyWalletBalanceFCFA, 0);
+  assert.equal(courierDefault.walletBalanceFCFA, undefined);
 
   const kyc = mapFirestoreKycToRequest(
     {

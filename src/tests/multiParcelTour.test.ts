@@ -199,6 +199,8 @@ const makeCourier = (uid: string, overrides: Record<string, any> = {}) => ({
   locationUpdatedAt: new Date(1700000000000).toISOString(),
   locationSource: 'browser_gps',
   walletBalanceFCFA: 0,
+  courierWalletBalanceFCFA: 0,
+  vendorWalletBalanceFCFA: 0,
   totalDeliveries: 0,
   completedDeliveries: 0,
   ...overrides,
@@ -444,10 +446,19 @@ describe('tourBatchService & independent POD completion', () => {
         vendor_2: { uid: 'vendor_2', role: 'vendeur' },
       },
       deliveries: {
-        o1: makeOrder('LL-1', { merchantId: 'vendor_1', deliveryFee: 1500 }),
+        o1: makeOrder('LL-1', {
+          merchantId: 'vendor_1',
+          deliveryFee: 1500,
+          customerPaymentMode: 'delivery_fee_online',
+          paymentStatus: 'paid',
+          paidAmountFCFA: 1500,
+        }),
         o2: makeOrder('LL-2', {
           merchantId: 'vendor_2',
           deliveryFee: 2000,
+          customerPaymentMode: 'delivery_fee_online',
+          paymentStatus: 'paid',
+          paidAmountFCFA: 2000,
           pickupLocation: { name: 'B2', address: 'R2', commune: 'Haie Vive', coordinates: [6.361, 2.399] },
           dropoffLocation: { name: 'C2', address: 'R2', commune: 'Fidjrossè', coordinates: [6.361, 2.356] },
         }),
@@ -487,7 +498,7 @@ describe('tourBatchService & independent POD completion', () => {
       callerEmail: 'c1@livralink.bj',
       isAdmin: false,
       otpCode: '1234',
-      signatureDataUrl: 'https://firebasestorage.googleapis.com/v0/b/test-bucket/o/pod%2Fo1%2Fsignature_1.png?alt=media&token=abc',
+      signatureDataUrl: 'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0654978401.firebasestorage.app/o/pod%2Fo1%2Fsignature_1.png?alt=media&token=abc',
       signedByName: 'Client 1',
     });
     assert.equal(pod1.ok, true, `pod1 failed: ${JSON.stringify(pod1)}`);
@@ -507,7 +518,7 @@ describe('tourBatchService & independent POD completion', () => {
       callerEmail: 'c1@livralink.bj',
       isAdmin: false,
       otpCode: '5678',
-      signatureDataUrl: 'https://firebasestorage.googleapis.com/v0/b/test-bucket/o/pod%2Fo2%2Fsignature_2.png?alt=media&token=def',
+      signatureDataUrl: 'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0654978401.firebasestorage.app/o/pod%2Fo2%2Fsignature_2.png?alt=media&token=def',
       signedByName: 'Client 2',
     });
     assert.equal(pod2.ok, true, `pod2 failed: ${JSON.stringify(pod2)}`);
@@ -516,7 +527,10 @@ describe('tourBatchService & independent POD completion', () => {
       assert.equal(pod2.walletCreditAmountFCFA, 2000);
     }
     assert.equal(db.getDocData('users', 'c1')!.status, 'en_ligne');
-    assert.equal(db.getDocData('users', 'c1')!.walletBalanceFCFA, 3500);
+    assert.equal(db.getDocData('users', 'c1')!.courierWalletBalanceFCFA, 3500);
+    assert.equal(db.getDocData('users', 'c1')!.walletBalanceFCFA, 0);
+    assert.equal(db.listCol('courier_wallet_transactions').length, 2);
+    assert.equal(db.listCol('vendor_wallet_transactions').length, 0);
     assert.equal(db.getDocData('courier_tours', tourId)!.status, 'completed');
   });
 
@@ -528,10 +542,19 @@ describe('tourBatchService & independent POD completion', () => {
         vendor_2: { uid: 'vendor_2', role: 'vendeur' },
       },
       deliveries: {
-        o1: makeOrder('LL-1', { merchantId: 'vendor_1', deliveryFee: 1000 }),
+        o1: makeOrder('LL-1', {
+          merchantId: 'vendor_1',
+          deliveryFee: 1000,
+          customerPaymentMode: 'delivery_fee_online',
+          paymentStatus: 'paid',
+          paidAmountFCFA: 1000,
+        }),
         o2: makeOrder('LL-2', {
           merchantId: 'vendor_2',
           deliveryFee: 2000,
+          customerPaymentMode: 'delivery_fee_online',
+          paymentStatus: 'paid',
+          paidAmountFCFA: 2000,
           pickupLocation: { name: 'B2', address: 'R2', commune: 'Haie Vive', coordinates: [6.361, 2.399] },
           dropoffLocation: { name: 'C2', address: 'R2', commune: 'Fidjrossè', coordinates: [6.361, 2.356] },
         }),
@@ -566,7 +589,7 @@ describe('tourBatchService & independent POD completion', () => {
       callerUid: 'c1',
       isAdmin: false,
       otpCode: '1111',
-      signatureDataUrl: 'https://firebasestorage.googleapis.com/v0/b/test-bucket/o/pod%2Fo1%2Fsig.png?alt=media&token=1',
+      signatureDataUrl: 'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0654978401.firebasestorage.app/o/pod%2Fo1%2Fsig.png?alt=media&token=1',
       signedByName: 'C1',
     });
     const pod2 = await p0.completeDeliveryPod({
@@ -574,7 +597,7 @@ describe('tourBatchService & independent POD completion', () => {
       callerUid: 'c1',
       isAdmin: false,
       otpCode: '2222',
-      signatureDataUrl: 'https://firebasestorage.googleapis.com/v0/b/test-bucket/o/pod%2Fo2%2Fsig.png?alt=media&token=2',
+      signatureDataUrl: 'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0654978401.firebasestorage.app/o/pod%2Fo2%2Fsig.png?alt=media&token=2',
       signedByName: 'C2',
     });
 
@@ -582,7 +605,12 @@ describe('tourBatchService & independent POD completion', () => {
     assert.equal(pod1.ok && pod1.commissionAmountFCFA, 50);
     assert.equal(pod2.ok && pod2.walletCreditAmountFCFA, 1900);
     assert.equal(pod2.ok && pod2.commissionAmountFCFA, 100);
-    assert.equal(db.getDocData('users', 'c1')!.walletBalanceFCFA, 2850);
+    assert.equal(db.getDocData('users', 'c1')!.courierWalletBalanceFCFA, 2850);
+    assert.equal(db.getDocData('users', 'c1')!.walletBalanceFCFA, 0);
+    assert.equal(db.listCol('courier_wallet_transactions').length, 2);
+    assert.equal(db.listCol('platform_ledger').filter((e) => e.type === 'platform_commission').length, 2);
+    assert.equal(db.listCol('commission_debts').length, 0);
+    assert.equal(db.listCol('wallet_transactions').length, 0);
   });
 
   it('prevents transitive corridor drift (0° -> 40° -> 80° rejected)', () => {
@@ -788,7 +816,7 @@ describe('tourBatchService & independent POD completion', () => {
       callerUid: 'c1',
       isAdmin: false,
       otpCode: '3333',
-      signatureDataUrl: 'https://firebasestorage.googleapis.com/v0/b/test-bucket/o/pod%2Fo1%2Fs.png?alt=media&token=1',
+      signatureDataUrl: 'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0654978401.firebasestorage.app/o/pod%2Fo1%2Fs.png?alt=media&token=1',
       signedByName: 'C1',
     });
     assert.equal(pod1.ok, true);
@@ -801,7 +829,7 @@ describe('tourBatchService & independent POD completion', () => {
       callerUid: 'c1',
       isAdmin: false,
       otpCode: '4444',
-      signatureDataUrl: 'https://firebasestorage.googleapis.com/v0/b/test-bucket/o/pod%2Fo2%2Fs.png?alt=media&token=2',
+      signatureDataUrl: 'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0654978401.firebasestorage.app/o/pod%2Fo2%2Fs.png?alt=media&token=2',
       signedByName: 'C2',
     });
     assert.equal(pod2.ok, true);
@@ -821,8 +849,20 @@ describe('tourBatchService & independent POD completion', () => {
         v1: { uid: 'v1', role: 'vendeur', isKycVerified: true },
       },
       deliveries: {
-        o1: makeOrder('LL-SEC1', { merchantId: 'v1', deliveryFee: 1500 }),
-        o2: makeOrder('LL-SEC2', { merchantId: 'v1', deliveryFee: 1500 }),
+        o1: makeOrder('LL-SEC1', {
+          merchantId: 'v1',
+          deliveryFee: 1500,
+          customerPaymentMode: 'delivery_fee_online',
+          paymentStatus: 'paid',
+          paidAmountFCFA: 1500,
+        }),
+        o2: makeOrder('LL-SEC2', {
+          merchantId: 'v1',
+          deliveryFee: 1500,
+          customerPaymentMode: 'delivery_fee_online',
+          paymentStatus: 'paid',
+          paidAmountFCFA: 1500,
+        }),
       },
       'deliveries/o1/private': { otp: { otpCode: '9876', merchantId: 'v1' } },
       'deliveries/o2/private': { otp: { otpCode: '6789', merchantId: 'v1' } },
@@ -859,7 +899,7 @@ describe('tourBatchService & independent POD completion', () => {
       callerUid: 'c2',
       isAdmin: false,
       otpCode: '9876',
-      signatureDataUrl: 'https://firebasestorage.googleapis.com/v0/b/test-bucket/o/pod%2Fo1%2Fs.png?alt=media&token=1',
+      signatureDataUrl: 'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0654978401.firebasestorage.app/o/pod%2Fo1%2Fs.png?alt=media&token=1',
       signedByName: 'Intruder',
     });
     assert.equal(cross.ok, false);
@@ -871,10 +911,11 @@ describe('tourBatchService & independent POD completion', () => {
       callerUid: 'c1',
       isAdmin: false,
       otpCode: '0000',
-      signatureDataUrl: 'https://firebasestorage.googleapis.com/v0/b/test-bucket/o/pod%2Fo1%2Fs.png?alt=media&token=1',
+      signatureDataUrl: 'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0654978401.firebasestorage.app/o/pod%2Fo1%2Fs.png?alt=media&token=1',
       signedByName: 'C1',
     });
     assert.equal(badOtp.ok, false);
+    assert.equal(db.getDocData('users', 'c1')!.courierWalletBalanceFCFA, 0);
     assert.equal(db.getDocData('users', 'c1')!.walletBalanceFCFA, 0);
 
     // Valid POD + idempotent retry (only 1 credit, 1 commission)
@@ -883,7 +924,7 @@ describe('tourBatchService & independent POD completion', () => {
       callerUid: 'c1',
       isAdmin: false,
       otpCode: '9876',
-      signatureDataUrl: 'https://firebasestorage.googleapis.com/v0/b/test-bucket/o/pod%2Fo1%2Fs.png?alt=media&token=1',
+      signatureDataUrl: 'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0654978401.firebasestorage.app/o/pod%2Fo1%2Fs.png?alt=media&token=1',
       signedByName: 'Client 1',
     });
     assert.equal(ok1.ok, true);
@@ -892,21 +933,41 @@ describe('tourBatchService & independent POD completion', () => {
       callerUid: 'c1',
       isAdmin: false,
       otpCode: '9876',
-      signatureDataUrl: 'https://firebasestorage.googleapis.com/v0/b/test-bucket/o/pod%2Fo1%2Fs.png?alt=media&token=1',
+      signatureDataUrl: 'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0654978401.firebasestorage.app/o/pod%2Fo1%2Fs.png?alt=media&token=1',
       signedByName: 'Client 1',
     });
     assert.equal(retry.ok, false);
-    assert.equal(db.getDocData('users', 'c1')!.walletBalanceFCFA, 1425);
-    assert.equal(db.listCol('wallet_transactions').filter((t) => t.type === 'delivery_earning').length, 1);
-    assert.equal(db.listCol('wallet_transactions').filter((t) => t.type === 'platform_commission').length, 1);
+    assert.equal(db.getDocData('users', 'c1')!.courierWalletBalanceFCFA, 1425);
+    assert.equal(db.getDocData('users', 'c1')!.walletBalanceFCFA, 0);
+    assert.equal(
+      db.listCol('courier_wallet_transactions').filter((t) => t.type === 'delivery_earning').length,
+      1
+    );
+    assert.equal(
+      db.listCol('platform_ledger').filter((t) => t.type === 'platform_commission').length,
+      1
+    );
+    assert.equal(db.listCol('wallet_transactions').length, 0);
   });
 
   it('does not credit wallet on failed parcel (echec) and preserves remaining parcel in tour', async () => {
     const db = createMockFirestore({
-      users: { c1: makeCourier('c1'), v1: { uid: 'v1', role: 'vendeur' } },
+      users: { c1: makeCourier('c1'), v1: { uid: 'v1', role: 'vendeur', vendorWalletBalanceFCFA: 0 } },
       deliveries: {
-        o1: makeOrder('LL-F1', { merchantId: 'v1', deliveryFee: 1500 }),
-        o2: makeOrder('LL-F2', { merchantId: 'v1', deliveryFee: 2000 }),
+        o1: makeOrder('LL-F1', {
+          merchantId: 'v1',
+          deliveryFee: 1500,
+          customerPaymentMode: 'delivery_fee_online',
+          paymentStatus: 'paid',
+          paidAmountFCFA: 1500,
+        }),
+        o2: makeOrder('LL-F2', {
+          merchantId: 'v1',
+          deliveryFee: 2000,
+          customerPaymentMode: 'delivery_fee_online',
+          paymentStatus: 'paid',
+          paidAmountFCFA: 2000,
+        }),
       },
       'deliveries/o2/private': { otp: { otpCode: '5555', merchantId: 'v1' } },
       system_config: {
@@ -936,12 +997,16 @@ describe('tourBatchService & independent POD completion', () => {
       callerUid: 'c1',
       isAdmin: false,
       otpCode: '5555',
-      signatureDataUrl: 'https://firebasestorage.googleapis.com/v0/b/test-bucket/o/pod%2Fo2%2Fs.png?alt=media&token=2',
+      signatureDataUrl: 'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0654978401.firebasestorage.app/o/pod%2Fo2%2Fs.png?alt=media&token=2',
       signedByName: 'C2',
     });
     assert.equal(pod2.ok, true);
     assert.equal(pod2.ok && pod2.courierReleasedOnline, true);
-    assert.equal(db.getDocData('users', 'c1')!.walletBalanceFCFA, 2000);
+    assert.equal(db.getDocData('users', 'c1')!.courierWalletBalanceFCFA, 2000);
+    assert.equal(db.getDocData('users', 'c1')!.walletBalanceFCFA, 0);
+    assert.equal(db.listCol('courier_wallet_transactions').length, 1);
+    assert.equal(db.getDocData('courier_wallet_transactions', 'crwt_pod_o1'), undefined);
+    assert.ok(db.getDocData('courier_wallet_transactions', 'crwt_pod_o2'));
     assert.equal(db.getDocData('courier_tours', batch.tourId!)!.status, 'completed');
   });
 
@@ -961,5 +1026,489 @@ describe('tourBatchService & independent POD completion', () => {
 
     const appCtxSrc = fs.readFileSync(path.resolve('src/context/AppContext.tsx'), 'utf8');
     assert.match(appCtxSrc, /setCompatibleParcels\(\[\]\);\s*setActiveTourMeta\(null\);/);
+  });
+});
+
+describe('multi-parcel tour payment mode & accounting non-regression', () => {
+  const nowMs = 1700000200000;
+  const podSig = (orderDocId: string) =>
+    `https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0654978401.firebasestorage.app/o/pod%2F${orderDocId}%2Fsig.png?alt=media&token=ok`;
+
+  it('cash-only multi-parcel tour (Option 1): zero electronic credit, cash events recorded, 5% prepaid commission & debt on shortage', async () => {
+    const db = createMockFirestore({
+      users: {
+        c1: makeCourier('c1', { commissionWalletBalanceFCFA: 100 }),
+        v1: { uid: 'v1', role: 'vendeur', vendorWalletBalanceFCFA: 0 },
+        v2: { uid: 'v2', role: 'vendeur', vendorWalletBalanceFCFA: 0 },
+      },
+      deliveries: {
+        cash1: makeOrder('LL-C1', {
+          merchantId: 'v1',
+          itemValueCOD: 20000,
+          deliveryFee: 2000, // 5% = 100 F -> exact debit from prepaid wallet
+          customerPaymentMode: 'cash_on_delivery',
+        }),
+        cash2: makeOrder('LL-C2', {
+          merchantId: 'v2',
+          itemValueCOD: 15000,
+          deliveryFee: 2500, // 5% = 125 F -> prepaid wallet empty -> creates commission debt
+          customerPaymentMode: 'cash_on_delivery',
+          pickupLocation: { name: 'B2', address: 'R2', commune: 'Haie Vive', coordinates: [6.361, 2.399] },
+          dropoffLocation: { name: 'C2', address: 'R2', commune: 'Fidjrossè', coordinates: [6.361, 2.356] },
+        }),
+      },
+      'deliveries/cash1/private': { otp: { otpCode: '1111', merchantId: 'v1' } },
+      'deliveries/cash2/private': { otp: { otpCode: '2222', merchantId: 'v2' } },
+      system_config: {
+        platform_settings: {
+          commissions: {
+            commissionEnabled: true,
+            platformCommissionPercent: 5,
+            commissionCollectionMode: 'prepaid_wallet',
+            vendorCommissionEnabled: true, // Must remain overridden/locked to 0%
+            vendorCommissionPercent: 10,
+            serviceFeeEnabled: true,
+            serviceFeePercent: 5,
+          },
+        },
+      },
+    });
+
+    const batch = await acceptBatchTour(db, { courierUid: 'c1', orderDocIds: ['cash1', 'cash2'], nowMs });
+    const p0 = createP0SecurityService(db as any, {
+      getSecretSalt: () => 'unit-test-hmac-secret-salt-minimum-32-chars-ok',
+      now: () => nowMs + 60_000,
+    });
+
+    await db.collection('deliveries').doc('cash1').update({ status: 'colis_recupere' });
+    const r1 = await p0.completeDeliveryPod({
+      cleanDocId: 'cash1',
+      callerUid: 'c1',
+      isAdmin: false,
+      otpCode: '1111',
+      signatureDataUrl: podSig('cash1'),
+      signedByName: 'Client 1',
+    });
+    assert.equal(r1.ok, true);
+    if (r1.ok) {
+      assert.equal(r1.walletCreditAmountFCFA, 0);
+      assert.equal(r1.courierReleasedOnline, false);
+    }
+
+    // Even with a 0-FCFA debt after cash1, courier must still finish accepted cash2
+    await db.collection('deliveries').doc('cash2').update({ status: 'colis_recupere' });
+    const r2 = await p0.completeDeliveryPod({
+      cleanDocId: 'cash2',
+      callerUid: 'c1',
+      isAdmin: false,
+      otpCode: '2222',
+      signatureDataUrl: podSig('cash2'),
+      signedByName: 'Client 2',
+    });
+    assert.equal(r2.ok, true);
+    if (r2.ok) {
+      assert.equal(r2.walletCreditAmountFCFA, 0);
+      assert.equal(r2.courierReleasedOnline, true);
+    }
+
+    const c1 = db.getDocData('users', 'c1')!;
+    assert.equal(c1.courierWalletBalanceFCFA, 0);
+    assert.equal(c1.walletBalanceFCFA, 0);
+    assert.equal(c1.commissionWalletBalanceFCFA, 0);
+    assert.equal(c1.commissionDebtFCFA, 125);
+    assert.equal(c1.commissionBlocked, true);
+    assert.equal(db.getDocData('users', 'v1')!.vendorWalletBalanceFCFA, 0);
+    assert.equal(db.getDocData('users', 'v2')!.vendorWalletBalanceFCFA, 0);
+    assert.equal(db.listCol('courier_wallet_transactions').length, 0);
+    assert.equal(db.listCol('vendor_wallet_transactions').length, 0);
+    assert.equal(db.listCol('courier_cash_events').length, 2);
+    assert.equal(db.listCol('commission_debts').length, 1);
+    assert.equal(db.getDocData('courier_tours', batch.tourId!)!.status, 'completed');
+    assert.equal(db.listCol('platform_ledger').filter((e) => e.type === 'platform_commission').length, 2);
+  });
+
+  it('electronic multi-parcel tour (Options 2 & 3): hides false COD badge, credits courier/vendor separately, 5% delivery-only commission, 0% vendor commission', async () => {
+    const db = createMockFirestore({
+      users: {
+        c1: makeCourier('c1'),
+        v1: { uid: 'v1', role: 'vendeur', vendorWalletBalanceFCFA: 0 },
+        v2: { uid: 'v2', role: 'vendeur', vendorWalletBalanceFCFA: 0 },
+      },
+      deliveries: {
+        opt2: makeOrder('LL-O2', {
+          merchantId: 'v1',
+          itemValueCOD: 20000, // Paid externally in Option 2 -> hasCOD must be false!
+          deliveryFee: 2500, // 5% = 125 F, net courier = 2375 F
+          customerPaymentMode: 'delivery_fee_online',
+          paymentStatus: 'paid',
+          paidAmountFCFA: 2500,
+        }),
+        opt3: makeOrder('LL-O3', {
+          merchantId: 'v2',
+          itemValueCOD: 20000, // Paid online in Option 3 -> hasCOD must be false!
+          deliveryFee: 2500, // 5% = 125 F, net courier = 2375 F, vendor = 20000 F (0% fee)
+          customerPaymentMode: 'full_online',
+          paymentStatus: 'paid',
+          paidAmountFCFA: 22500,
+          pickupLocation: { name: 'B2', address: 'R2', commune: 'Haie Vive', coordinates: [6.361, 2.399] },
+          dropoffLocation: { name: 'C2', address: 'R2', commune: 'Fidjrossè', coordinates: [6.361, 2.356] },
+        }),
+      },
+      'deliveries/opt2/private': { otp: { otpCode: '3131', merchantId: 'v1' } },
+      'deliveries/opt3/private': { otp: { otpCode: '4242', merchantId: 'v2' } },
+      system_config: {
+        platform_settings: {
+          commissions: {
+            commissionEnabled: true,
+            platformCommissionPercent: 5,
+            vendorCommissionEnabled: true,
+            vendorCommissionPercent: 15,
+            serviceFeeEnabled: true,
+            serviceFeePercent: 8,
+          },
+        },
+      },
+    });
+
+    // Verify discovery never advertises false COD badge on online-paid parcels
+    const discovery = await listCompatibleParcelsForCourier(db, { courierUid: 'c1', nowMs });
+    assert.equal(discovery.parcels.length, 2);
+    for (const p of discovery.parcels) {
+      assert.equal(p.hasCOD, false);
+    }
+
+    await acceptBatchTour(db, { courierUid: 'c1', orderDocIds: ['opt2', 'opt3'], nowMs });
+    await db.collection('deliveries').doc('opt2').update({ status: 'colis_recupere' });
+    await db.collection('deliveries').doc('opt3').update({ status: 'colis_recupere' });
+
+    const p0 = createP0SecurityService(db as any, {
+      getSecretSalt: () => 'unit-test-hmac-secret-salt-minimum-32-chars-ok',
+      now: () => nowMs + 60_000,
+    });
+
+    const rOpt2 = await p0.completeDeliveryPod({
+      cleanDocId: 'opt2',
+      callerUid: 'c1',
+      isAdmin: false,
+      otpCode: '3131',
+      signatureDataUrl: podSig('opt2'),
+      signedByName: 'Client O2',
+    });
+    const rOpt3 = await p0.completeDeliveryPod({
+      cleanDocId: 'opt3',
+      callerUid: 'c1',
+      isAdmin: false,
+      otpCode: '4242',
+      signatureDataUrl: podSig('opt3'),
+      signedByName: 'Client O3',
+    });
+
+    assert.equal(rOpt2.ok && rOpt2.walletCreditAmountFCFA, 2375);
+    assert.equal(rOpt2.ok && rOpt2.commissionAmountFCFA, 125);
+    assert.equal(rOpt3.ok && rOpt3.walletCreditAmountFCFA, 2375);
+    assert.equal(rOpt3.ok && rOpt3.commissionAmountFCFA, 125);
+    assert.equal(db.getDocData('users', 'c1')!.courierWalletBalanceFCFA, 4750);
+    assert.equal(db.getDocData('users', 'c1')!.vendorWalletBalanceFCFA, 0);
+    assert.equal(db.getDocData('users', 'c1')!.walletBalanceFCFA, 0);
+    assert.equal(db.getDocData('users', 'v1')!.vendorWalletBalanceFCFA, 0);
+    assert.equal(db.getDocData('users', 'v2')!.vendorWalletBalanceFCFA, 20000);
+    assert.equal(db.listCol('courier_wallet_transactions').length, 2);
+    assert.equal(db.listCol('vendor_wallet_transactions').length, 1);
+    assert.equal(db.listCol('courier_cash_events').length, 0);
+    assert.equal(db.listCol('commission_debts').length, 0);
+    assert.equal(db.listCol('platform_ledger').filter((e) => e.type === 'platform_commission').length, 2);
+  });
+
+  it('mixed 3-mode tour (cash + delivery_fee_online + full_online) with repeated POD idempotence and isolated balances', async () => {
+    const db = createMockFirestore({
+      users: {
+        c1: makeCourier('c1'),
+        v_cash: { uid: 'v_cash', role: 'vendeur', vendorWalletBalanceFCFA: 0 },
+        v_opt2: { uid: 'v_opt2', role: 'vendeur', vendorWalletBalanceFCFA: 0 },
+        v_opt3: { uid: 'v_opt3', role: 'vendeur', vendorWalletBalanceFCFA: 0 },
+      },
+      deliveries: {
+        m_cash: makeOrder('LL-MC', {
+          merchantId: 'v_cash',
+          itemValueCOD: 10000,
+          deliveryFee: 1500,
+          // Missing customerPaymentMode intentionally -> MUST safely default to cash_on_delivery!
+        }),
+        m_opt2: makeOrder('LL-M2', {
+          merchantId: 'v_opt2',
+          itemValueCOD: 18000,
+          deliveryFee: 2000,
+          customerPaymentMode: 'delivery_fee_online',
+          paymentStatus: 'paid',
+          paidAmountFCFA: 2000,
+          pickupLocation: { name: 'B2', address: 'R2', commune: 'Haie Vive', coordinates: [6.361, 2.399] },
+          dropoffLocation: { name: 'C2', address: 'R2', commune: 'Fidjrossè', coordinates: [6.361, 2.356] },
+        }),
+        m_opt3: makeOrder('LL-M3', {
+          merchantId: 'v_opt3',
+          itemValueCOD: 25000,
+          deliveryFee: 2500,
+          customerPaymentMode: 'full_online',
+          paymentStatus: 'paid',
+          paidAmountFCFA: 27500,
+          pickupLocation: { name: 'B3', address: 'R3', commune: 'Haie Vive', coordinates: [6.3605, 2.3995] },
+          dropoffLocation: { name: 'C3', address: 'R3', commune: 'Fidjrossè', coordinates: [6.3605, 2.3555] },
+        }),
+      },
+      'deliveries/m_cash/private': { otp: { otpCode: '1001', merchantId: 'v_cash' } },
+      'deliveries/m_opt2/private': { otp: { otpCode: '1002', merchantId: 'v_opt2' } },
+      'deliveries/m_opt3/private': { otp: { otpCode: '1003', merchantId: 'v_opt3' } },
+      system_config: {
+        platform_settings: {
+          commissions: {
+            commissionEnabled: true,
+            platformCommissionPercent: 5,
+            vendorCommissionEnabled: false,
+            vendorCommissionPercent: 0,
+            serviceFeeEnabled: false,
+            serviceFeePercent: 0,
+          },
+        },
+      },
+    });
+
+    const batch = await acceptBatchTour(db, { courierUid: 'c1', orderDocIds: ['m_cash', 'm_opt2', 'm_opt3'], nowMs });
+    await db.collection('deliveries').doc('m_cash').update({ status: 'colis_recupere' });
+    await db.collection('deliveries').doc('m_opt2').update({ status: 'colis_recupere' });
+    await db.collection('deliveries').doc('m_opt3').update({ status: 'colis_recupere' });
+
+    const p0 = createP0SecurityService(db as any, {
+      getSecretSalt: () => 'unit-test-hmac-secret-salt-minimum-32-chars-ok',
+      now: () => nowMs + 60_000,
+    });
+
+    const r1 = await p0.completeDeliveryPod({
+      cleanDocId: 'm_cash',
+      callerUid: 'c1',
+      isAdmin: false,
+      otpCode: '1001',
+      signatureDataUrl: podSig('m_cash'),
+      signedByName: 'C1',
+    });
+    const r2 = await p0.completeDeliveryPod({
+      cleanDocId: 'm_opt2',
+      callerUid: 'c1',
+      isAdmin: false,
+      otpCode: '1002',
+      signatureDataUrl: podSig('m_opt2'),
+      signedByName: 'C2',
+    });
+    const r3 = await p0.completeDeliveryPod({
+      cleanDocId: 'm_opt3',
+      callerUid: 'c1',
+      isAdmin: false,
+      otpCode: '1003',
+      signatureDataUrl: podSig('m_opt3'),
+      signedByName: 'C3',
+    });
+    // Repeat POD validations -> must NOT double-credit or double-record commission
+    const r2Dup = await p0.completeDeliveryPod({
+      cleanDocId: 'm_opt2',
+      callerUid: 'c1',
+      isAdmin: false,
+      otpCode: '1002',
+      signatureDataUrl: podSig('m_opt2'),
+      signedByName: 'C2',
+    });
+    const r3Dup = await p0.completeDeliveryPod({
+      cleanDocId: 'm_opt3',
+      callerUid: 'c1',
+      isAdmin: false,
+      otpCode: '1003',
+      signatureDataUrl: podSig('m_opt3'),
+      signedByName: 'C3',
+    });
+
+    assert.equal(r1.ok && r1.walletCreditAmountFCFA, 0);
+    assert.equal(r1.ok && r1.courierReleasedOnline, false);
+    assert.equal(r2.ok && r2.walletCreditAmountFCFA, 1900); // 2000 - 100
+    assert.equal(r2.ok && r2.courierReleasedOnline, false);
+    assert.equal(r3.ok && r3.walletCreditAmountFCFA, 2375); // 2500 - 125
+    assert.equal(r3.ok && r3.courierReleasedOnline, true);
+    assert.equal(r2Dup.ok, false);
+    assert.equal(r3Dup.ok, false);
+
+    assert.equal(db.getDocData('users', 'c1')!.courierWalletBalanceFCFA, 4275);
+    assert.equal(db.getDocData('users', 'c1')!.walletBalanceFCFA, 0);
+    assert.equal(db.getDocData('users', 'v_cash')!.vendorWalletBalanceFCFA, 0);
+    assert.equal(db.getDocData('users', 'v_opt2')!.vendorWalletBalanceFCFA, 0);
+    assert.equal(db.getDocData('users', 'v_opt3')!.vendorWalletBalanceFCFA, 25000);
+    assert.equal(db.listCol('courier_cash_events').length, 1);
+    assert.equal(db.listCol('courier_wallet_transactions').length, 2);
+    assert.equal(db.listCol('vendor_wallet_transactions').length, 1);
+    assert.equal(db.listCol('platform_ledger').filter((e) => e.type === 'platform_commission').length, 3);
+    assert.equal(db.getDocData('courier_tours', batch.tourId!)!.status, 'completed');
+  });
+
+  it('one cash parcel + one online parcel: isolates cash event and electronic credit cleanly', async () => {
+    const db = createMockFirestore({
+      users: {
+        c1: makeCourier('c1'),
+        v1: { uid: 'v1', role: 'vendeur', vendorWalletBalanceFCFA: 0 },
+      },
+      deliveries: {
+        p_cash: makeOrder('LL-PC', {
+          merchantId: 'v1',
+          itemValueCOD: 12000,
+          deliveryFee: 1500,
+          customerPaymentMode: 'cash_on_delivery',
+        }),
+        p_online: makeOrder('LL-PO', {
+          merchantId: 'v1',
+          itemValueCOD: 20000,
+          deliveryFee: 2500,
+          customerPaymentMode: 'full_online',
+          paymentStatus: 'paid',
+          paidAmountFCFA: 22500,
+        }),
+      },
+      'deliveries/p_cash/private': { otp: { otpCode: '5001', merchantId: 'v1' } },
+      'deliveries/p_online/private': { otp: { otpCode: '5002', merchantId: 'v1' } },
+      system_config: {
+        platform_settings: {
+          commissions: {
+            commissionEnabled: false,
+            platformCommissionPercent: 5,
+            vendorCommissionEnabled: false,
+            vendorCommissionPercent: 0,
+            serviceFeeEnabled: false,
+            serviceFeePercent: 0,
+          },
+        },
+      },
+    });
+
+    await acceptBatchTour(db, { courierUid: 'c1', orderDocIds: ['p_cash', 'p_online'], nowMs });
+    await db.collection('deliveries').doc('p_cash').update({ status: 'colis_recupere' });
+    await db.collection('deliveries').doc('p_online').update({ status: 'colis_recupere' });
+
+    const p0 = createP0SecurityService(db as any, {
+      getSecretSalt: () => 'unit-test-hmac-secret-salt-minimum-32-chars-ok',
+      now: () => nowMs + 60_000,
+    });
+
+    const rCash = await p0.completeDeliveryPod({
+      cleanDocId: 'p_cash',
+      callerUid: 'c1',
+      isAdmin: false,
+      otpCode: '5001',
+      signatureDataUrl: podSig('p_cash'),
+      signedByName: 'Cash Client',
+    });
+    assert.equal(rCash.ok && rCash.walletCreditAmountFCFA, 0);
+    assert.equal(rCash.ok && rCash.courierReleasedOnline, false);
+    assert.equal(db.getDocData('users', 'c1')!.courierWalletBalanceFCFA, 0);
+    assert.equal(db.getDocData('users', 'v1')!.vendorWalletBalanceFCFA, 0);
+
+    const rOnline = await p0.completeDeliveryPod({
+      cleanDocId: 'p_online',
+      callerUid: 'c1',
+      isAdmin: false,
+      otpCode: '5002',
+      signatureDataUrl: podSig('p_online'),
+      signedByName: 'Online Client',
+    });
+    assert.equal(rOnline.ok && rOnline.walletCreditAmountFCFA, 2500);
+    assert.equal(rOnline.ok && rOnline.courierReleasedOnline, true);
+    assert.equal(db.getDocData('users', 'c1')!.courierWalletBalanceFCFA, 2500);
+    assert.equal(db.getDocData('users', 'v1')!.vendorWalletBalanceFCFA, 20000);
+    assert.equal(db.listCol('courier_cash_events').length, 1);
+    assert.equal(db.listCol('courier_wallet_transactions').length, 1);
+    assert.equal(db.listCol('vendor_wallet_transactions').length, 1);
+    assert.equal(db.listCol('platform_ledger').filter((e) => e.type === 'platform_commission').length, 0);
+  });
+
+  it('failure (echec) of one parcel in a mixed tour leaves zero credit for failed parcel and settles remaining parcel accurately', async () => {
+    const db = createMockFirestore({
+      users: {
+        c1: makeCourier('c1'),
+        v1: { uid: 'v1', role: 'vendeur', vendorWalletBalanceFCFA: 0 },
+        v2: { uid: 'v2', role: 'vendeur', vendorWalletBalanceFCFA: 0 },
+      },
+      deliveries: {
+        fail_opt3: makeOrder('LL-FO3', {
+          merchantId: 'v1',
+          itemValueCOD: 30000,
+          deliveryFee: 2500,
+          customerPaymentMode: 'full_online',
+          paymentStatus: 'paid',
+          paidAmountFCFA: 32500,
+        }),
+        ok_opt3: makeOrder('LL-OK3', {
+          merchantId: 'v2',
+          itemValueCOD: 20000,
+          deliveryFee: 2000,
+          customerPaymentMode: 'full_online',
+          paymentStatus: 'paid',
+          paidAmountFCFA: 22000,
+        }),
+      },
+      'deliveries/ok_opt3/private': { otp: { otpCode: '8080', merchantId: 'v2' } },
+      system_config: {
+        platform_settings: {
+          commissions: {
+            commissionEnabled: true,
+            platformCommissionPercent: 5,
+            vendorCommissionEnabled: false,
+            vendorCommissionPercent: 0,
+            serviceFeeEnabled: false,
+            serviceFeePercent: 0,
+          },
+        },
+      },
+    });
+
+    const batch = await acceptBatchTour(db, { courierUid: 'c1', orderDocIds: ['fail_opt3', 'ok_opt3'], nowMs });
+    await db.collection('deliveries').doc('fail_opt3').update({ status: 'echec' });
+    await db.collection('deliveries').doc('ok_opt3').update({ status: 'colis_recupere' });
+
+    const p0 = createP0SecurityService(db as any, {
+      getSecretSalt: () => 'unit-test-hmac-secret-salt-minimum-32-chars-ok',
+      now: () => nowMs + 60_000,
+    });
+    const res = await p0.completeDeliveryPod({
+      cleanDocId: 'ok_opt3',
+      callerUid: 'c1',
+      isAdmin: false,
+      otpCode: '8080',
+      signatureDataUrl: podSig('ok_opt3'),
+      signedByName: 'Client OK',
+    });
+    assert.equal(res.ok && res.walletCreditAmountFCFA, 1900);
+    assert.equal(res.ok && res.commissionAmountFCFA, 100);
+    assert.equal(db.getDocData('users', 'c1')!.courierWalletBalanceFCFA, 1900);
+    assert.equal(db.getDocData('users', 'v1')!.vendorWalletBalanceFCFA, 0);
+    assert.equal(db.getDocData('users', 'v2')!.vendorWalletBalanceFCFA, 20000);
+    assert.equal(db.getDocData('courier_wallet_transactions', 'crwt_pod_fail_opt3'), undefined);
+    assert.equal(db.getDocData('vendor_wallet_transactions', 'vwt_pod_fail_opt3'), undefined);
+    assert.equal(db.getDocData('platform_ledger', 'pl_comm_fail_opt3'), undefined);
+    assert.equal(db.getDocData('courier_tours', batch.tourId!)!.status, 'completed');
+  });
+
+  it('keeps vehicle capacity, weight, pickup distance, and bearing thresholds unchanged', () => {
+    assert.equal(getDefaultMaxActiveParcelsForVehicle('Moto 125cc'), 4);
+    assert.equal(getDefaultMaxActiveParcelsForVehicle('Tricycle'), 6);
+    assert.equal(getDefaultMaxActiveParcelsForVehicle('Voiture'), 6);
+    assert.equal(getDefaultMaxActiveParcelsForVehicle('Camionnette'), 6);
+
+    const a = extractOrderCorridorGeometry('a', makeOrder('LL-A', { itemWeightKg: 15 }));
+    const bHeavy = extractOrderCorridorGeometry('b', makeOrder('LL-B', { itemWeightKg: 6 }));
+    assert.equal(validateBatchCorridorCompatibility({ orders: [a, bHeavy], courierVehicle: 'Moto' }).code, 'WEIGHT_EXCEEDED');
+
+    const bFar = extractOrderCorridorGeometry('bf', makeOrder('LL-BF', {
+      pickupLocation: { name: 'Loin', address: 'Loin', commune: 'Calavi', coordinates: [6.4100, 2.3500] },
+      dropoffLocation: { name: 'D', address: 'D', commune: 'Calavi', coordinates: [6.4100, 2.3100] },
+    }));
+    assert.equal(validateBatchCorridorCompatibility({ orders: [a, bFar], courierVehicle: 'Moto' }).code, 'CORRIDOR_INCOMPATIBLE');
+
+    const bOpp = extractOrderCorridorGeometry('bo', makeOrder('LL-BO', {
+      dropoffLocation: { name: 'Est', address: 'Est', commune: 'Akpakpa', coordinates: [6.3600, 2.4600] },
+    }));
+    assert.equal(validateBatchCorridorCompatibility({ orders: [a, bOpp], courierVehicle: 'Moto' }).code, 'CORRIDOR_INCOMPATIBLE');
   });
 });

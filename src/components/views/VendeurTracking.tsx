@@ -16,6 +16,7 @@ import {
 } from '../../utils/dispatchEngine';
 import { notifyClientDeliveryOtp } from '../../services/emailService';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
+import { OrderSasPayCard } from '../vendeur/OrderSasPayCard';
 import {
   BadgeCheck,
   Bike,
@@ -342,6 +343,7 @@ export const VendeurTracking: React.FC = () => {
                         {currentOrder.returnProof.note ? ` • Note : ${currentOrder.returnProof.note}` : ''}
                       </div>
                     )}
+                    <OrderSasPayCard order={currentOrder} />
                   </div>
                 </div>
 

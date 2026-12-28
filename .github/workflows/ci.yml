@@ -1,0 +1,71 @@
+name: LivraLink CI Verification
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  test-and-build:
+    name: Tests unitaires/API, TypeScript et Build Vite
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run full test suite
+        run: npm test
+
+      - name: TypeScript typecheck
+        run: npx tsc --noEmit
+
+      - name: Vite production build
+        run: npm run build
+
+  firebase-emulator-tests:
+    name: Firebase Emulator Rules & P0 Security Suites
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Setup Java 21 (Temurin) for Firebase Emulators
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install pinned Firebase CLI version compatible with Java 21
+        run: |
+          npm install -g firebase-tools@13.31.0
+          firebase --version
+
+      - name: Run Firestore security rules tests
+        run: npm run test:rules:firestore
+
+      - name: Run Storage security rules tests
+        run: npm run test:rules:storage
+
+      - name: Run P0 Firebase Emulator security tests
+        run: npm run test:p0:emulator

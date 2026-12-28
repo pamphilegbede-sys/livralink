@@ -165,5 +165,26 @@ service firebase.storage {
                     && hasValidUploaderMetadata();
       allow update, delete: if isAdmin();
     }
+
+    // 5. Verified Manual Refund Proofs: /refund_proofs/{refundId}/{fileName}
+    //    Strictly restricted to Finance Admins / SuperAdmin (server Admin SDK validated).
+    match /refund_proofs/{refundId}/{fileName} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+                    && isSafeFileName(refundId)
+                    && isSafeFileName(fileName)
+                    && request.resource != null
+                    && request.resource.size > 0
+                    && request.resource.size < 10 * 1024 * 1024
+                    && request.resource.contentType is string
+                    && request.resource.contentType in [
+                      'image/jpeg',
+                      'image/png',
+                      'image/webp',
+                      'application/pdf'
+                    ]
+                    && hasValidUploaderMetadata();
+      allow update, delete: if false;
+    }
   }
 }

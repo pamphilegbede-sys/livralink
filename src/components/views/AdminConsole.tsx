@@ -28,6 +28,7 @@ import {
   CheckCircle2,
   Clock,
   Cpu,
+  CreditCard,
   Crown,
   Download,
   Eye,
@@ -98,6 +99,7 @@ const AdminClientsPanel = React.lazy(() => import('../admin/AdminClientsPanel').
 const AdminDeliveriesDisputesPanel = React.lazy(() => import('../admin/AdminDeliveriesDisputesPanel').then((m) => ({ default: m.AdminDeliveriesDisputesPanel })));
 const AdminPricingFinancePanel = React.lazy(() => import('../admin/AdminPricingFinancePanel').then((m) => ({ default: m.AdminPricingFinancePanel })));
 const AdminCourierCommissionsPanel = React.lazy(() => import('../admin/AdminCourierCommissionsPanel').then((m) => ({ default: m.AdminCourierCommissionsPanel })));
+const AdminSasPayPanel = React.lazy(() => import('../admin/AdminSasPayPanel').then((m) => ({ default: m.AdminSasPayPanel })));
 const AdminEmailTemplatesPanel = React.lazy(() => import('../admin/AdminEmailTemplatesPanel').then((m) => ({ default: m.AdminEmailTemplatesPanel })));
 const AdminContactsPanel = React.lazy(() => import('../admin/AdminContactsPanel').then((m) => ({ default: m.AdminContactsPanel })));
 const AdminGeneralSettingsPanel = React.lazy(() => import('../admin/AdminGeneralSettingsPanel').then((m) => ({ default: m.AdminGeneralSettingsPanel })));
@@ -126,6 +128,7 @@ const ADMIN_SIDEBAR_ICON_MAP: Record<string, React.ComponentType<{ className?: s
   warning: AlertTriangle,
   tune: Sliders,
   account_balance: Landmark,
+  payments: CreditCard,
   campaign: Megaphone,
   mark_email_read: MailCheck,
   mail: Mail,
@@ -209,6 +212,7 @@ const AdminSidebarContent: React.FC<{
       items: [
         { id: 'pricing', label: 'Tarifs & Rémunération/km', icon: 'tune', permission: 'pricing.read' },
         { id: 'finance', label: 'Finances & Remboursements', icon: 'account_balance', permission: 'finance.read' },
+        { id: 'saspay', label: 'SasPay Checkout & Webhooks', icon: 'payments', badge: 'API', badgeColor: 'bg-emerald-950 text-emerald-300 border border-emerald-800', permission: 'finance.read' },
       ],
     },
     {
@@ -1076,7 +1080,7 @@ export const AdminConsole: React.FC = () => {
       vehicle: newCourierVehicle,
       vehiclePlate: newCourierPlate.trim(),
       zone: newCourierZone,
-      walletBalanceFCFA: 0,
+      courierWalletBalanceFCFA: 0,
       isKycVerified: false,
     });
     setNewCourierName('');
@@ -1702,6 +1706,7 @@ export const AdminConsole: React.FC = () => {
             { id: 'disputes', label: 'Litiges', icon: 'warning', badge: disputeCount > 0 ? `${disputeCount}` : undefined, perm: 'disputes.read' as AdminPermission },
             { id: 'pricing', label: 'Tarifs', icon: 'tune', perm: 'pricing.read' as AdminPermission },
             { id: 'finance', label: 'Finances', icon: 'account_balance', perm: 'finance.read' as AdminPermission },
+            { id: 'saspay', label: 'SasPay API', icon: 'payments', perm: 'finance.read' as AdminPermission },
             { id: 'communications', label: 'Annonces', icon: 'campaign', perm: 'communications.manage' as AdminPermission },
             { id: 'email_templates', label: '14 Modèles E-mail', icon: 'mark_email_read', perm: 'emails.read' as AdminPermission },
             { id: 'email_settings', label: 'Gmail SMTP', icon: 'mail', perm: 'emails.manage' as AdminPermission },
@@ -1766,6 +1771,7 @@ export const AdminConsole: React.FC = () => {
                   {activeViewTab === 'disputes' && 'Litiges & Support'}
                   {activeViewTab === 'pricing' && 'Tarifs Kilométriques & Rémunération'}
                   {activeViewTab === 'finance' && 'Finances, Commissions & Remboursements'}
+                  {activeViewTab === 'saspay' && 'SasPay — API Checkout & Webhooks'}
                   {activeViewTab === 'email_templates' && 'Adresses & 14 Modèles E-mail'}
                   {activeViewTab === 'contacts' && 'Numéros Officiels & Support'}
                   {activeViewTab === 'general_settings' && 'Paramètres Généraux & Contrôle Global'}
@@ -1791,6 +1797,7 @@ export const AdminConsole: React.FC = () => {
                     disputes: 'warning',
                     pricing: 'tune',
                     finance: 'account_balance',
+                    saspay: 'payments',
                     email_templates: 'mark_email_read',
                     contacts: 'call',
                     general_settings: 'settings',
@@ -1811,6 +1818,7 @@ export const AdminConsole: React.FC = () => {
                       activeViewTab === 'features' ? 'bg-purple-600 shadow-sm' :
                       activeViewTab === 'email_settings' ? 'bg-emerald-600 shadow-sm' :
                       activeViewTab === 'finance' ? 'bg-emerald-700 shadow-sm' :
+                      activeViewTab === 'saspay' ? 'bg-emerald-600 shadow-sm' :
                       activeViewTab === 'rbac_admins' ? 'bg-amber-600 shadow-sm' :
                       activeViewTab === 'tests' ? 'bg-indigo-600' : 'bg-slate-900'
                     }`}>
@@ -1830,6 +1838,7 @@ export const AdminConsole: React.FC = () => {
                   {activeViewTab === 'disputes' && 'Centre de Résolution des Litiges'}
                   {activeViewTab === 'pricing' && 'Tarification au Km, Zones & Rémunération Générale'}
                   {activeViewTab === 'finance' && 'Finances, Commissions, Portefeuilles & Remboursements'}
+                  {activeViewTab === 'saspay' && 'SasPay — Sessions Checkout & Webhooks Signés'}
                   {activeViewTab === 'email_templates' && 'Adresses E-mail Officielles & 14 Modèles'}
                   {activeViewTab === 'contacts' && 'Configuration des 8 Numéros de Téléphone'}
                   {activeViewTab === 'general_settings' && 'Identité Plateforme & Contrôles Globaux'}
@@ -1968,8 +1977,8 @@ export const AdminConsole: React.FC = () => {
                           <span>{c.zone}</span>
                         </div>
                         <div className="flex justify-between text-slate-600 dark:text-slate-300">
-                          <span className="text-slate-400">Solde caution:</span>
-                          <span className="font-mono font-bold text-blue-700 dark:text-blue-400">{(c.walletBalanceFCFA || 0).toLocaleString('fr-FR')} FCFA</span>
+                          <span className="text-slate-400">Solde élec. :</span>
+                          <span className="font-mono font-bold text-blue-700 dark:text-blue-400">{(c.courierWalletBalanceFCFA || 0).toLocaleString('fr-FR')} FCFA</span>
                         </div>
                       </div>
 
@@ -2204,9 +2213,14 @@ export const AdminConsole: React.FC = () => {
                           <td className="py-3 px-3 text-slate-700 dark:text-slate-300">{c.zone}</td>
                           <td className="py-3 px-3">
                             <div className="font-mono font-bold text-blue-700 dark:text-blue-400">
-                              {(c.walletBalanceFCFA || 0).toLocaleString('fr-FR')} FCFA
+                              {(c.courierWalletBalanceFCFA || 0).toLocaleString('fr-FR')} FCFA
                             </div>
-                            <span className="text-[10px] text-slate-400">Solde caution</span>
+                            <span className="text-[10px] text-slate-400">
+                              Solde élec. livreur
+                              {(c.legacyWalletBalanceFCFA || 0) > 0
+                                ? ` · Gelé: ${(c.legacyWalletBalanceFCFA || 0).toLocaleString('fr-FR')} F`
+                                : ''}
+                            </span>
                           </td>
                           <td className="py-3 px-3">
                             {c.status === 'en_ligne' && (
@@ -2808,6 +2822,15 @@ export const AdminConsole: React.FC = () => {
                 )}
               </div>
             </div>
+          )}
+
+          {/* =========================================================================
+              TAB: SASPAY — API CHECKOUT & WEBHOOKS SIGNÉS
+             ========================================================================= */}
+          {activeViewTab === 'saspay' && (
+            <React.Suspense fallback={<TableSkeleton rows={6} columns={5} />}>
+              <AdminSasPayPanel />
+            </React.Suspense>
           )}
 
           {/* =========================================================================
@@ -4223,7 +4246,14 @@ export const AdminConsole: React.FC = () => {
             <form onSubmit={handleWalletRechargeSubmit} className="p-6 space-y-4 text-xs">
               <div className="p-3 bg-slate-50 dark:bg-slate-800/70 rounded-2xl border border-slate-100 dark:border-slate-700">
                 <p className="text-slate-600 dark:text-slate-300">Livreur : <strong className="text-slate-900 dark:text-white">{walletModalCourier.name}</strong></p>
-                <p className="text-slate-600 dark:text-slate-300 mt-0.5">Solde actuel : <strong className="font-mono text-blue-700 dark:text-blue-400 font-black">{(walletModalCourier.walletBalanceFCFA || 0).toLocaleString('fr-FR')} FCFA</strong></p>
+                <p className="text-slate-600 dark:text-slate-300 mt-0.5">
+                  Solde élec. actuel : <strong className="font-mono text-blue-700 dark:text-blue-400 font-black">{(walletModalCourier.courierWalletBalanceFCFA || 0).toLocaleString('fr-FR')} FCFA</strong>
+                  {(walletModalCourier.legacyWalletBalanceFCFA || 0) > 0 && (
+                    <span className="block text-[11px] text-amber-700 dark:text-amber-300 mt-0.5">
+                      Ancien solde gelé : {(walletModalCourier.legacyWalletBalanceFCFA || 0).toLocaleString('fr-FR')} FCFA
+                    </span>
+                  )}
+                </p>
               </div>
 
               {/* Type d'opération : Créditer vs Débiter */}

@@ -1016,6 +1016,13 @@ export async function respondToDeliveryOffer(
       if (isCourierBlockedByCommissionDebt(courierData)) {
         throw makeDispatchError(403, 'COMMISSION_DEBT_BLOCKED', COMMISSION_DEBT_BLOCK_MESSAGE);
       }
+      if (courierData.regularizationBlocked === true || Number(courierData.regularizationDebtFCFA || 0) > 0) {
+        throw makeDispatchError(
+          403,
+          'REGULARIZATION_DEBT_BLOCKED',
+          `Nouvelle mission bloquée : une dette de régularisation de ${Math.round(Number(courierData.regularizationDebtFCFA || 0)).toLocaleString('fr-FR')} FCFA doit être apurée.`
+        );
+      }
       if (courierData.status === 'hors_ligne') {
         throw makeDispatchError(409, 'COURIER_OFFLINE', 'Passez en ligne et disponible pour accepter cette livraison.');
       }

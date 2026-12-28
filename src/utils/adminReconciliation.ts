@@ -25,6 +25,10 @@ export interface FirestoreUserRecord {
   kycStatus?: string;
   status?: string;
   walletBalanceFCFA?: number;
+  vendorWalletBalanceFCFA?: number;
+  courierWalletBalanceFCFA?: number;
+  legacyWalletBalanceFCFA?: number;
+  legacyWalletFrozen?: boolean;
   channel?: 'WhatsApp' | 'Instagram' | 'TikTok' | 'E-commerce';
   createdAt?: any;
   updatedAt?: any;
@@ -129,6 +133,17 @@ export const mapFirestoreUserToMerchant = (data: FirestoreUserRecord, docId: str
     rating: 5.0,
     status: normalizedStatus,
     isVerified: Boolean(data.isKycVerified || data.kycStatus === 'valide'),
+    vendorWalletBalanceFCFA:
+      typeof data.vendorWalletBalanceFCFA === 'number' && Number.isFinite(data.vendorWalletBalanceFCFA)
+        ? data.vendorWalletBalanceFCFA
+        : 0,
+    legacyWalletBalanceFCFA:
+      typeof data.legacyWalletBalanceFCFA === 'number' && Number.isFinite(data.legacyWalletBalanceFCFA)
+        ? data.legacyWalletBalanceFCFA
+        : typeof data.walletBalanceFCFA === 'number' && Number.isFinite(data.walletBalanceFCFA)
+        ? data.walletBalanceFCFA
+        : 0,
+    legacyWalletFrozen: Boolean(data.legacyWalletFrozen),
     createdAt: normalizeDateString(data.createdAt),
   };
 };
@@ -171,7 +186,20 @@ export const mapFirestoreUserToCourier = (data: FirestoreUserRecord, docId: stri
     etaMinutes: 8,
     status,
     isAvailable: data.isAvailable !== false && status === 'en_ligne',
-    walletBalanceFCFA: typeof data.walletBalanceFCFA === 'number' && Number.isFinite(data.walletBalanceFCFA) ? data.walletBalanceFCFA : 0,
+    courierWalletBalanceFCFA:
+      typeof data.courierWalletBalanceFCFA === 'number' && Number.isFinite(data.courierWalletBalanceFCFA)
+        ? data.courierWalletBalanceFCFA
+        : 0,
+    ...(typeof data.vendorWalletBalanceFCFA === 'number' && Number.isFinite(data.vendorWalletBalanceFCFA)
+      ? { vendorWalletBalanceFCFA: data.vendorWalletBalanceFCFA }
+      : {}),
+    legacyWalletBalanceFCFA:
+      typeof data.legacyWalletBalanceFCFA === 'number' && Number.isFinite(data.legacyWalletBalanceFCFA)
+        ? data.legacyWalletBalanceFCFA
+        : typeof data.walletBalanceFCFA === 'number' && Number.isFinite(data.walletBalanceFCFA)
+        ? data.walletBalanceFCFA
+        : 0,
+    legacyWalletFrozen: Boolean(data.legacyWalletFrozen),
     priceFCFA: 2000,
     commissionFCFA: 0,
     netEarningFCFA: 2000,
@@ -456,6 +484,17 @@ export const mergeRemoteUsersIntoAdminLists = (params: {
         createdAt: mapped.createdAt || prev?.createdAt || '',
         isVerified: prev?.isVerified || mapped.isVerified,
         preferredRateDiscountPercent: prev?.preferredRateDiscountPercent ?? 0,
+        vendorWalletBalanceFCFA:
+          typeof u.vendorWalletBalanceFCFA === 'number' && Number.isFinite(u.vendorWalletBalanceFCFA)
+            ? mapped.vendorWalletBalanceFCFA
+            : (prev?.vendorWalletBalanceFCFA ?? mapped.vendorWalletBalanceFCFA ?? 0),
+        legacyWalletBalanceFCFA:
+          typeof u.legacyWalletBalanceFCFA === 'number' || typeof u.walletBalanceFCFA === 'number'
+            ? mapped.legacyWalletBalanceFCFA
+            : (prev?.legacyWalletBalanceFCFA ?? mapped.legacyWalletBalanceFCFA ?? 0),
+        legacyWalletFrozen: Boolean(
+          u.legacyWalletFrozen !== undefined ? u.legacyWalletFrozen : prev?.legacyWalletFrozen
+        ),
         status: u.status === 'suspendu' ? 'suspendu' : prev?.status === 'suspendu' && !u.status ? 'suspendu' : mapped.status,
       });
     } else if (role === 'livreur') {
@@ -463,11 +502,22 @@ export const mergeRemoteUsersIntoAdminLists = (params: {
       const existingKey = findExistingCourierKey(uid, normEmail);
       const prev = existingKey ? courierMap.get(existingKey) : undefined;
       if (existingKey) courierMap.delete(existingKey);
+      const { walletBalanceFCFA: _ignoredLegacyPrev, ...cleanPrev } = prev || {};
       courierMap.set(`id:${uid}`, {
-        ...(prev || {}),
+        ...cleanPrev,
         ...mapped,
         createdAt: mapped.createdAt || prev?.createdAt || '',
-        walletBalanceFCFA: prev?.walletBalanceFCFA ?? mapped.walletBalanceFCFA,
+        courierWalletBalanceFCFA:
+          typeof u.courierWalletBalanceFCFA === 'number' && Number.isFinite(u.courierWalletBalanceFCFA)
+            ? mapped.courierWalletBalanceFCFA
+            : (prev?.courierWalletBalanceFCFA ?? mapped.courierWalletBalanceFCFA ?? 0),
+        legacyWalletBalanceFCFA:
+          typeof u.legacyWalletBalanceFCFA === 'number' || typeof u.walletBalanceFCFA === 'number'
+            ? mapped.legacyWalletBalanceFCFA
+            : (prev?.legacyWalletBalanceFCFA ?? mapped.legacyWalletBalanceFCFA ?? 0),
+        legacyWalletFrozen: Boolean(
+          u.legacyWalletFrozen !== undefined ? u.legacyWalletFrozen : prev?.legacyWalletFrozen
+        ),
         totalDeliveries: prev?.totalDeliveries ?? mapped.totalDeliveries,
         isKycVerified: Boolean(prev?.isKycVerified || mapped.isKycVerified),
       });

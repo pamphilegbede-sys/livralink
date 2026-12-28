@@ -163,19 +163,35 @@ export interface AdapterHttpRequestPlan {
 
 export const SASPAY_DEFAULT_ENABLED_NETWORKS = ['mtn_bj'] as const;
 
+export const SASPAY_SUPPORTED_PAYMENT_CHANNELS = [
+  'mtn_bj',
+  'moov_bj',
+  'celtiis_bj',
+  'card',
+] as const;
+
 export const SASPAY_DOCUMENTED_WEBHOOK_EVENTS = [
   'transaction.created',
   'transaction.success',
   'transaction.failed',
   'transaction.cancelled',
+  'settlement.requested',
+  'settlement.approved',
+  'settlement.success',
+  'settlement.failed',
+  'settlement.cancelled',
+  'wallet_transfer.requested',
+  'wallet_transfer.completed',
+  'wallet_transfer.rejected',
+  'webhook.test',
 ] as const;
 
 export type SasPayWebhookEvent = (typeof SASPAY_DOCUMENTED_WEBHOOK_EVENTS)[number];
 
 /**
- * Retourne les réseaux Mobile Money Bénin activés pour SasPay.
- * Par défaut seul `mtn_bj` est confirmé actif ; ne pas supposer Moov Money ou Celtiis
- * sans confirmation effective sur le compte marchand SasPay.
+ * Retourne les canaux de paiement SasPay Bénin activés (`mtn_bj`, `moov_bj`, `celtiis_bj`, `card`).
+ * Par défaut seul `mtn_bj` est supposé actif ; configurez
+ * `SASPAY_ENABLED_NETWORKS="mtn_bj,moov_bj,celtiis_bj,card"` une fois les canaux activés sur SasPay.
  */
 export function getSasPayEnabledNetworks(env: NodeJS.ProcessEnv = process.env): string[] {
   const raw = String(env.SASPAY_ENABLED_NETWORKS || '').trim();
@@ -227,6 +243,7 @@ export function buildSasPayCheckoutSessionPlan(params: {
   country?: string;
   customerEmail?: string;
   customerName?: string;
+  customerPhone?: string;
   returnUrl?: string;
   metadata: Record<string, string | number | boolean>;
 }): AdapterHttpRequestPlan {
@@ -245,6 +262,9 @@ export function buildSasPayCheckoutSessionPlan(params: {
   if (params.customerName && params.customerName.trim()) {
     payload.customer_name = params.customerName.trim().slice(0, 120);
   }
+  if (params.customerPhone && params.customerPhone.trim()) {
+    payload.customer_phone = normalizeBeninE164Phone(params.customerPhone.trim()) || params.customerPhone.trim().slice(0, 32);
+  }
   if (params.returnUrl && /^https:\/\//i.test(params.returnUrl.trim())) {
     payload.return_url = params.returnUrl.trim();
   }
@@ -258,6 +278,105 @@ export function buildSasPayCheckoutSessionPlan(params: {
       'X-LivraLink-Provider': 'saspay',
     },
     body: JSON.stringify(payload),
+  };
+}
+
+/**
+ * Construit la requête officielle SasPay GET /api/v1/checkout-sessions/.
+ */
+export function buildSasPayListCheckoutSessionsPlan(params: {
+  baseUrl: string;
+  apiKey: string;
+  status?: string;
+  pageSize?: number;
+  page?: number;
+}): AdapterHttpRequestPlan {
+  const cleanBase = params.baseUrl.trim().replace(/\/+$/, '');
+  const qs = new URLSearchParams();
+  const normalizedStatus = String(params.status || '').trim().toUpperCase();
+  if (['PENDING', 'PAID', 'EXPIRED', 'CANCELLED'].includes(normalizedStatus)) {
+    qs.set('status', normalizedStatus);
+  }
+  if (typeof params.pageSize === 'number' && Number.isFinite(params.pageSize)) {
+    qs.set('page_size', String(Math.min(100, Math.max(1, Math.round(params.pageSize)))));
+  }
+  if (typeof params.page === 'number' && Number.isFinite(params.page) && params.page >= 1) {
+    qs.set('page', String(Math.round(params.page)));
+  }
+  const query = qs.toString();
+  return {
+    url: `${cleanBase}/checkout-sessions/${query ? `?${query}` : ''}`,
+    method: 'GET',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${params.apiKey.trim()}`,
+      'X-LivraLink-Provider': 'saspay',
+    },
+  };
+}
+
+/**
+ * Construit la requête officielle SasPay GET /api/v1/checkout-sessions/{id}/.
+ */
+export function buildSasPayGetCheckoutSessionPlan(params: {
+  baseUrl: string;
+  apiKey: string;
+  sessionId: string;
+}): AdapterHttpRequestPlan {
+  const cleanBase = params.baseUrl.trim().replace(/\/+$/, '');
+  const cleanId = encodeURIComponent(params.sessionId.trim());
+  return {
+    url: `${cleanBase}/checkout-sessions/${cleanId}/`,
+    method: 'GET',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${params.apiKey.trim()}`,
+      'X-LivraLink-Provider': 'saspay',
+    },
+  };
+}
+
+/**
+ * Construit la requête officielle SasPay GET /api/v1/checkout-sessions/{id}/status/.
+ */
+export function buildSasPayCheckoutSessionStatusPlan(params: {
+  baseUrl: string;
+  apiKey: string;
+  sessionId: string;
+}): AdapterHttpRequestPlan {
+  const cleanBase = params.baseUrl.trim().replace(/\/+$/, '');
+  const cleanId = encodeURIComponent(params.sessionId.trim());
+  return {
+    url: `${cleanBase}/checkout-sessions/${cleanId}/status/`,
+    method: 'GET',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${params.apiKey.trim()}`,
+      'X-LivraLink-Provider': 'saspay',
+    },
+  };
+}
+
+/**
+ * Construit la requête officielle SasPay POST /api/v1/checkout-sessions/{id}/cancel/.
+ */
+export function buildSasPayCancelCheckoutSessionPlan(params: {
+  baseUrl: string;
+  apiKey: string;
+  sessionId: string;
+}): AdapterHttpRequestPlan {
+  const cleanBase = params.baseUrl.trim().replace(/\/+$/, '');
+  const cleanId = encodeURIComponent(params.sessionId.trim());
+  return {
+    url: `${cleanBase}/checkout-sessions/${cleanId}/cancel/`,
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Authorization: `Bearer ${params.apiKey.trim()}`,
+      'X-LivraLink-Provider': 'saspay',
+    },
+    body: JSON.stringify({}),
   };
 }
 
@@ -582,11 +701,17 @@ export function extractProviderTransactionPayload(
       ? String(refRaw).trim().slice(0, 128)
       : undefined;
 
+  const hasExactAmount = Number.isFinite(amountRaw);
+  const amountFCFA =
+    hasExactAmount && (currency && currency !== 'XOF' ? true : Number.isInteger(amountRaw))
+      ? amountRaw
+      : undefined;
+
   return {
     status,
     rawStatus: rawStatus || undefined,
     eventName,
-    amountFCFA: Number.isFinite(amountRaw) ? Math.round(amountRaw) : undefined,
+    amountFCFA,
     currency,
     orderDocId,
     providerReference,
