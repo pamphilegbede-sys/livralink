@@ -64,7 +64,7 @@ export interface ServerPaymentConfirmResult {
   duplicate?: boolean;
   orderDocId?: string;
   paymentId?: string;
-  paymentStatus?: 'paid' | 'failed' | 'pending';
+  paymentStatus?: 'paid' | 'failed' | 'pending' | 'unknown';
   providerReference?: string;
   error?: string;
 }
@@ -94,6 +94,28 @@ function cleanOrderIdToDocId(rawOrderId: unknown): string {
  * - Vérification stricte de la devise (XOF uniquement) et du montant exact certifié serveur
  * - Protection contre le rejeu d'événement (/webhook_events) et la réutilisation d'une transaction sur une autre commande (/payments)
  */
+export interface PayoutWebhookS2SVerifierForTests {
+  (params: {
+    mode: string;
+    baseUrl: string;
+    apiKey: string;
+    providerReference: string;
+  }): Promise<{
+    verified: boolean;
+    status?: 'paid' | 'pending' | 'failed' | 'unknown';
+    payoutStatus?: 'succeeded' | 'failed' | 'pending' | 'unknown';
+    definitiveFailure?: boolean;
+    rawStatus?: string;
+    amountFCFA?: number;
+    currency?: string;
+    providerReference?: string;
+    beneficiaryPhone?: string;
+    providerMode?: string;
+    code?: string;
+    error?: string;
+  }>;
+}
+
 export async function handleMobileMoneyWebhook(
   db: P0FirestoreLike,
   params: {
@@ -103,6 +125,7 @@ export async function handleMobileMoneyWebhook(
     nowMs?: number;
     httpGet?: MobileMoneyHttpGetter;
     httpPost?: MobileMoneyHttpPoster;
+    verifyPayoutStatusForTests?: PayoutWebhookS2SVerifierForTests;
     onAnomaly?: (type: string, details: string) => void;
   }
 ): Promise<MobileMoneyWebhookHandleResult> {
@@ -113,6 +136,7 @@ export async function handleMobileMoneyWebhook(
     nowMs = Date.now(),
     httpGet,
     httpPost,
+    verifyPayoutStatusForTests,
     onAnomaly,
   } = params;
 
@@ -164,6 +188,29 @@ export async function handleMobileMoneyWebhook(
       'WEBHOOK_SIGNATURE_INVALID',
       `Webhook rejeté (${sigCheck.provider}): ${sigCheck.reason || 'signature invalide'}`
     );
+    if (typeof (db as any).collection === 'function') {
+      try {
+        const hourBucket = Math.floor(nowMs / (60 * 60 * 1000));
+        const safeProvider = String(sigCheck.provider || 'unknown').replace(/[^a-z0-9_-]/gi, '').slice(0, 32) || 'unknown';
+        const anomId = `anom_wh_sig_${safeProvider}_${hourBucket}`;
+        await db.collection('financial_anomalies').doc(anomId).set(
+          {
+            id: anomId,
+            category: 'webhook_security',
+            severity: 'high',
+            code: 'WEBHOOK_SIGNATURE_INVALID',
+            provider: safeProvider,
+            hourBucket,
+            reason: String(sigCheck.reason || 'signature invalide').slice(0, 200),
+            recordedAt: nowMs,
+            recordedAtIso: new Date(nowMs).toISOString(),
+          },
+          { merge: true }
+        );
+      } catch {
+        // Non-fatal persistence
+      }
+    }
     return {
       ok: false,
       status: 401,
@@ -609,6 +656,61 @@ export async function handleMobileMoneyWebhook(
       };
     }
 
+    const normalizePhoneDigitsForCompare = (raw: unknown): string => {
+      const digits = String(raw || '').replace(/\D/g, '');
+      if (!digits) return '';
+      if (digits.startsWith('229') && digits.length >= 11) return digits;
+      if (digits.length === 8 || digits.length === 10) return `229${digits}`;
+      return digits;
+    };
+
+    const persistPayoutAnomalySafe = async (docId: string, payload: Record<string, any>) => {
+      if (typeof (db as any).collection !== 'function') return;
+      try {
+        await db.collection(COLLECTIONS.FINANCIAL_ANOMALIES).doc(docId).set(
+          {
+            id: docId,
+            category: 'payout_reconciliation',
+            severity: 'critical',
+            source: 'webhook',
+            recordedAt: nowMs,
+            recordedAtIso: new Date(nowMs).toISOString(),
+            ...payload,
+          },
+          { merge: true }
+        );
+      } catch {
+        // Non-fatal pre-tx anomaly audit persistence
+      }
+    };
+
+    const payoutCurrency = String(dataObj.currency ?? '').trim().toUpperCase();
+    if (payoutCurrency !== 'XOF') {
+      return {
+        ok: false,
+        status: 422,
+        code: 'INVALID_CURRENCY',
+        error: 'Devise webhook retrait invalide ou absente : XOF requis.',
+      };
+    }
+
+    const rawWhAmount = dataObj.amountFCFA ?? dataObj.amount ?? dataObj.receive_amount;
+    const numericWhAmount = Number(rawWhAmount);
+    if (
+      rawWhAmount === undefined ||
+      rawWhAmount === null ||
+      !Number.isFinite(numericWhAmount) ||
+      numericWhAmount <= 0
+    ) {
+      return {
+        ok: false,
+        status: 422,
+        code: 'AMOUNT_MISMATCH',
+        error: 'Montant webhook retrait manquant ou invalide.',
+      };
+    }
+    const roundedWhAmount = Math.round(numericWhAmount);
+
     const payoutKey = String(dataObj.payoutIdempotencyKey || dataObj.idempotencyKey || '').trim();
     const payoutUid = String(dataObj.uid || dataObj.userId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
 
@@ -623,6 +725,15 @@ export async function handleMobileMoneyWebhook(
         .get();
       if (!q.empty) {
         targetIdemDocId = q.docs[0].id;
+      } else {
+        const qReq = await db
+          .collection(COLLECTIONS.PAYOUT_IDEMPOTENCY)
+          .where('providerRequestReference', '==', providerReference)
+          .limit(1)
+          .get();
+        if (!qReq.empty) {
+          targetIdemDocId = qReq.docs[0].id;
+        }
       }
     }
 
@@ -635,91 +746,545 @@ export async function handleMobileMoneyWebhook(
       };
     }
 
-    // P0-6: Mandatory server-to-server lookup when the webhook signature scheme requires it (e.g. Kkiapay/MTN MoMo)
-    if (sigCheck.requiresServerLookup) {
-      const payoutBaseUrl = (env.MOBILE_MONEY_API_BASE_URL || '').trim();
-      const payoutApiKey = (env.MOBILE_MONEY_API_KEY || '').trim();
-      if (!payoutBaseUrl || !payoutApiKey) {
-        if (isProduction) {
-          return {
-            ok: false,
-            status: 503,
-            code: 'S2S_VERIFICATION_UNAVAILABLE',
-            error: `Vérification serveur-à-serveur PSP obligatoire pour ${provider} non configurée en production.`,
-          };
-        }
-      } else {
-        if (!providerReference) {
-          return {
-            ok: false,
-            status: 400,
-            code: 'MISSING_PROVIDER_REFERENCE',
-            error: 'Référence transactionnelle de retrait manquante pour la vérification S2S.',
-          };
-        }
-        const s2s = await verifyTransactionWithMobileMoneyApi({
-          mode: provider,
-          baseUrl: payoutBaseUrl,
-          apiKey: payoutApiKey,
-          providerReference,
-          resourceType: 'payout',
-          env,
-          httpGet,
-          httpPost,
-        });
-        if (!s2s.verified) {
-          return {
-            ok: false,
-            status: 422,
-            code: 'S2S_VERIFICATION_FAILED',
-            error: s2s.error || 'Échec de vérification S2S du retrait auprès du PSP.',
-          };
-        }
-        if (s2s.currency !== 'XOF') {
-          return {
-            ok: false,
-            status: 422,
-            code: 'S2S_CURRENCY_MISMATCH',
-            error: `Devise PSP divergente (${s2s.currency || 'absente'}) : XOF requis.`,
-          };
-        }
-        if (typeof s2s.amountFCFA !== 'number' || !Number.isFinite(s2s.amountFCFA)) {
-          return {
-            ok: false,
-            status: 422,
-            code: 'S2S_AMOUNT_MISSING',
-            error: 'Montant S2S manquant ou invalide pour le retrait.',
-          };
-        }
-        const whAmount = Number(dataObj.amountFCFA ?? dataObj.amount);
-        if (Number.isFinite(whAmount) && Math.round(whAmount) !== Math.round(s2s.amountFCFA)) {
-          return {
-            ok: false,
-            status: 422,
-            code: 'S2S_AMOUNT_MISMATCH',
-            error: 'Montant confirmé par le PSP incohérent avec le webhook de retrait.',
-          };
-        }
-        if (outcome === 'succeeded' && s2s.status !== 'paid') {
-          return {
-            ok: false,
-            status: 422,
-            code: 'S2S_STATUS_NOT_PAID',
-            error: `Le PSP indique un statut de retrait non confirmé (${s2s.status || 'inconnu'}).`,
-          };
-        }
-      }
-    }
-
     const dedupSeed = eventId || `${providerReference || targetIdemDocId}:${outcome}`;
     const eventDedupId = getWebhookEventDocId(provider, `payout:${dedupSeed}`);
     const eventRef = db.collection(COLLECTIONS.WEBHOOK_EVENTS).doc(eventDedupId);
     const idemRef = db.collection(COLLECTIONS.PAYOUT_IDEMPOTENCY).doc(targetIdemDocId);
 
+    const idemPreSnap = await idemRef.get();
+    if (!idemPreSnap.exists) {
+      return {
+        ok: false,
+        status: 404,
+        code: 'PAYOUT_NOT_FOUND',
+        error: 'Opération de retrait introuvable dans Firestore.',
+      };
+    }
+
+    const idemPreData = idemPreSnap.data() || {};
+    const storedUid = String(idemPreData.uid || '').trim();
+    const storedKey = String(idemPreData.idempotencyKey || '').trim();
+    const storedProviderMode = String(idemPreData.providerMode || '').trim().toLowerCase();
+    const storedPrimaryRef = String(idemPreData.providerReference || '').trim();
+    const storedRequestRef = String(idemPreData.providerRequestReference || '').trim();
+    const expectedStoredRef = storedPrimaryRef || storedRequestRef;
+    const storedReservedAmount = Math.round(
+      Number(idemPreData.reservedAmount ?? idemPreData.amount ?? idemPreData.amountFCFA ?? 0)
+    );
+    const storedBeneficiaryPhone =
+      typeof idemPreData.payoutPhone === 'string' && idemPreData.payoutPhone.trim()
+        ? idemPreData.payoutPhone.trim()
+        : undefined;
+
+    if (payoutUid && storedUid && payoutUid !== storedUid) {
+      await persistPayoutAnomalySafe(`anom_payout_wh_mismatch_${targetIdemDocId}`, {
+        code: 'PAYOUT_WEBHOOK_UID_MISMATCH',
+        payoutDocId: targetIdemDocId,
+        expectedUid: storedUid,
+        webhookUid: payoutUid,
+        provider,
+        providerReference,
+      });
+      return {
+        ok: false,
+        status: 422,
+        code: 'PAYOUT_WEBHOOK_UID_MISMATCH',
+        error: 'Identifiant utilisateur webhook incohérent avec le retrait enregistré.',
+      };
+    }
+
+    if (payoutKey && storedKey && payoutKey !== storedKey) {
+      await persistPayoutAnomalySafe(`anom_payout_wh_mismatch_${targetIdemDocId}`, {
+        code: 'PAYOUT_IDEMPOTENCY_KEY_MISMATCH',
+        payoutDocId: targetIdemDocId,
+        uid: storedUid,
+        provider,
+        providerReference,
+      });
+      return {
+        ok: false,
+        status: 422,
+        code: 'PAYOUT_IDEMPOTENCY_KEY_MISMATCH',
+        error: 'Clé d’idempotence webhook incohérente avec le retrait enregistré.',
+      };
+    }
+
+    if (storedUid && storedKey && targetIdemDocId !== getPayoutIdempotencyDocId(storedUid, storedKey)) {
+      await persistPayoutAnomalySafe(`anom_payout_wh_mismatch_${targetIdemDocId}`, {
+        code: 'PAYOUT_DOC_KEY_CORRELATION_MISMATCH',
+        payoutDocId: targetIdemDocId,
+        uid: storedUid,
+        provider,
+        providerReference,
+      });
+      return {
+        ok: false,
+        status: 422,
+        code: 'PAYOUT_DOC_KEY_CORRELATION_MISMATCH',
+        error: 'Corrélation identifiant retrait / clé d’idempotence invalide.',
+      };
+    }
+
+    if (!storedProviderMode) {
+      await persistPayoutAnomalySafe(`anom_payout_s2s_mismatch_${targetIdemDocId}`, {
+        code: 'PAYOUT_PROVIDER_UNKNOWN',
+        payoutDocId: targetIdemDocId,
+        uid: storedUid,
+        provider,
+        providerReference,
+      });
+      return {
+        ok: false,
+        status: 409,
+        code: 'PAYOUT_PROVIDER_UNKNOWN',
+        error: 'Transition webhook bloquée : prestataire de payout inconnu ou non enregistré sur le retrait.',
+      };
+    }
+
+    if (provider !== storedProviderMode) {
+      await persistPayoutAnomalySafe(`anom_payout_s2s_mismatch_${targetIdemDocId}`, {
+        code: 'PAYOUT_PROVIDER_MISMATCH',
+        payoutDocId: targetIdemDocId,
+        uid: storedUid,
+        expectedProviderMode: storedProviderMode,
+        webhookProviderMode: provider,
+        providerReference,
+      });
+      return {
+        ok: false,
+        status: 422,
+        code: 'PAYOUT_PROVIDER_MISMATCH',
+        error: `Prestataire webhook (${provider}) incohérent avec le prestataire enregistré (${storedProviderMode}).`,
+      };
+    }
+
+    if (!expectedStoredRef || isSimulatedProviderReference(expectedStoredRef)) {
+      await persistPayoutAnomalySafe(`anom_payout_s2s_mismatch_${targetIdemDocId}`, {
+        code: 'MISSING_PROVIDER_REFERENCE',
+        payoutDocId: targetIdemDocId,
+        uid: storedUid,
+        providerMode: storedProviderMode,
+      });
+      return {
+        ok: false,
+        status: 409,
+        code: 'MISSING_PROVIDER_REFERENCE',
+        error: 'Transition webhook bloquée : aucune référence externe vérifiable enregistrée pour ce retrait.',
+      };
+    }
+
+    if (!providerReference || isSimulatedProviderReference(providerReference)) {
+      await persistPayoutAnomalySafe(`anom_payout_wh_mismatch_${targetIdemDocId}`, {
+        code: 'MISSING_PROVIDER_REFERENCE',
+        payoutDocId: targetIdemDocId,
+        uid: storedUid,
+        providerMode: storedProviderMode,
+        expectedReference: expectedStoredRef,
+      });
+      return {
+        ok: false,
+        status: 400,
+        code: 'MISSING_PROVIDER_REFERENCE',
+        error: 'Référence transactionnelle de retrait manquante ou invalide dans le webhook.',
+      };
+    }
+
+    const whRefMatchesStored =
+      providerReference === expectedStoredRef ||
+      (Boolean(storedRequestRef) && providerReference === storedRequestRef) ||
+      (Boolean(storedPrimaryRef) && providerReference === storedPrimaryRef);
+    if (!whRefMatchesStored) {
+      await persistPayoutAnomalySafe(`anom_payout_wh_mismatch_${targetIdemDocId}`, {
+        code: 'WEBHOOK_REFERENCE_MISMATCH',
+        payoutDocId: targetIdemDocId,
+        uid: storedUid,
+        providerMode: storedProviderMode,
+        expectedReference: expectedStoredRef,
+        webhookReference: providerReference,
+      });
+      return {
+        ok: false,
+        status: 422,
+        code: 'WEBHOOK_REFERENCE_MISMATCH',
+        error: 'Référence externe du webhook incohérente avec le retrait enregistré.',
+      };
+    }
+
+    if (roundedWhAmount !== storedReservedAmount) {
+      await persistPayoutAnomalySafe(`anom_payout_wh_mismatch_${targetIdemDocId}`, {
+        code: 'AMOUNT_MISMATCH',
+        payoutDocId: targetIdemDocId,
+        uid: storedUid,
+        providerMode: storedProviderMode,
+        providerReference: expectedStoredRef,
+        expectedAmountFCFA: storedReservedAmount,
+        webhookAmountFCFA: roundedWhAmount,
+      });
+      return {
+        ok: false,
+        status: 422,
+        code: 'AMOUNT_MISMATCH',
+        error: 'Montant webhook retrait incohérent avec le montant réservé.',
+      };
+    }
+
+    const rawWhBeneficiaryPhone =
+      dataObj.payoutPhone ??
+      dataObj.recipient_phone ??
+      dataObj.mobile ??
+      dataObj.phone ??
+      dataObj.payee?.partyId;
+    if (storedBeneficiaryPhone && typeof rawWhBeneficiaryPhone === 'string' && rawWhBeneficiaryPhone.trim()) {
+      const expDigits = normalizePhoneDigitsForCompare(storedBeneficiaryPhone);
+      const gotDigits = normalizePhoneDigitsForCompare(rawWhBeneficiaryPhone);
+      if (expDigits && gotDigits && expDigits !== gotDigits) {
+        await persistPayoutAnomalySafe(`anom_payout_wh_mismatch_${targetIdemDocId}`, {
+          code: 'PAYOUT_BENEFICIARY_MISMATCH',
+          payoutDocId: targetIdemDocId,
+          uid: storedUid,
+          providerMode: storedProviderMode,
+          providerReference: expectedStoredRef,
+        });
+        return {
+          ok: false,
+          status: 422,
+          code: 'PAYOUT_BENEFICIARY_MISMATCH',
+          error: 'Bénéficiaire du webhook incohérent avec le retrait enregistré.',
+        };
+      }
+    }
+
+    // Phase 1B: Mandatory S2S verification for ALL payout webhooks (including Wave).
+    // `requiresS2sVerification: false` must NEVER bypass S2S verification on payout events.
+    const payoutBaseUrl = (env.MOBILE_MONEY_API_BASE_URL || '').trim();
+    const payoutApiKey = (env.MOBILE_MONEY_API_KEY || '').trim();
+    const isTestRuntime =
+      String(process.env.NODE_ENV || '').trim().toLowerCase() === 'test' &&
+      typeof verifyPayoutStatusForTests === 'function';
+
+    if (!isTestRuntime && (!payoutBaseUrl || !payoutApiKey)) {
+      await persistPayoutAnomalySafe(`anom_payout_s2s_unavailable_${targetIdemDocId}`, {
+        code: 'S2S_VERIFICATION_UNAVAILABLE',
+        payoutDocId: targetIdemDocId,
+        uid: storedUid,
+        providerMode: storedProviderMode,
+        providerReference: expectedStoredRef,
+        webhookOutcome: outcome,
+        eventId: eventId || '',
+      });
+      onAnomaly?.(
+        'S2S_VERIFICATION_UNAVAILABLE',
+        `Webhook payout (${storedProviderMode}/${outcome}) bloqué : identifiants S2S absents sur ${targetIdemDocId}`
+      );
+      return {
+        ok: false,
+        status: 503,
+        code: 'S2S_VERIFICATION_UNAVAILABLE',
+        error: `Vérification serveur-à-serveur PSP obligatoire pour les retraits ${storedProviderMode} non configurée.`,
+      };
+    }
+
+    const s2s = isTestRuntime
+      ? await verifyPayoutStatusForTests!({
+          mode: storedProviderMode,
+          baseUrl: payoutBaseUrl,
+          apiKey: payoutApiKey,
+          providerReference: expectedStoredRef,
+        })
+      : await verifyTransactionWithMobileMoneyApi({
+          mode: storedProviderMode,
+          baseUrl: payoutBaseUrl,
+          apiKey: payoutApiKey,
+          providerReference: expectedStoredRef,
+          resourceType: 'payout',
+          env,
+          httpGet,
+          httpPost,
+        });
+
+    if (!s2s.verified) {
+      await persistPayoutAnomalySafe(`anom_payout_s2s_conflict_${targetIdemDocId}`, {
+        code: s2s.code || 'S2S_VERIFICATION_FAILED',
+        payoutDocId: targetIdemDocId,
+        uid: storedUid,
+        providerMode: storedProviderMode,
+        providerReference: expectedStoredRef,
+        webhookOutcome: outcome,
+        eventId: eventId || '',
+      });
+      return {
+        ok: false,
+        status: 422,
+        code: 'S2S_VERIFICATION_FAILED',
+        error: s2s.error || 'Échec de vérification S2S du retrait auprès du PSP.',
+      };
+    }
+
+    if (s2s.providerMode && s2s.providerMode.trim().toLowerCase() !== storedProviderMode) {
+      await persistPayoutAnomalySafe(`anom_payout_s2s_mismatch_${targetIdemDocId}`, {
+        code: 'PAYOUT_S2S_PROVIDER_MISMATCH',
+        payoutDocId: targetIdemDocId,
+        uid: storedUid,
+        providerMode: storedProviderMode,
+        returnedProviderMode: s2s.providerMode,
+        providerReference: expectedStoredRef,
+      });
+      return {
+        ok: false,
+        status: 422,
+        code: 'PAYOUT_S2S_PROVIDER_MISMATCH',
+        error: 'Prestataire retourné par la vérification S2S incohérent avec le retrait.',
+      };
+    }
+
+    const s2sReturnedRef = typeof s2s.providerReference === 'string' ? s2s.providerReference.trim() : '';
+    if (!s2sReturnedRef || isSimulatedProviderReference(s2sReturnedRef)) {
+      await persistPayoutAnomalySafe(`anom_payout_s2s_mismatch_${targetIdemDocId}`, {
+        code: 'PAYOUT_S2S_MISSING_REFERENCE',
+        payoutDocId: targetIdemDocId,
+        uid: storedUid,
+        providerMode: storedProviderMode,
+        expectedReference: expectedStoredRef,
+      });
+      return {
+        ok: false,
+        status: 422,
+        code: 'PAYOUT_S2S_MISSING_REFERENCE',
+        error: 'Référence transactionnelle absente ou invalide dans la réponse S2S du PSP.',
+      };
+    }
+
+    const s2sRefMatchesStored =
+      s2sReturnedRef === expectedStoredRef ||
+      (Boolean(storedRequestRef) && s2sReturnedRef === storedRequestRef) ||
+      (Boolean(storedPrimaryRef) && s2sReturnedRef === storedPrimaryRef);
+    if (!s2sRefMatchesStored) {
+      await persistPayoutAnomalySafe(`anom_payout_s2s_mismatch_${targetIdemDocId}`, {
+        code: 'PAYOUT_S2S_REFERENCE_MISMATCH',
+        payoutDocId: targetIdemDocId,
+        uid: storedUid,
+        providerMode: storedProviderMode,
+        expectedReference: expectedStoredRef,
+        returnedReference: s2sReturnedRef,
+      });
+      return {
+        ok: false,
+        status: 422,
+        code: 'PAYOUT_S2S_REFERENCE_MISMATCH',
+        error: 'Référence externe retournée par le PSP incohérente avec celle enregistrée.',
+      };
+    }
+
+    if (String(s2s.currency || '').trim().toUpperCase() !== 'XOF') {
+      await persistPayoutAnomalySafe(`anom_payout_s2s_mismatch_${targetIdemDocId}`, {
+        code: 'S2S_CURRENCY_MISMATCH',
+        payoutDocId: targetIdemDocId,
+        uid: storedUid,
+        providerMode: storedProviderMode,
+        providerReference: expectedStoredRef,
+        returnedCurrency: s2s.currency || '',
+      });
+      return {
+        ok: false,
+        status: 422,
+        code: 'S2S_CURRENCY_MISMATCH',
+        error: `Devise PSP divergente (${s2s.currency || 'absente'}) : XOF requis.`,
+      };
+    }
+
+    if (typeof s2s.amountFCFA !== 'number' || !Number.isFinite(s2s.amountFCFA)) {
+      await persistPayoutAnomalySafe(`anom_payout_s2s_mismatch_${targetIdemDocId}`, {
+        code: 'S2S_AMOUNT_MISSING',
+        payoutDocId: targetIdemDocId,
+        uid: storedUid,
+        providerMode: storedProviderMode,
+        providerReference: expectedStoredRef,
+      });
+      return {
+        ok: false,
+        status: 422,
+        code: 'S2S_AMOUNT_MISSING',
+        error: 'Montant S2S manquant ou invalide pour le retrait.',
+      };
+    }
+
+    const s2sRoundedAmount = Math.round(s2s.amountFCFA);
+    if (s2sRoundedAmount !== storedReservedAmount || s2sRoundedAmount !== roundedWhAmount) {
+      await persistPayoutAnomalySafe(`anom_payout_s2s_mismatch_${targetIdemDocId}`, {
+        code: 'S2S_AMOUNT_MISMATCH',
+        payoutDocId: targetIdemDocId,
+        uid: storedUid,
+        providerMode: storedProviderMode,
+        providerReference: expectedStoredRef,
+        expectedAmountFCFA: storedReservedAmount,
+        webhookAmountFCFA: roundedWhAmount,
+        s2sAmountFCFA: s2sRoundedAmount,
+      });
+      return {
+        ok: false,
+        status: 422,
+        code: 'S2S_AMOUNT_MISMATCH',
+        error: 'Montant confirmé par le PSP incohérent avec le retrait ou le webhook.',
+      };
+    }
+
+    if (storedBeneficiaryPhone && s2s.beneficiaryPhone) {
+      const expDigits = normalizePhoneDigitsForCompare(storedBeneficiaryPhone);
+      const gotDigits = normalizePhoneDigitsForCompare(s2s.beneficiaryPhone);
+      if (expDigits && gotDigits && expDigits !== gotDigits) {
+        await persistPayoutAnomalySafe(`anom_payout_s2s_mismatch_${targetIdemDocId}`, {
+          code: 'PAYOUT_S2S_BENEFICIARY_MISMATCH',
+          payoutDocId: targetIdemDocId,
+          uid: storedUid,
+          providerMode: storedProviderMode,
+          providerReference: expectedStoredRef,
+        });
+        return {
+          ok: false,
+          status: 422,
+          code: 'PAYOUT_S2S_BENEFICIARY_MISMATCH',
+          error: 'Bénéficiaire retourné par le PSP incohérent avec le retrait enregistré.',
+        };
+      }
+    }
+
+    if (s2s.status === 'pending' || s2s.status === 'unknown') {
+      await persistPayoutAnomalySafe(`anom_payout_s2s_conflict_${targetIdemDocId}`, {
+        code: 'WEBHOOK_S2S_STATUS_CONFLICT',
+        payoutDocId: targetIdemDocId,
+        uid: storedUid,
+        provider: storedProviderMode,
+        providerReference: expectedStoredRef,
+        webhookOutcome: outcome,
+        s2sStatus: s2s.status,
+        ...(s2s.rawStatus ? { s2sRawStatus: s2s.rawStatus } : {}),
+        eventId: eventId || '',
+      });
+      onAnomaly?.(
+        'WEBHOOK_S2S_STATUS_CONFLICT',
+        `Webhook payout (${outcome}) non confirmé par S2S (${s2s.status}) sur ${targetIdemDocId}`
+      );
+      return {
+        ok: false,
+        status: 422,
+        code: 'S2S_STATUS_UNCONFIRMED',
+        error: `Le PSP indique un statut de retrait non définitif (${s2s.status}).`,
+      };
+    }
+
+    if (outcome === 'succeeded' && s2s.status !== 'paid') {
+      await persistPayoutAnomalySafe(`anom_payout_s2s_conflict_${targetIdemDocId}`, {
+        code: 'WEBHOOK_S2S_STATUS_CONFLICT',
+        payoutDocId: targetIdemDocId,
+        uid: storedUid,
+        provider: storedProviderMode,
+        providerReference: expectedStoredRef,
+        webhookOutcome: outcome,
+        s2sStatus: s2s.status,
+        ...(s2s.rawStatus ? { s2sRawStatus: s2s.rawStatus } : {}),
+        eventId: eventId || '',
+      });
+      onAnomaly?.(
+        'WEBHOOK_S2S_STATUS_CONFLICT',
+        `Contradiction webhook succeeded vs S2S ${s2s.status} sur ${targetIdemDocId}`
+      );
+      return {
+        ok: false,
+        status: 422,
+        code: 'S2S_STATUS_NOT_PAID',
+        error: `Le PSP indique un statut de retrait non confirmé (${s2s.status || 'inconnu'}).`,
+      };
+    }
+
+    if (outcome === 'failed' && (s2s.status !== 'failed' || s2s.definitiveFailure !== true)) {
+      await persistPayoutAnomalySafe(`anom_payout_s2s_conflict_${targetIdemDocId}`, {
+        code: 'WEBHOOK_S2S_STATUS_CONFLICT',
+        payoutDocId: targetIdemDocId,
+        uid: storedUid,
+        provider: storedProviderMode,
+        providerReference: expectedStoredRef,
+        webhookOutcome: outcome,
+        s2sStatus: s2s.status,
+        definitiveFailure: s2s.definitiveFailure === true,
+        ...(s2s.rawStatus ? { s2sRawStatus: s2s.rawStatus } : {}),
+        eventId: eventId || '',
+      });
+      onAnomaly?.(
+        'WEBHOOK_S2S_STATUS_CONFLICT',
+        `Contradiction webhook failed vs S2S ${s2s.status} (definitive=${String(s2s.definitiveFailure)}) sur ${targetIdemDocId}`
+      );
+      return {
+        ok: false,
+        status: 422,
+        code: 'S2S_STATUS_NOT_FAILED',
+        error: `Le PSP ne confirme pas un échec définitif de retrait (${s2s.rawStatus || s2s.status || 'inconnu'}).`,
+      };
+    }
+
+    const lateSuccessAnomId = `anom_late_success_${targetIdemDocId}`;
+    const lateFailureAnomId = `anom_late_failure_${targetIdemDocId}`;
+    const lateSuccessAnomRef = db.collection(COLLECTIONS.FINANCIAL_ANOMALIES).doc(lateSuccessAnomId);
+    const lateFailureAnomRef = db.collection(COLLECTIONS.FINANCIAL_ANOMALIES).doc(lateFailureAnomId);
+    const legacyRegAnomRef = db.collection(COLLECTIONS.FINANCIAL_ANOMALIES).doc(`anom_payout_${targetIdemDocId}`);
+
     const txResult = await db.runTransaction(async (tx) => {
-      const [eventSnap, idemSnap] = await Promise.all([tx.get(eventRef), tx.get(idemRef)]);
+      const revId = `wrev_${targetIdemDocId}`.slice(0, 90);
+      const legacyRevRef = db.collection(COLLECTIONS.WALLET_TRANSACTIONS).doc(revId);
+      const vendorRevRef = db.collection(FINANCIAL_COLLECTIONS.VENDOR_WALLET_TRANSACTIONS).doc(revId);
+      const courierRevRef = db.collection(FINANCIAL_COLLECTIONS.COURIER_WALLET_TRANSACTIONS).doc(revId);
+
+      const [
+        eventSnap,
+        idemSnap,
+        lateSuccessAnomSnap,
+        lateFailureAnomSnap,
+      ] = await Promise.all([
+        tx.get(eventRef),
+        tx.get(idemRef),
+        tx.get(lateSuccessAnomRef),
+        tx.get(lateFailureAnomRef),
+      ]);
 
       if (eventSnap.exists) {
+        const existingEvt = eventSnap.data() || {};
+        if (existingEvt.status === 'contradiction_terminal') {
+          const existingCode =
+            existingEvt.anomalyCode === 'LATE_SUCCESS_AFTER_COMPENSATION' ||
+            existingEvt.anomalyCode === 'LATE_FAILURE_AFTER_COMMIT'
+              ? existingEvt.anomalyCode
+              : idemSnap.data()?.status === 'failed'
+                ? 'LATE_SUCCESS_AFTER_COMPENSATION'
+                : 'LATE_FAILURE_AFTER_COMMIT';
+          const isLateSucc = existingCode === 'LATE_SUCCESS_AFTER_COMPENSATION';
+          const repairRef = isLateSucc ? lateSuccessAnomRef : lateFailureAnomRef;
+          const repairSnap = isLateSucc ? lateSuccessAnomSnap : lateFailureAnomSnap;
+          if (!repairSnap.exists) {
+            const existingIdem = idemSnap.data() || {};
+            tx.set(
+              repairRef,
+              {
+                id: isLateSucc ? lateSuccessAnomId : lateFailureAnomId,
+                category: 'payout_reconciliation',
+                severity: 'critical',
+                code: existingCode,
+                source: 'webhook_replay_recovery',
+                payoutDocId: targetIdemDocId,
+                uid: String(existingIdem.uid || storedUid),
+                walletType: String(existingIdem.walletType || ''),
+                provider: storedProviderMode,
+                providerReference: expectedStoredRef,
+                reservedAmountFCFA: Math.round(Number(existingIdem.reservedAmount ?? existingIdem.amount ?? storedReservedAmount)),
+                webhookAmountFCFA: roundedWhAmount,
+                previousStatus: existingIdem.status || (isLateSucc ? 'failed' : 'committed'),
+                webhookOutcome: outcome,
+                eventId: dedupSeed,
+                detectedAt: nowMs,
+                detectedAtIso: new Date(nowMs).toISOString(),
+              },
+              { merge: true }
+            );
+          }
+        }
         return {
           ok: true as const,
           status: 200,
@@ -739,52 +1304,100 @@ export async function handleMobileMoneyWebhook(
 
       const idemData = idemSnap.data() || {};
       const targetUid = String(idemData.uid || '');
-      const reservedAmount = Number(idemData.reservedAmount ?? idemData.amount ?? 0);
+      const reservedAmount = Math.round(
+        Number(idemData.reservedAmount ?? idemData.amount ?? idemData.amountFCFA ?? 0)
+      );
 
-      const payoutCurrency = String(dataObj.currency ?? '').trim().toUpperCase();
-      if (payoutCurrency !== 'XOF') {
-        return {
-          ok: false as const,
-          status: 422,
-          code: 'INVALID_CURRENCY',
-          error: 'Devise webhook retrait invalide ou absente : XOF requis.',
-        };
-      }
+      // Re-verify all correlation invariants inside transaction against freshly read idemData
+      const txProviderMode = String(idemData.providerMode || '').trim().toLowerCase();
+      const txPrimaryRef = String(idemData.providerReference || '').trim();
+      const txRequestRef = String(idemData.providerRequestReference || '').trim();
+      const txStoredRef = txPrimaryRef || txRequestRef;
+      const txKey = String(idemData.idempotencyKey || '').trim();
 
-      const rawWhAmount = dataObj.amountFCFA ?? dataObj.amount;
-      const numericWhAmount = Number(rawWhAmount);
       if (
-        rawWhAmount === undefined ||
-        rawWhAmount === null ||
-        !Number.isFinite(numericWhAmount) ||
-        Math.round(numericWhAmount) !== reservedAmount
+        targetUid !== storedUid ||
+        txProviderMode !== storedProviderMode ||
+        txStoredRef !== expectedStoredRef ||
+        (storedKey && txKey !== storedKey) ||
+        reservedAmount !== s2sRoundedAmount ||
+        roundedWhAmount !== reservedAmount
       ) {
         return {
           ok: false as const,
-          status: 422,
-          code: 'AMOUNT_MISMATCH',
-          error: 'Montant webhook retrait manquant ou incohérent avec le montant réservé.',
+          status: 409,
+          code: 'PAYOUT_STATE_CHANGED_DURING_S2S',
+          error: 'Données du retrait modifiées pendant la vérification S2S. Transition annulée.',
         };
       }
 
       if (idemData.status === 'committed' || idemData.status === 'failed') {
+        const isLateSuccessAfterCompensation =
+          idemData.status === 'failed' && outcome === 'succeeded';
+        const isLateFailureAfterCommit =
+          idemData.status === 'committed' && outcome === 'failed';
+        const contradictionCode = isLateSuccessAfterCompensation
+          ? 'LATE_SUCCESS_AFTER_COMPENSATION'
+          : isLateFailureAfterCommit
+            ? 'LATE_FAILURE_AFTER_COMMIT'
+            : undefined;
+
         tx.set(eventRef, {
           id: eventDedupId,
           provider,
           type: 'payout',
           eventType,
           eventId: dedupSeed,
-          providerReference: providerReference || idemData.providerReference || '',
+          providerReference: expectedStoredRef,
           payoutDocId: targetIdemDocId,
-          status: 'duplicate_terminal',
+          status: contradictionCode ? 'contradiction_terminal' : 'duplicate_terminal',
+          ...(contradictionCode ? { anomalyCode: contradictionCode } : {}),
           processedAt: nowMs,
         });
+
+        if (contradictionCode) {
+          const anomDocId =
+            contradictionCode === 'LATE_SUCCESS_AFTER_COMPENSATION'
+              ? lateSuccessAnomId
+              : lateFailureAnomId;
+          const anomRef =
+            contradictionCode === 'LATE_SUCCESS_AFTER_COMPENSATION'
+              ? lateSuccessAnomRef
+              : lateFailureAnomRef;
+          // Atomic write of eventRef + financial_anomalies inside the SAME transaction:
+          // if writing financial_anomalies fails, eventRef is NOT marked processed!
+          tx.set(
+            anomRef,
+            {
+              id: anomDocId,
+              category: 'payout_reconciliation',
+              severity: 'critical',
+              code: contradictionCode,
+              source: 'webhook',
+              payoutDocId: targetIdemDocId,
+              uid: targetUid,
+              walletType: String(idemData.walletType || ''),
+              provider: storedProviderMode,
+              providerReference: expectedStoredRef,
+              reservedAmountFCFA: reservedAmount,
+              webhookAmountFCFA: roundedWhAmount,
+              previousStatus: idemData.status,
+              webhookOutcome: outcome,
+              eventId: dedupSeed,
+              detectedAt: nowMs,
+              detectedAtIso: new Date(nowMs).toISOString(),
+            },
+            { merge: true }
+          );
+        }
+
         return {
           ok: true as const,
           status: 200,
           duplicate: true,
           alreadyTerminal: true,
           payoutStatus: idemData.status,
+          contradictionCode,
         };
       }
 
@@ -794,12 +1407,24 @@ export async function handleMobileMoneyWebhook(
       const legacyWtxRef = db.collection(COLLECTIONS.WALLET_TRANSACTIONS).doc(wtxId);
       const vendorWtxRef = db.collection(FINANCIAL_COLLECTIONS.VENDOR_WALLET_TRANSACTIONS).doc(wtxId);
       const courierWtxRef = db.collection(FINANCIAL_COLLECTIONS.COURIER_WALLET_TRANSACTIONS).doc(wtxId);
-      const [userSnap, userLockSnap, legacyWtxSnap, vendorWtxSnap, courierWtxSnap] = await Promise.all([
+      const [
+        userSnap,
+        userLockSnap,
+        legacyWtxSnap,
+        vendorWtxSnap,
+        courierWtxSnap,
+        legacyRevSnap,
+        vendorRevSnap,
+        courierRevSnap,
+      ] = await Promise.all([
         tx.get(userRef),
         tx.get(userLockRef),
         tx.get(legacyWtxRef),
         tx.get(vendorWtxRef),
         tx.get(courierWtxRef),
+        tx.get(legacyRevRef),
+        tx.get(vendorRevRef),
+        tx.get(courierRevRef),
       ]);
 
       // Enforce valid state transition before resolving wallet compartment / ledger collection.
@@ -812,12 +1437,7 @@ export async function handleMobileMoneyWebhook(
         };
       }
 
-      // Resolve wallet compartment strictly (NEW-04 + NEW-09):
-      // - 'vendor' -> vendor_wallet_transactions / vendorWalletBalanceFCFA
-      // - 'courier' -> courier_wallet_transactions / courierWalletBalanceFCFA
-      // - legacy ONLY for verifiable pre-cutoff historical payouts (both existence in
-      //   wallet_transactions AND verifiable age < LEGACY_PAYOUT_CUTOFF_MS).
-      // Any recent, missing-timestamp, or corrupted walletType is rejected and audited.
+      // Resolve wallet compartment strictly (NEW-04 + NEW-09)
       const rawWalletType = idemData.walletType;
       const legacyDecision = evaluateLegacyPayoutFallback({
         rawWalletType,
@@ -830,6 +1450,24 @@ export async function handleMobileMoneyWebhook(
         onAnomaly?.(
           legacyDecision.anomalyType,
           `Reconciliation payout ${targetIdemDocId} refusée (${legacyDecision.code}) : ${legacyDecision.error}`
+        );
+        tx.set(
+          legacyRegAnomRef,
+          {
+            id: `anom_payout_${targetIdemDocId}`,
+            category: 'payout_reconciliation',
+            code: legacyDecision.code || 'AMBIGUOUS_LEGACY_PAYOUT',
+            payoutDocId: targetIdemDocId,
+            provider: storedProviderMode,
+            providerReference: expectedStoredRef,
+            source: 'webhook',
+            error: legacyDecision.error,
+            requiresAdminRegularization: true,
+            regularizationProcedure: legacyDecision.regularizationProcedure || LEGACY_PAYOUT_REGULARIZATION_PROCEDURE,
+            recordedAt: nowMs,
+            recordedAtIso: new Date(nowMs).toISOString(),
+          },
+          { merge: true }
         );
         return {
           ok: false as const,
@@ -868,6 +1506,12 @@ export async function handleMobileMoneyWebhook(
           : resolvedWalletType === 'courier'
             ? courierWtxSnap
             : legacyWtxSnap;
+      const targetRevSnap =
+        resolvedWalletType === 'vendor'
+          ? vendorRevSnap
+          : resolvedWalletType === 'courier'
+            ? courierRevSnap
+            : legacyRevSnap;
 
       const legacyAuditMeta = isVerifiableLegacyFallback
         ? {
@@ -877,10 +1521,14 @@ export async function handleMobileMoneyWebhook(
         : {};
 
       if (outcome === 'succeeded') {
-        const finalRef = providerReference || idemData.providerReference || `WH_${targetIdemDocId.slice(0, 12)}`;
+        const finalRef = expectedStoredRef;
         tx.update(idemRef, {
           status: 'committed',
+          providerMode: storedProviderMode,
           providerReference: finalRef,
+          providerStatus: 'succeeded',
+          providerStatusCheckedAt: nowMs,
+          providerStatusSource: 'webhook_plus_s2s',
           reconciledLedgerCollection: targetLedgerCollection,
           processingExpiresAt: 0,
           webhookReconciledAt: nowMs,
@@ -902,7 +1550,7 @@ export async function handleMobileMoneyWebhook(
         }
         tx.set(eventRef, {
           id: eventDedupId,
-          provider,
+          provider: storedProviderMode,
           type: 'payout',
           eventType,
           eventId: dedupSeed,
@@ -924,6 +1572,24 @@ export async function handleMobileMoneyWebhook(
           'PAYOUT_WEBHOOK_LEGACY_FROZEN',
           `Échec webhook sur retrait legacy ${targetIdemDocId} alors que walletBalanceFCFA est gelé : revue manuelle requise.`
         );
+        tx.set(
+          legacyRegAnomRef,
+          {
+            id: `anom_payout_${targetIdemDocId}`,
+            category: 'payout_reconciliation',
+            code: 'LEGACY_WALLET_FROZEN',
+            payoutDocId: targetIdemDocId,
+            provider: storedProviderMode,
+            providerReference: expectedStoredRef,
+            source: 'webhook',
+            error: 'Ancien solde portefeuille gelé : la restitution d’un retrait historique échoué nécessite une régularisation administrative contrôlée.',
+            requiresAdminRegularization: true,
+            regularizationProcedure: LEGACY_PAYOUT_REGULARIZATION_PROCEDURE,
+            recordedAt: nowMs,
+            recordedAtIso: new Date(nowMs).toISOString(),
+          },
+          { merge: true }
+        );
         return {
           ok: false as const,
           status: 409,
@@ -933,6 +1599,16 @@ export async function handleMobileMoneyWebhook(
           error: 'Ancien solde portefeuille gelé : la restitution d’un retrait historique échoué nécessite une régularisation administrative contrôlée.',
         };
       }
+
+      if (wasDebited && targetRevSnap.exists) {
+        return {
+          ok: false as const,
+          status: 409,
+          code: 'PAYOUT_REVERSAL_ALREADY_EXISTS',
+          error: 'Une contre-passation existe déjà pour ce retrait. Compensation bloquée.',
+        };
+      }
+
       let restoredBalance: number | undefined;
       if (wasDebited && userSnap.exists) {
         const currentBal = Number(userSnap.data()?.[targetBalanceField] ?? 0);
@@ -945,6 +1621,11 @@ export async function handleMobileMoneyWebhook(
 
       tx.update(idemRef, {
         status: 'failed',
+        providerMode: storedProviderMode,
+        providerReference: expectedStoredRef,
+        providerStatus: 'failed',
+        providerStatusCheckedAt: nowMs,
+        providerStatusSource: 'webhook_plus_s2s',
         reconciledLedgerCollection: targetLedgerCollection,
         processingExpiresAt: 0,
         failedAt: nowMs,
@@ -955,9 +1636,8 @@ export async function handleMobileMoneyWebhook(
       });
       // Append-only reversal ledger entry (never mutate original debit entry in place)
       if (wasDebited) {
-        const revDocId = `wrev_${targetIdemDocId}`.slice(0, 90);
-        tx.set(db.collection(targetLedgerCollection).doc(revDocId), {
-          id: revDocId,
+        tx.set(db.collection(targetLedgerCollection).doc(revId), {
+          id: revId,
           uid: String(idemData.uid || ''),
           walletType: resolvedWalletType,
           idempotencyDocId: targetIdemDocId,
@@ -968,9 +1648,9 @@ export async function handleMobileMoneyWebhook(
           currency: 'XOF',
           relatedPayoutDocId: targetIdemDocId,
           ...(typeof restoredBalance === 'number' ? { balanceAfter: restoredBalance } : {}),
-          provider: provider,
-          providerReference: providerReference || '',
-          note: 'Webhook PSP : échec du virement — contre-passation créditée (journal append-only)',
+          provider: storedProviderMode,
+          providerReference: expectedStoredRef,
+          note: 'Webhook PSP + S2S : échec définitif du virement — contre-passation créditée (journal append-only)',
           createdAt: nowMs,
           updatedAt: nowMs,
           ...legacyAuditMeta,
@@ -981,11 +1661,11 @@ export async function handleMobileMoneyWebhook(
       }
       tx.set(eventRef, {
         id: eventDedupId,
-        provider,
+        provider: storedProviderMode,
         type: 'payout',
         eventType,
         eventId: dedupSeed,
-        providerReference: providerReference || '',
+        providerReference: expectedStoredRef,
         payoutDocId: targetIdemDocId,
         walletType: resolvedWalletType,
         ledgerCollection: targetLedgerCollection,
@@ -996,28 +1676,11 @@ export async function handleMobileMoneyWebhook(
       return { ok: true as const, status: 200, duplicate: false, payoutStatus: 'failed' as const };
     });
 
-    if (!txResult.ok && 'requiresAdminRegularization' in txResult && txResult.requiresAdminRegularization && typeof (db as any).collection === 'function') {
-      try {
-        await db.collection('financial_anomalies').doc(`anom_payout_${targetIdemDocId}`).set(
-          {
-            id: `anom_payout_${targetIdemDocId}`,
-            category: 'payout_reconciliation',
-            code: txResult.code || 'AMBIGUOUS_LEGACY_PAYOUT',
-            payoutDocId: targetIdemDocId,
-            provider,
-            providerReference: providerReference || '',
-            source: 'webhook',
-            error: txResult.error,
-            requiresAdminRegularization: true,
-            regularizationProcedure: txResult.regularizationProcedure || LEGACY_PAYOUT_REGULARIZATION_PROCEDURE,
-            recordedAt: nowMs,
-            recordedAtIso: new Date(nowMs).toISOString(),
-          },
-          { merge: true }
-        );
-      } catch {
-        // Non-fatal anomaly audit persistence
-      }
+    if (txResult.ok && 'contradictionCode' in txResult && txResult.contradictionCode) {
+      onAnomaly?.(
+        txResult.contradictionCode,
+        `Contradiction webhook tardif (${txResult.contradictionCode}) sur retrait ${targetIdemDocId} (${storedProviderMode})`
+      );
     }
 
     return {
@@ -1594,7 +2257,14 @@ export async function confirmOrderPaymentFromServerCheck(
   const s2s = useSasPayPayin
     ? await verifySasPayPaymentS2S({ paymentId: cleanRef, env, httpGet }).then((res) => ({
         verified: res.verified,
-        status: res.status === 'approved' ? ('paid' as const) : res.status === 'pending' ? ('pending' as const) : ('failed' as const),
+        status:
+          res.status === 'approved'
+            ? ('paid' as const)
+            : res.status === 'pending'
+              ? ('pending' as const)
+              : res.status === 'unknown'
+                ? ('unknown' as const)
+                : ('failed' as const),
         amountFCFA: res.amountFCFA,
         currency: res.currency,
         orderDocId: res.orderDocId,
@@ -2633,7 +3303,7 @@ export async function verifyAdminSasPayCheckoutSession(
   code?: string;
   sessionId?: string;
   sessionStatus?: string;
-  paymentStatus?: 'paid' | 'pending' | 'failed';
+  paymentStatus?: 'paid' | 'pending' | 'failed' | 'unknown';
   orderDocId?: string;
   providerReference?: string;
   amountFCFA?: number;
@@ -2731,7 +3401,9 @@ export async function verifyAdminSasPayCheckoutSession(
           ? 'cancelled'
           : s2s.status === 'failed'
             ? 'failed'
-            : 'pending';
+            : s2s.status === 'pending'
+              ? 'pending'
+              : 'unknown';
     await docRef.update({
       status: nextStatus,
       ...(nextStatus === 'approved' ? { paidAt: nowMs, paidAtIso: new Date(nowMs).toISOString() } : {}),
@@ -2751,8 +3423,17 @@ export async function verifyAdminSasPayCheckoutSession(
           ? 'CANCELLED'
           : s2s.status === 'failed'
             ? 'FAILED'
-            : 'PENDING',
-    paymentStatus: s2s.status === 'approved' ? 'paid' : s2s.status === 'pending' ? 'pending' : 'failed',
+            : s2s.status === 'pending'
+              ? 'PENDING'
+              : 'UNKNOWN',
+    paymentStatus:
+      s2s.status === 'approved'
+        ? 'paid'
+        : s2s.status === 'pending'
+          ? 'pending'
+          : s2s.status === 'failed' || s2s.status === 'cancelled'
+            ? 'failed'
+            : 'unknown',
     providerReference: s2s.providerReference || verifyId,
     amountFCFA: s2s.amountFCFA,
     currency: s2s.currency,

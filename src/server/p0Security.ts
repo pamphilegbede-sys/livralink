@@ -87,16 +87,74 @@ export interface PayoutProviderRequest {
 }
 
 export type PayoutProviderResult =
-  | { outcome: 'succeeded'; providerReference: string; isSimulatedProvider?: boolean }
-  | { outcome: 'failed'; error: string; providerReference?: string; isSimulatedProvider?: boolean }
-  | { outcome: 'uncertain'; error: string; providerReference?: string; isSimulatedProvider?: boolean };
+  | {
+      outcome: 'succeeded';
+      providerReference: string;
+      isSimulatedProvider?: boolean;
+      providerMode?: string;
+      providerRequestReference?: string;
+      providerStatus?: 'succeeded';
+    }
+  | {
+      outcome: 'failed';
+      error: string;
+      providerReference?: string;
+      isSimulatedProvider?: boolean;
+      providerMode?: string;
+      providerRequestReference?: string;
+      providerStatus?: 'failed';
+    }
+  | {
+      outcome: 'uncertain';
+      error: string;
+      providerReference?: string;
+      isSimulatedProvider?: boolean;
+      providerMode?: string;
+      providerRequestReference?: string;
+      providerStatus?: 'pending' | 'unknown';
+    };
 
 export type PayoutProviderAdapter = (req: PayoutProviderRequest) => Promise<PayoutProviderResult>;
+
+export interface PayoutStatusVerificationRequest {
+  uid: string;
+  idempotencyKey: string;
+  payoutDocId: string;
+  providerMode: string;
+  providerReference: string;
+  expectedAmountFCFA: number;
+  expectedCurrency: 'XOF';
+  expectedBeneficiaryPhone?: string;
+}
+
+export interface PayoutStatusVerificationResult {
+  verified: boolean;
+  providerMode: string;
+  providerReference?: string;
+  status: 'succeeded' | 'failed' | 'pending' | 'unknown';
+  rawStatus?: string;
+  definitiveFailure?: boolean;
+  amountFCFA?: number;
+  currency?: string;
+  beneficiaryPhone?: string;
+  checkedAt: number;
+  statusSource: string;
+  httpStatus?: number;
+  code?: string;
+  error?: string;
+}
+
+export type PayoutStatusVerifier = (
+  req: PayoutStatusVerificationRequest
+) => Promise<PayoutStatusVerificationResult>;
 
 export interface P0SecurityOptions {
   getSecretSalt: () => string | null;
   now?: () => number;
   payoutProvider?: PayoutProviderAdapter;
+  payoutProviderMode?: string;
+  payoutRequestReferenceFactory?: (req: PayoutProviderRequest) => string | undefined;
+  verifyPayoutStatus?: PayoutStatusVerifier;
   onAnomaly?: (type: string, details: string) => void;
 }
 
@@ -130,6 +188,7 @@ export const COLLECTIONS = {
   PRIORITY_MISSIONS: 'priority_missions',
   NOTIFICATIONS: 'notifications',
   SYSTEM_CONFIG: 'system_config',
+  FINANCIAL_ANOMALIES: 'financial_anomalies',
 } as const;
 
 export function hashEmailKey(email: string): string {
@@ -2536,9 +2595,37 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         updatedAt: now,
       });
 
+      const configuredProviderMode = String(options.payoutProviderMode || '').trim().toLowerCase() || undefined;
+      let precomputedRequestRef: string | undefined;
+      if (typeof options.payoutRequestReferenceFactory === 'function') {
+        try {
+          const refCandidate = options.payoutRequestReferenceFactory({
+            uid: callerUid,
+            amount: expectedAmount,
+            idempotencyKey,
+            operator: cleanOperator,
+            payoutPhone: cleanPhone,
+          });
+          if (typeof refCandidate === 'string' && refCandidate.trim()) {
+            precomputedRequestRef = refCandidate.trim().slice(0, 128);
+          }
+        } catch {
+          precomputedRequestRef = undefined;
+        }
+      }
+
       tx.update(idemRef, {
         status: 'processing',
         walletType: idemWalletType,
+        ...(configuredProviderMode ? { providerMode: configuredProviderMode } : {}),
+        ...(precomputedRequestRef
+          ? {
+              providerRequestReference: precomputedRequestRef,
+              providerReference: idemData.providerReference || precomputedRequestRef,
+            }
+          : {}),
+        ...(cleanOperator ? { operator: cleanOperator } : {}),
+        ...(cleanPhone ? { payoutPhone: cleanPhone } : {}),
         processingLeaseId: leaseId,
         processingStartedAt: now,
         processingExpiresAt: leaseExpiresAt,
@@ -2546,6 +2633,8 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         reservedAmount: expectedAmount,
         balanceBefore: currentBalance,
         balanceAfter,
+        providerStatus: 'pending',
+        providerStatusSource: 'payout_initiated',
         updatedAt: now,
       });
 
@@ -2576,6 +2665,8 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         status: 'processing',
         operator: cleanOperator,
         payoutPhone: cleanPhone,
+        ...(configuredProviderMode ? { providerMode: configuredProviderMode } : {}),
+        ...(precomputedRequestRef ? { providerRequestReference: precomputedRequestRef } : {}),
         note: `Retrait Mobile Money (${cleanOperator.toUpperCase()})${cleanPhone ? ` vers ${cleanPhone}` : ''}`,
         createdAt: now,
         createdAtIso: new Date(now).toISOString(),
@@ -2664,7 +2755,12 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
 
         tx.update(idemRef, {
           status: 'committed',
+          ...(providerRes.providerMode ? { providerMode: providerRes.providerMode } : {}),
+          ...(providerRes.providerRequestReference ? { providerRequestReference: providerRes.providerRequestReference } : {}),
           providerReference: providerRes.providerReference,
+          providerStatus: 'succeeded',
+          providerStatusCheckedAt: doneNow,
+          providerStatusSource: 'provider_sync_response',
           isSimulatedProvider: Boolean(providerRes.isSimulatedProvider),
           processingExpiresAt: 0,
           committedAt: doneNow,
@@ -2734,6 +2830,12 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
 
         tx.update(idemRef, {
           status: 'failed',
+          ...(providerRes.providerMode ? { providerMode: providerRes.providerMode } : {}),
+          ...(providerRes.providerRequestReference ? { providerRequestReference: providerRes.providerRequestReference } : {}),
+          ...(providerRes.providerReference ? { providerReference: providerRes.providerReference } : {}),
+          providerStatus: 'failed',
+          providerStatusCheckedAt: doneNow,
+          providerStatusSource: 'provider_sync_response',
           processingExpiresAt: 0,
           failedAt: doneNow,
           providerError: providerRes.error,
@@ -2802,8 +2904,29 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         return;
       }
 
+      const uncertainProviderRef =
+        typeof providerRes.providerReference === 'string' && providerRes.providerReference.trim()
+          ? providerRes.providerReference.trim().slice(0, 128)
+          : undefined;
+      const uncertainRequestRef =
+        typeof providerRes.providerRequestReference === 'string' && providerRes.providerRequestReference.trim()
+          ? providerRes.providerRequestReference.trim().slice(0, 128)
+          : undefined;
+      const uncertainProviderMode =
+        typeof providerRes.providerMode === 'string' && providerRes.providerMode.trim()
+          ? providerRes.providerMode.trim().toLowerCase().slice(0, 48)
+          : undefined;
+      const uncertainProviderStatus =
+        providerRes.providerStatus === 'pending' ? 'pending' : 'unknown';
+
       tx.update(idemRef, {
         status: 'uncertain',
+        ...(uncertainProviderMode ? { providerMode: uncertainProviderMode } : {}),
+        ...(uncertainProviderRef ? { providerReference: uncertainProviderRef } : {}),
+        ...(uncertainRequestRef ? { providerRequestReference: uncertainRequestRef } : {}),
+        providerStatus: uncertainProviderStatus,
+        providerStatusCheckedAt: doneNow,
+        providerStatusSource: 'provider_sync_response',
         processingExpiresAt: 0,
         uncertainAt: doneNow,
         providerError: providerRes.error,
@@ -2813,6 +2936,9 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
       if (wtxSnap.exists) {
         tx.update(targetWtxRef, {
           status: 'uncertain_pending_reconciliation',
+          ...(uncertainProviderRef ? { providerReference: uncertainProviderRef } : {}),
+          ...(uncertainRequestRef ? { providerRequestReference: uncertainRequestRef } : {}),
+          providerStatus: uncertainProviderStatus,
           note: `Réponse prestataire incertaine : ${providerRes.error}`,
           updatedAt: doneNow,
         });
@@ -2861,6 +2987,8 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         statusAfter: 'committed' | 'failed';
         restoredBalance?: number;
         providerReference?: string;
+        providerStatus?: 'succeeded' | 'failed' | 'pending' | 'unknown';
+        providerStatusSource?: string;
         regularizedFromAnomaly?: boolean;
         regularizationTargetCompartment?: 'vendor' | 'courier' | 'legacy_historical';
       }
@@ -2920,14 +3048,403 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
       }
     }
 
+    const normalizePhoneDigitsForCompare = (raw: unknown): string => {
+      const digits = String(raw || '').replace(/\D/g, '');
+      if (!digits) return '';
+      if (digits.startsWith('229') && digits.length >= 11) return digits;
+      if (digits.length === 8 || digits.length === 10) return `229${digits}`;
+      return digits;
+    };
+
+    const persistAnomalySafe = async (docId: string, payload: Record<string, any>) => {
+      if (typeof (db as any).collection !== 'function') return;
+      try {
+        await db.collection(COLLECTIONS.FINANCIAL_ANOMALIES).doc(docId).set(
+          {
+            id: docId,
+            ...payload,
+            recordedAt: now,
+            recordedAtIso: new Date(now).toISOString(),
+          },
+          { merge: true }
+        );
+      } catch {
+        // Non-fatal persistence of anomaly record
+      }
+    };
+
+    const wrevRef = db.collection(COLLECTIONS.WALLET_TRANSACTIONS).doc(`wrev_${docKeyId}`.slice(0, 90));
+    const vendorRevRef = db.collection(FINANCIAL_COLLECTIONS.VENDOR_WALLET_TRANSACTIONS).doc(`wrev_${docKeyId}`.slice(0, 90));
+    const courierRevRef = db.collection(FINANCIAL_COLLECTIONS.COURIER_WALLET_TRANSACTIONS).doc(`wrev_${docKeyId}`.slice(0, 90));
+
+    let verifiedS2sEvidence: {
+      providerMode: string;
+      providerReference: string;
+      providerRequestReference?: string;
+      expectedAmountFCFA: number;
+      verifiedAmountFCFA: number;
+      verifiedCurrency: 'XOF';
+      expectedBeneficiaryPhone?: string;
+      s2sBeneficiaryPhone?: string;
+      walletTypeRaw: unknown;
+      idempotencyKey: string;
+      rawStatus?: string;
+      checkedAt: number;
+      statusSource: string;
+      httpStatus?: number;
+    } | null = null;
+
+    if (resolution === 'compensate_failed') {
+      const preSnap = await idemRef.get();
+      if (!preSnap.exists) {
+        return { ok: false as const, status: 404, error: 'Opération de retrait introuvable dans Firestore.' };
+      }
+      const preData = preSnap.data() || {};
+      if (preData.uid !== targetUid) {
+        return { ok: false as const, status: 400, error: 'Identifiant utilisateur incompatible avec cette clé.' };
+      }
+      if (preData.status === 'committed' || preData.status === 'failed') {
+        return {
+          ok: false as const,
+          status: 409,
+          error: `Opération déjà clôturée (${preData.status}). Réconciliation impossible.`,
+        };
+      }
+      if (preData.status === 'processing' && now < Number(preData.processingExpiresAt || 0)) {
+        return {
+          ok: false as const,
+          status: 409,
+          error: 'Bail d\'exécution toujours actif : attendez l\'expiration du bail avant réconciliation administrative.',
+        };
+      }
+
+      const preWasDebited = preData.status === 'processing' || preData.status === 'uncertain';
+      if (preWasDebited) {
+        const storedProviderMode = String(preData.providerMode || '').trim().toLowerCase();
+        const storedRef = String(preData.providerReference || preData.providerRequestReference || '').trim();
+        const expectedAmt = Math.round(Number(preData.reservedAmount ?? preData.amount ?? preData.amountFCFA ?? 0));
+        const expectedPhone = typeof preData.payoutPhone === 'string' && preData.payoutPhone.trim()
+          ? preData.payoutPhone.trim()
+          : undefined;
+
+        const recordCheckAttempt = async (fields: Record<string, any>) => {
+          try {
+            await idemRef.update({
+              ...fields,
+              updatedAt: now,
+            });
+          } catch {
+            // Best-effort check metadata persistence (never weakens fail-closed rejection)
+          }
+        };
+
+        if (!storedProviderMode) {
+          return {
+            ok: false as const,
+            status: 409,
+            code: 'PAYOUT_PROVIDER_UNKNOWN',
+            error: 'Compensation bloquée : prestataire de payout inconnu ou non enregistré. Aucune compensation automatique n’est autorisée.',
+          };
+        }
+        if (storedProviderMode !== 'mtn_momo' && storedProviderMode !== 'wave') {
+          return {
+            ok: false as const,
+            status: 409,
+            code: 'PAYOUT_STATUS_LOOKUP_UNSUPPORTED',
+            error: `Compensation bloquée : le prestataire "${storedProviderMode}" ne dispose pas d'une vérification S2S de payout prise en charge. Le retrait reste incertain.`,
+          };
+        }
+        if (!storedRef || /^SIM_LLP_/i.test(storedRef)) {
+          return {
+            ok: false as const,
+            status: 409,
+            code: 'MISSING_PROVIDER_REFERENCE',
+            error: 'Compensation bloquée : aucune référence externe vérifiable n’est enregistrée pour ce retrait. Le verrou reste maintenu.',
+          };
+        }
+        if (typeof options.verifyPayoutStatus !== 'function') {
+          return {
+            ok: false as const,
+            status: 503,
+            code: 'PAYOUT_S2S_VERIFIER_UNAVAILABLE',
+            error: 'Compensation bloquée : service serveur de vérification S2S des payouts indisponible.',
+          };
+        }
+
+        let s2s: PayoutStatusVerificationResult;
+        try {
+          s2s = await options.verifyPayoutStatus({
+            uid: targetUid,
+            idempotencyKey,
+            payoutDocId: docKeyId,
+            providerMode: storedProviderMode,
+            providerReference: storedRef,
+            expectedAmountFCFA: expectedAmt,
+            expectedCurrency: 'XOF',
+            expectedBeneficiaryPhone: expectedPhone,
+          });
+        } catch (err: any) {
+          await recordCheckAttempt({
+            providerStatus: 'unknown',
+            providerStatusCheckedAt: now,
+            providerStatusSource: 'psp_s2s_error',
+          });
+          return {
+            ok: false as const,
+            status: 503,
+            code: 'EXTERNAL_STATUS_UNKNOWN',
+            error: err?.message || 'Compensation bloquée : erreur ou timeout lors de la consultation S2S du prestataire.',
+          };
+        }
+
+        const checkedAt = typeof s2s.checkedAt === 'number' && Number.isFinite(s2s.checkedAt) ? s2s.checkedAt : now;
+        const statusSource = String(s2s.statusSource || 'psp_s2s_api').slice(0, 64);
+
+        if (!s2s.verified) {
+          await recordCheckAttempt({
+            providerStatus: s2s.status || 'unknown',
+            providerStatusCheckedAt: checkedAt,
+            providerStatusSource: statusSource,
+          });
+          return {
+            ok: false as const,
+            status: s2s.code === 'PAYOUT_STATUS_LOOKUP_UNSUPPORTED' ? 409 : 503,
+            code: s2s.code || 'EXTERNAL_STATUS_UNKNOWN',
+            error: s2s.error || 'Compensation bloquée : impossible de vérifier le statut externe du retrait auprès du prestataire.',
+          };
+        }
+
+        if (!preData.idempotencyKey || String(preData.idempotencyKey).trim() !== idempotencyKey) {
+          return {
+            ok: false as const,
+            status: 409,
+            code: 'PAYOUT_IDEMPOTENCY_KEY_MISMATCH',
+            error: 'Compensation bloquée : clé d’idempotence enregistrée absente ou incohérente.',
+          };
+        }
+
+        if (s2s.providerMode && s2s.providerMode.toLowerCase() !== storedProviderMode) {
+          await persistAnomalySafe(`anom_payout_s2s_mismatch_${docKeyId}`, {
+            category: 'payout_reconciliation',
+            severity: 'critical',
+            code: 'PAYOUT_S2S_PROVIDER_MISMATCH',
+            payoutDocId: docKeyId,
+            uid: targetUid,
+            providerMode: storedProviderMode,
+            returnedProviderMode: s2s.providerMode,
+            providerReference: storedRef,
+          });
+          return {
+            ok: false as const,
+            status: 422,
+            code: 'PAYOUT_S2S_PROVIDER_MISMATCH',
+            error: 'Compensation refusée : divergence de prestataire entre Firestore et la réponse S2S.',
+          };
+        }
+
+        const s2sRef = typeof s2s.providerReference === 'string' ? s2s.providerReference.trim() : '';
+        if (!s2sRef || /^SIM_LLP_/i.test(s2sRef)) {
+          await persistAnomalySafe(`anom_payout_s2s_mismatch_${docKeyId}`, {
+            category: 'payout_reconciliation',
+            severity: 'critical',
+            code: 'PAYOUT_S2S_MISSING_REFERENCE',
+            payoutDocId: docKeyId,
+            uid: targetUid,
+            providerMode: storedProviderMode,
+            expectedReference: storedRef,
+          });
+          return {
+            ok: false as const,
+            status: 422,
+            code: 'PAYOUT_S2S_MISSING_REFERENCE',
+            error: 'Compensation refusée : référence transactionnelle absente ou invalide dans la réponse S2S.',
+          };
+        }
+
+        if (s2sRef !== storedRef) {
+          await persistAnomalySafe(`anom_payout_s2s_mismatch_${docKeyId}`, {
+            category: 'payout_reconciliation',
+            severity: 'critical',
+            code: 'PAYOUT_S2S_REFERENCE_MISMATCH',
+            payoutDocId: docKeyId,
+            uid: targetUid,
+            providerMode: storedProviderMode,
+            expectedReference: storedRef,
+            returnedReference: s2sRef,
+          });
+          return {
+            ok: false as const,
+            status: 422,
+            code: 'PAYOUT_S2S_REFERENCE_MISMATCH',
+            error: 'Compensation refusée : référence externe retournée par le PSP incohérente.',
+          };
+        }
+
+        if (s2s.currency && s2s.currency.toUpperCase() !== 'XOF') {
+          await persistAnomalySafe(`anom_payout_s2s_mismatch_${docKeyId}`, {
+            category: 'payout_reconciliation',
+            severity: 'critical',
+            code: 'PAYOUT_S2S_CURRENCY_MISMATCH',
+            payoutDocId: docKeyId,
+            uid: targetUid,
+            providerMode: storedProviderMode,
+            providerReference: storedRef,
+            returnedCurrency: s2s.currency,
+          });
+          return {
+            ok: false as const,
+            status: 422,
+            code: 'PAYOUT_S2S_CURRENCY_MISMATCH',
+            error: `Compensation refusée : devise PSP divergente (${s2s.currency}). XOF requis.`,
+          };
+        }
+
+        if (
+          typeof s2s.amountFCFA === 'number' &&
+          Number.isFinite(s2s.amountFCFA) &&
+          Math.round(s2s.amountFCFA) !== expectedAmt
+        ) {
+          await persistAnomalySafe(`anom_payout_s2s_mismatch_${docKeyId}`, {
+            category: 'payout_reconciliation',
+            severity: 'critical',
+            code: 'PAYOUT_S2S_AMOUNT_MISMATCH',
+            payoutDocId: docKeyId,
+            uid: targetUid,
+            providerMode: storedProviderMode,
+            providerReference: storedRef,
+            expectedAmountFCFA: expectedAmt,
+            returnedAmountFCFA: Math.round(s2s.amountFCFA),
+          });
+          return {
+            ok: false as const,
+            status: 422,
+            code: 'PAYOUT_S2S_AMOUNT_MISMATCH',
+            error: `Compensation refusée : montant PSP (${Math.round(s2s.amountFCFA)}) divergent du montant réservé (${expectedAmt}).`,
+          };
+        }
+
+        if (expectedPhone && s2s.beneficiaryPhone) {
+          const expDigits = normalizePhoneDigitsForCompare(expectedPhone);
+          const gotDigits = normalizePhoneDigitsForCompare(s2s.beneficiaryPhone);
+          if (expDigits && gotDigits && expDigits !== gotDigits) {
+            await persistAnomalySafe(`anom_payout_s2s_mismatch_${docKeyId}`, {
+              category: 'payout_reconciliation',
+              severity: 'critical',
+              code: 'PAYOUT_S2S_BENEFICIARY_MISMATCH',
+              payoutDocId: docKeyId,
+              uid: targetUid,
+              providerMode: storedProviderMode,
+              providerReference: storedRef,
+            });
+            return {
+              ok: false as const,
+              status: 422,
+              code: 'PAYOUT_S2S_BENEFICIARY_MISMATCH',
+              error: 'Compensation refusée : bénéficiaire retourné par le PSP incohérent avec le retrait.',
+            };
+          }
+        }
+
+        await recordCheckAttempt({
+          providerStatus: s2s.status,
+          providerStatusCheckedAt: checkedAt,
+          providerStatusSource: statusSource,
+          ...(s2s.rawStatus ? { providerRawStatus: s2s.rawStatus } : {}),
+        });
+
+        if (s2s.status === 'succeeded') {
+          await persistAnomalySafe(`anom_payout_s2s_conflict_${docKeyId}`, {
+            category: 'payout_reconciliation',
+            severity: 'critical',
+            code: 'COMPENSATION_BLOCKED_PAYOUT_SUCCEEDED',
+            payoutDocId: docKeyId,
+            uid: targetUid,
+            providerMode: storedProviderMode,
+            providerReference: storedRef,
+            amountFCFA: expectedAmt,
+            s2sStatus: s2s.status,
+          });
+          return {
+            ok: false as const,
+            status: 409,
+            code: 'PAYOUT_ALREADY_SUCCEEDED_EXTERNAL',
+            error: 'Compensation interdite : le prestataire confirme que ce retrait a réussi. Utilisez confirm_succeeded.',
+          };
+        }
+
+        if (s2s.status === 'pending') {
+          return {
+            ok: false as const,
+            status: 409,
+            code: 'PAYOUT_STILL_PENDING',
+            error: 'Compensation refusée : le retrait est toujours en attente chez le prestataire. Le verrou reste maintenu.',
+          };
+        }
+
+        if (s2s.status !== 'failed' || s2s.definitiveFailure !== true) {
+          return {
+            ok: false as const,
+            status: 409,
+            code: 'EXTERNAL_STATUS_UNKNOWN',
+            error: `Compensation refusée : le statut externe (${s2s.rawStatus || s2s.status || 'unknown'}) ne confirme pas un échec définitif selon le contrat du prestataire.`,
+          };
+        }
+
+        // Strict completeness check: definitive S2S failure must include verified currency XOF and exact amountFCFA
+        if (s2s.currency?.toUpperCase() !== 'XOF' || typeof s2s.amountFCFA !== 'number' || !Number.isFinite(s2s.amountFCFA)) {
+          return {
+            ok: false as const,
+            status: 422,
+            code: 'PAYOUT_S2S_INCOMPLETE_EVIDENCE',
+            error: 'Compensation refusée : réponse S2S incomplète (montant exact et devise XOF requis).',
+          };
+        }
+
+        const preRequestRef =
+          typeof preData.providerRequestReference === 'string' && preData.providerRequestReference.trim()
+            ? preData.providerRequestReference.trim()
+            : undefined;
+
+        verifiedS2sEvidence = {
+          providerMode: storedProviderMode,
+          providerReference: storedRef,
+          ...(preRequestRef ? { providerRequestReference: preRequestRef } : {}),
+          expectedAmountFCFA: expectedAmt,
+          verifiedAmountFCFA: Math.round(s2s.amountFCFA),
+          verifiedCurrency: 'XOF',
+          ...(expectedPhone ? { expectedBeneficiaryPhone: expectedPhone } : {}),
+          ...(s2s.beneficiaryPhone ? { s2sBeneficiaryPhone: s2s.beneficiaryPhone } : {}),
+          walletTypeRaw: preData.walletType,
+          idempotencyKey,
+          rawStatus: s2s.rawStatus,
+          checkedAt,
+          statusSource,
+          httpStatus: s2s.httpStatus,
+        };
+      }
+    }
+
     const txResult = await db.runTransaction(async (tx) => {
-      const [idemSnap, userLockSnap, userSnap, wtxSnap, vendorWtxSnap, courierWtxSnap] = await Promise.all([
+      const [
+        idemSnap,
+        userLockSnap,
+        userSnap,
+        wtxSnap,
+        vendorWtxSnap,
+        courierWtxSnap,
+        wrevSnap,
+        vendorRevSnap,
+        courierRevSnap,
+      ] = await Promise.all([
         tx.get(idemRef),
         tx.get(userLockRef),
         tx.get(userRef),
         tx.get(wtxRef),
         tx.get(vendorWtxRef),
         tx.get(courierWtxRef),
+        tx.get(wrevRef),
+        tx.get(vendorRevRef),
+        tx.get(courierRevRef),
       ]);
 
       if (!idemSnap.exists) {
@@ -2943,6 +3460,7 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         return {
           ok: false as const,
           status: 409,
+          code: verifiedS2sEvidence ? 'PAYOUT_STATE_CHANGED_DURING_S2S' : 'PAYOUT_ALREADY_TERMINAL',
           error: `Opération déjà clôturée (${idemData.status}). Réconciliation impossible.`,
         };
       }
@@ -3141,8 +3659,95 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
 
       // resolution === 'compensate_failed'
       const wasDebited = idemData.status === 'processing' || idemData.status === 'uncertain';
-      const reservedAmount = Number(idemData.reservedAmount ?? idemData.amount ?? 0);
+      const reservedAmount = Math.round(
+        Number(idemData.reservedAmount ?? idemData.amount ?? idemData.amountFCFA ?? 0)
+      );
       let restoredBalance: number | undefined;
+
+      if (wasDebited && !verifiedS2sEvidence) {
+        return {
+          ok: false as const,
+          status: 409,
+          code: 'PAYOUT_S2S_VERIFICATION_REQUIRED',
+          error: 'Compensation refusée : preuve S2S vérifiée d’échec définitif requise.',
+        };
+      }
+
+      if (wasDebited && verifiedS2sEvidence) {
+        const txProviderMode = String(idemData.providerMode || '').trim().toLowerCase();
+        const txStoredRef = String(idemData.providerReference || idemData.providerRequestReference || '').trim();
+        const txRequestRef =
+          typeof idemData.providerRequestReference === 'string' && idemData.providerRequestReference.trim()
+            ? idemData.providerRequestReference.trim()
+            : undefined;
+        const txIdemKey = String(idemData.idempotencyKey || '').trim();
+        const txPhone =
+          typeof idemData.payoutPhone === 'string' && idemData.payoutPhone.trim()
+            ? idemData.payoutPhone.trim()
+            : undefined;
+
+        const phoneMismatchWithPre =
+          Boolean(verifiedS2sEvidence.expectedBeneficiaryPhone) !== Boolean(txPhone) ||
+          (verifiedS2sEvidence.expectedBeneficiaryPhone &&
+            txPhone &&
+            normalizePhoneDigitsForCompare(txPhone) !==
+              normalizePhoneDigitsForCompare(verifiedS2sEvidence.expectedBeneficiaryPhone));
+
+        const phoneMismatchWithS2s =
+          Boolean(txPhone && verifiedS2sEvidence.s2sBeneficiaryPhone) &&
+          normalizePhoneDigitsForCompare(txPhone) !==
+            normalizePhoneDigitsForCompare(verifiedS2sEvidence.s2sBeneficiaryPhone);
+
+        if (
+          txProviderMode !== verifiedS2sEvidence.providerMode ||
+          txStoredRef !== verifiedS2sEvidence.providerReference ||
+          (verifiedS2sEvidence.providerRequestReference || txRequestRef
+            ? (txRequestRef || '') !== (verifiedS2sEvidence.providerRequestReference || '')
+            : false) ||
+          reservedAmount !== verifiedS2sEvidence.verifiedAmountFCFA ||
+          reservedAmount !== verifiedS2sEvidence.expectedAmountFCFA ||
+          verifiedS2sEvidence.verifiedCurrency !== 'XOF' ||
+          idemData.walletType !== verifiedS2sEvidence.walletTypeRaw ||
+          txIdemKey !== verifiedS2sEvidence.idempotencyKey ||
+          phoneMismatchWithPre ||
+          phoneMismatchWithS2s
+        ) {
+          return {
+            ok: false as const,
+            status: 409,
+            code: 'PAYOUT_STATE_CHANGED_DURING_S2S',
+            anomalyType: 'PAYOUT_RECON_STATE_CHANGED_DURING_S2S',
+            error:
+              'Les données du retrait (référence, montant, prestataire, compartiment ou bénéficiaire) ont changé pendant la vérification S2S. Compensation abandonnée.',
+          };
+        }
+
+        if (userLockSnap.exists && userLockSnap.data()?.activeDocKeyId !== docKeyId) {
+          return {
+            ok: false as const,
+            status: 409,
+            code: 'PAYOUT_LOCK_MISMATCH',
+            anomalyType: 'PAYOUT_LOCK_OWNERSHIP_MISMATCH',
+            error: 'Le verrou utilisateur n’appartient plus à ce retrait. Compensation abandonnée.',
+          };
+        }
+
+        const targetRevSnap =
+          reconWalletType === 'vendor'
+            ? vendorRevSnap
+            : reconWalletType === 'courier'
+              ? courierRevSnap
+              : wrevSnap;
+        if (targetRevSnap.exists) {
+          return {
+            ok: false as const,
+            status: 409,
+            code: 'PAYOUT_REVERSAL_ALREADY_EXISTS',
+            anomalyType: 'PAYOUT_DUPLICATE_REVERSAL_BLOCKED',
+            error: 'Une écriture de contre-passation wrev_* existe déjà pour ce retrait. Double compensation bloquée.',
+          };
+        }
+      }
 
       if (wasDebited) {
         if (!userSnap.exists) {
@@ -3219,6 +3824,16 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         reconciledByEmail: adminEmail || '',
         reconciliationNote: cleanReason,
         reconciledAt: now,
+        ...(verifiedS2sEvidence
+          ? {
+              providerMode: verifiedS2sEvidence.providerMode,
+              providerReference: verifiedS2sEvidence.providerReference,
+              providerStatus: 'failed',
+              ...(verifiedS2sEvidence.rawStatus ? { providerRawStatus: verifiedS2sEvidence.rawStatus } : {}),
+              providerStatusCheckedAt: verifiedS2sEvidence.checkedAt,
+              providerStatusSource: verifiedS2sEvidence.statusSource,
+            }
+          : {}),
         providerError: `ADMIN_RECONCILED_FAILED: ${cleanReason}`,
         updatedAt: now,
         ...legacyReconAudit,
@@ -3238,7 +3853,15 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
           currency: 'XOF',
           ...(typeof restoredBalance === 'number' ? { balanceAfter: restoredBalance } : {}),
           status: 'committed',
-          note: `Réconciliation admin annulée (${cleanReason}) — contre-passation créditée (journal append-only)`,
+          ...(verifiedS2sEvidence
+            ? {
+                providerMode: verifiedS2sEvidence.providerMode,
+                providerReference: verifiedS2sEvidence.providerReference,
+                providerStatusCheckedAt: verifiedS2sEvidence.checkedAt,
+                providerStatusSource: verifiedS2sEvidence.statusSource,
+              }
+            : {}),
+          note: `Réconciliation S2S confirmée en échec définitif (${cleanReason}) — contre-passation créditée (journal append-only)`,
           createdAt: now,
           createdAtIso: new Date(now).toISOString(),
           updatedAt: now,
@@ -3254,6 +3877,13 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
         ok: true as const,
         statusAfter: 'failed' as const,
         restoredBalance,
+        ...(verifiedS2sEvidence
+          ? {
+              providerReference: verifiedS2sEvidence.providerReference,
+              providerStatus: 'failed' as const,
+              providerStatusSource: verifiedS2sEvidence.statusSource,
+            }
+          : {}),
         ...(regularizedFromAnomaly
           ? {
               regularizedFromAnomaly: true,
@@ -3267,18 +3897,29 @@ export function createP0SecurityService(db: P0FirestoreLike, options: P0Security
       options.onAnomaly?.(txResult.anomalyType, `${txResult.error} (docKeyId=${docKeyId}, targetUid=${targetUid})`);
       if (typeof (db as any).collection === 'function') {
         try {
-          await db.collection('financial_anomalies').doc(`anom_payout_${docKeyId}`).set(
+          const anomDocId =
+            txResult.code === 'PAYOUT_STATE_CHANGED_DURING_S2S' ||
+            txResult.code === 'PAYOUT_LOCK_MISMATCH' ||
+            txResult.code === 'PAYOUT_REVERSAL_ALREADY_EXISTS'
+              ? `anom_payout_s2s_conflict_${docKeyId}`
+              : `anom_payout_${docKeyId}`;
+          const requiresReg = 'requiresAdminRegularization' in txResult && txResult.requiresAdminRegularization === true;
+          const regProc =
+            'regularizationProcedure' in txResult && txResult.regularizationProcedure
+              ? txResult.regularizationProcedure
+              : LEGACY_PAYOUT_REGULARIZATION_PROCEDURE;
+          await db.collection('financial_anomalies').doc(anomDocId).set(
             {
-              id: `anom_payout_${docKeyId}`,
+              id: anomDocId,
               category: 'payout_reconciliation',
+              severity: 'critical',
               code: txResult.code || 'AMBIGUOUS_LEGACY_PAYOUT',
               payoutDocId: docKeyId,
               uid: targetUid,
               idempotencyKey,
               source: 'admin_reconcile',
               error: txResult.error,
-              requiresAdminRegularization: true,
-              regularizationProcedure: txResult.regularizationProcedure || LEGACY_PAYOUT_REGULARIZATION_PROCEDURE,
+              ...(requiresReg ? { requiresAdminRegularization: true, regularizationProcedure: regProc } : {}),
               recordedAt: now,
               recordedAtIso: new Date(now).toISOString(),
             },

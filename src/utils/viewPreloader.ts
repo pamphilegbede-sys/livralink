@@ -6,18 +6,42 @@ export type PreloadableComponent<T extends React.ComponentType<any>> =
     preload: () => Promise<{ default: T }>;
   };
 
+function isTransientDynamicImportError(error: unknown): boolean {
+  const msg = String((error as { message?: unknown } | null)?.message ?? error ?? '').toLowerCase();
+  return (
+    msg.includes('failed to fetch dynamically imported module') ||
+    msg.includes('importing a module script failed') ||
+    msg.includes('error loading dynamically imported module') ||
+    msg.includes('outdated optimize dep')
+  );
+}
+
 /**
  * Wraps React.lazy with an idempotent `.preload()` method so navigation links and
- * idle priority schedulers can warm up chunks before React.Suspense renders them.
+ * idle priority schedulers can warm up chunks before React.Suspense renders them,
+ * automatically retrying transient dynamic-import fetch glitches (e.g., dev server
+ * restarts or CDN/chunk rollouts).
  */
 export function lazyWithPreload<T extends React.ComponentType<any>>(
   factory: () => Promise<{ default: T }>
 ): PreloadableComponent<T> {
   let pendingPromise: Promise<{ default: T }> | null = null;
 
+  const loadWithRetry = async (attempt = 0): Promise<{ default: T }> => {
+    try {
+      return await factory();
+    } catch (error) {
+      if (attempt < 2 && isTransientDynamicImportError(error)) {
+        await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 200 : 500));
+        return loadWithRetry(attempt + 1);
+      }
+      throw error;
+    }
+  };
+
   const load = (): Promise<{ default: T }> => {
     if (!pendingPromise) {
-      pendingPromise = factory().catch((error) => {
+      pendingPromise = loadWithRetry().catch((error) => {
         pendingPromise = null;
         throw error;
       });

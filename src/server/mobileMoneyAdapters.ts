@@ -16,6 +16,7 @@ export interface ProviderCapabilitySpec {
   currency: 'XOF';
   supportsCollection: boolean;
   supportsDirectPayout: boolean;
+  supportsPayoutStatusLookup: boolean;
   webhookHeader: string;
   signatureScheme: 'hmac_timestamp_dot_body' | 'static_secret_plus_s2s' | 'callback_token_plus_s2s';
   requiresS2sVerification: boolean;
@@ -36,6 +37,7 @@ export const MOBILE_MONEY_PROVIDER_CAPABILITIES: Record<
     currency: 'XOF',
     supportsCollection: true,
     supportsDirectPayout: false, // PAYOUT exige une liste blanche IP marchand ; isolé et bloqué par défaut
+    supportsPayoutStatusLookup: false, // Aucun endpoint officiel de consultation payout vérifié
     webhookHeader: 'X-Webhook-Signature',
     signatureScheme: 'hmac_timestamp_dot_body',
     requiresS2sVerification: true,
@@ -57,6 +59,7 @@ export const MOBILE_MONEY_PROVIDER_CAPABILITIES: Record<
     currency: 'XOF',
     supportsCollection: true,
     supportsDirectPayout: false,
+    supportsPayoutStatusLookup: false, // Aucun endpoint officiel de consultation payout vérifié
     webhookHeader: 'x-kkiapay-secret',
     signatureScheme: 'static_secret_plus_s2s',
     requiresS2sVerification: true,
@@ -79,6 +82,7 @@ export const MOBILE_MONEY_PROVIDER_CAPABILITIES: Record<
     currency: 'XOF',
     supportsCollection: true,
     supportsDirectPayout: true,
+    supportsPayoutStatusLookup: true, // GET /disbursement/v1_0/transfer/{X-Reference-Id}
     webhookHeader: 'x-callback-token',
     signatureScheme: 'callback_token_plus_s2s',
     requiresS2sVerification: true,
@@ -101,6 +105,7 @@ export const MOBILE_MONEY_PROVIDER_CAPABILITIES: Record<
     currency: 'XOF',
     supportsCollection: true,
     supportsDirectPayout: true,
+    supportsPayoutStatusLookup: true, // GET /v1/payout/{id}
     webhookHeader: 'Wave-Signature',
     signatureScheme: 'hmac_timestamp_dot_body',
     requiresS2sVerification: false,
@@ -508,6 +513,13 @@ export function buildProviderVerifyRequestPlan(params: {
   const isPayout = params.resourceType === 'payout';
 
   if (normalizedMode === 'saspay') {
+    if (isPayout) {
+      const err: any = new Error(
+        'PAYOUT_STATUS_LOOKUP_UNSUPPORTED: SasPay ne dispose pas d’endpoint officiel vérifié pour la consultation des payouts. Aucun repli vers l’endpoint pay-in n’est autorisé.'
+      );
+      err.code = 'PAYOUT_STATUS_LOOKUP_UNSUPPORTED';
+      throw err;
+    }
     return buildSasPayVerifyPaymentPlan({
       baseUrl: cleanBase,
       apiKey: params.apiKey,
@@ -516,6 +528,13 @@ export function buildProviderVerifyRequestPlan(params: {
   }
 
   if (normalizedMode === 'kkiapay') {
+    if (isPayout) {
+      const err: any = new Error(
+        'PAYOUT_STATUS_LOOKUP_UNSUPPORTED: Kkiapay ne dispose pas d’endpoint officiel vérifié pour la consultation des payouts. Aucun repli vers l’endpoint pay-in n’est autorisé.'
+      );
+      err.code = 'PAYOUT_STATUS_LOOKUP_UNSUPPORTED';
+      throw err;
+    }
     return {
       url: `${cleanBase}/api/v1/transactions/status`,
       method: 'POST',
@@ -562,6 +581,14 @@ export function buildProviderVerifyRequestPlan(params: {
     };
   }
 
+  if (isPayout) {
+    const err: any = new Error(
+      `PAYOUT_STATUS_LOOKUP_UNSUPPORTED: Le prestataire "${normalizedMode || 'inconnu'}" ne dispose d'aucun contrat vérifié pour la consultation des payouts.`
+    );
+    err.code = 'PAYOUT_STATUS_LOOKUP_UNSUPPORTED';
+    throw err;
+  }
+
   return {
     url: `${cleanBase}/transactions/${cleanRef}`,
     method: 'GET',
@@ -577,7 +604,9 @@ export function extractProviderTransactionPayload(
   mode: string,
   body: any
 ): {
-  status: 'paid' | 'pending' | 'failed';
+  status: 'paid' | 'pending' | 'failed' | 'unknown';
+  payoutStatus: 'succeeded' | 'failed' | 'pending' | 'unknown';
+  isDefinitiveFailure: boolean;
   rawStatus?: string;
   eventName?: string;
   amountFCFA?: number;
@@ -586,6 +615,7 @@ export function extractProviderTransactionPayload(
   providerReference?: string;
   providerTransactionId?: string;
   internalReference?: string;
+  beneficiaryPhone?: string;
   customMetadata?: Record<string, any>;
   topupId?: string;
   courierUid?: string;
@@ -608,13 +638,14 @@ export function extractProviderTransactionPayload(
         ? body.event.trim().toLowerCase()
         : undefined;
 
-  const rawStatus = String(
-    inner?.status || inner?.payout_status || inner?.payment_status || inner?.state || ''
-  )
-    .trim()
-    .toLowerCase();
+  const rawStatusCandidate =
+    inner?.status ?? inner?.payout_status ?? inner?.payment_status ?? inner?.state;
+  const rawStatus =
+    typeof rawStatusCandidate === 'string'
+      ? rawStatusCandidate.trim().toLowerCase()
+      : '';
 
-  const status: 'paid' | 'pending' | 'failed' = [
+  const SUCCEEDED_STATUSES = new Set([
     'paid',
     'succeeded',
     'successful',
@@ -624,20 +655,50 @@ export function extractProviderTransactionPayload(
     'complete',
     'completed',
     'transferred',
-  ].includes(rawStatus)
+  ]);
+  const FAILED_STATUSES = new Set([
+    'failed',
+    'declined',
+    'rejected',
+    'canceled',
+    'cancelled',
+    'expired',
+    'reversed',
+    'error',
+  ]);
+  const PENDING_STATUSES = new Set([
+    'pending',
+    'processing',
+    'created',
+    'initiated',
+    'queued',
+    'accepted',
+    'in_progress',
+    'ongoing',
+  ]);
+
+  const status: 'paid' | 'pending' | 'failed' | 'unknown' = SUCCEEDED_STATUSES.has(rawStatus)
     ? 'paid'
-    : [
-          'failed',
-          'declined',
-          'rejected',
-          'canceled',
-          'cancelled',
-          'expired',
-          'reversed',
-          'error',
-        ].includes(rawStatus)
+    : FAILED_STATUSES.has(rawStatus)
       ? 'failed'
-      : 'pending';
+      : PENDING_STATUSES.has(rawStatus)
+        ? 'pending'
+        : 'unknown';
+
+  const payoutStatus: 'succeeded' | 'failed' | 'pending' | 'unknown' =
+    status === 'paid'
+      ? 'succeeded'
+      : status === 'failed'
+        ? 'failed'
+        : status === 'pending'
+          ? 'pending'
+          : 'unknown';
+
+  // Strict contract-bound definitive failure for automatic payout compensation:
+  // ambiguous labels such as rejected/cancelled/expired/reversed are NOT treated
+  // as definitively compensated failures without provider-specific contract proof.
+  const isDefinitiveFailure =
+    (normalizedMode === 'mtn_momo' || normalizedMode === 'wave') && rawStatus === 'failed';
 
   const amountRaw = Number(
     inner?.amountFCFA ?? inner?.receive_amount ?? inner?.amount ?? NaN
@@ -707,8 +768,21 @@ export function extractProviderTransactionPayload(
       ? amountRaw
       : undefined;
 
+  const rawBeneficiary =
+    inner?.payee?.partyId ??
+    inner?.mobile ??
+    inner?.payoutPhone ??
+    inner?.recipient_phone ??
+    inner?.phone;
+  const beneficiaryPhone =
+    typeof rawBeneficiary === 'string' && rawBeneficiary.trim()
+      ? normalizeBeninE164Phone(rawBeneficiary.trim()) || rawBeneficiary.trim().slice(0, 32)
+      : undefined;
+
   return {
     status,
+    payoutStatus,
+    isDefinitiveFailure,
     rawStatus: rawStatus || undefined,
     eventName,
     amountFCFA,
@@ -717,6 +791,7 @@ export function extractProviderTransactionPayload(
     providerReference,
     providerTransactionId,
     internalReference,
+    beneficiaryPhone,
     customMetadata,
     topupId,
     courierUid,

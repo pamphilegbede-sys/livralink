@@ -404,6 +404,7 @@ test('P0-6: payout webhook enforces currency XOF, mandatory amount, valid state 
     uid: 'courier_p06',
     reservedAmount: 5000,
     status: 'locked',
+    providerMode: 'wave',
     providerReference: 'WAVE_REF_LOCKED',
   });
 
@@ -465,20 +466,34 @@ test('P0-6: payout webhook enforces currency XOF, mandatory amount, valid state 
   const lockedRes = await handleMobileMoneyWebhook(db as any, {
     rawBody: Buffer.from(lockedRaw),
     headers: { 'wave-signature': signWavePayload(secret, lockedRaw, nowSec) },
-    env: { NODE_ENV: 'production', PAYOUT_PROVIDER_MODE: 'wave', MOBILE_MONEY_WEBHOOK_SECRET: secret },
+    env: {
+      NODE_ENV: 'production',
+      PAYOUT_PROVIDER_MODE: 'wave',
+      MOBILE_MONEY_WEBHOOK_SECRET: secret,
+      MOBILE_MONEY_API_BASE_URL: 'https://api.wave.com',
+      MOBILE_MONEY_API_KEY: 'wave-key',
+    },
+    httpGet: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ id: 'WAVE_REF_LOCKED', status: 'succeeded', amount: 5000, currency: 'XOF' }),
+      text: async () => JSON.stringify({ id: 'WAVE_REF_LOCKED', status: 'succeeded' }),
+    }) as any,
     nowMs: nowSec * 1000,
   });
   assert.equal(lockedRes.ok, false);
   assert.equal(lockedRes.status, 409);
   assert.equal(lockedRes.code, 'INVALID_PAYOUT_STATE');
 
-  // S2S lookup required for Kkiapay payouts when configured
+  // Phase 1 P0: Kkiapay does NOT support payout S2S lookup — MUST block fail-closed without calling pay-in endpoint
   db.docs.set('payout_idempotency/idem_p06_kk', {
     uid: 'courier_p06',
     reservedAmount: 4000,
     status: 'processing',
+    providerMode: 'kkiapay',
     providerReference: 'KK_REF_1',
   });
+  let kkPayInEndpointCalled = false;
   const kkRaw = JSON.stringify({
     event: 'payout.succeeded',
     id: 'evt_kk_1',
@@ -494,21 +509,16 @@ test('P0-6: payout webhook enforces currency XOF, mandatory amount, valid state 
       MOBILE_MONEY_API_BASE_URL: 'https://api.kkiapay.test',
       MOBILE_MONEY_API_KEY: 'kk-key',
     },
-    httpPost: async (url, init) => {
-      assert.equal(url, 'https://api.kkiapay.test/api/v1/transactions/status');
-      assert.equal(init.method, 'POST');
-      assert.deepEqual(JSON.parse(init.body), { transactionId: 'KK_REF_1' });
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({ status: 'SUCCESS', amount: 9999, currency: 'XOF' }),
-      };
+    httpPost: async () => {
+      kkPayInEndpointCalled = true;
+      throw new Error('Must never fall back to Kkiapay pay-in endpoint for payouts');
     },
     nowMs: nowSec * 1000,
   });
+  assert.equal(kkPayInEndpointCalled, false);
   assert.equal(kkRes.ok, false);
   assert.equal(kkRes.status, 422);
-  assert.equal(kkRes.code, 'S2S_AMOUNT_MISMATCH');
+  assert.equal(kkRes.code, 'S2S_VERIFICATION_FAILED');
 });
 
 test('P0-7: send-reset-code avoids OTP generation on unknown accounts, strips OTP from subject, and hides SMTP env names', () => {

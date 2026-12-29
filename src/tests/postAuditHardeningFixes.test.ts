@@ -486,6 +486,22 @@ test('FIX D: reconcileWalletPayout legacy_historical blocks ambiguous/recent pay
   const postCutoffMs = Date.UTC(2026, 8, 10, 12, 0, 0); // 2026-09-10 (>= 2026-07-01)
   const secretOpts = { getSecretSalt: () => 'x'.repeat(40) };
 
+  const s2sOpts = {
+    ...secretOpts,
+    verifyPayoutStatus: async (req: any) => ({
+      verified: true,
+      providerMode: req.providerMode,
+      providerReference: req.providerReference,
+      status: 'failed' as const,
+      rawStatus: 'failed',
+      definitiveFailure: true,
+      amountFCFA: req.expectedAmountFCFA,
+      currency: 'XOF',
+      checkedAt: postCutoffMs,
+      statusSource: 'psp_s2s_verified',
+    }),
+  };
+
   // 1) Timestamp manquant -> AMBIGUOUS_LEGACY_PAYOUT (rejeté même avec manualRegularization)
   {
     const docKeyId = getPayoutIdempotencyDocId('c_no_ts', 'k_no_ts');
@@ -497,6 +513,8 @@ test('FIX D: reconcileWalletPayout legacy_historical blocks ambiguous/recent pay
         amountFCFA: 3000,
         status: 'processing',
         idempotencyKey: 'k_no_ts',
+        providerMode: 'mtn_momo',
+        providerReference: '11111111-1111-4111-8111-111111110001',
       },
       [`${COLLECTIONS.WALLET_TRANSACTIONS}/wtx_${docKeyId}`]: {
         uid: 'c_no_ts',
@@ -505,7 +523,7 @@ test('FIX D: reconcileWalletPayout legacy_historical blocks ambiguous/recent pay
         amountFCFA: 3000,
       },
     });
-    const p0 = createP0SecurityService(db as any, secretOpts);
+    const p0 = createP0SecurityService(db as any, s2sOpts);
     const res = await p0.reconcileWalletPayout({
       adminUid: 'super_1',
       adminEmail: 'Pamphile.gbede@gmail.com',
@@ -534,9 +552,11 @@ test('FIX D: reconcileWalletPayout legacy_historical blocks ambiguous/recent pay
         status: 'processing',
         idempotencyKey: 'k_no_wtx',
         createdAt: preCutoffMs,
+        providerMode: 'mtn_momo',
+        providerReference: '11111111-1111-4111-8111-111111110002',
       },
     });
-    const p0 = createP0SecurityService(db as any, secretOpts);
+    const p0 = createP0SecurityService(db as any, s2sOpts);
     const res = await p0.reconcileWalletPayout({
       adminUid: 'super_1',
       adminEmail: 'Pamphile.gbede@gmail.com',
@@ -564,6 +584,8 @@ test('FIX D: reconcileWalletPayout legacy_historical blocks ambiguous/recent pay
         status: 'processing',
         idempotencyKey: 'k_recent',
         createdAt: postCutoffMs,
+        providerMode: 'mtn_momo',
+        providerReference: '11111111-1111-4111-8111-111111110003',
       },
       [`${COLLECTIONS.WALLET_TRANSACTIONS}/wtx_${docKeyId}`]: {
         uid: 'c_recent',
@@ -572,7 +594,7 @@ test('FIX D: reconcileWalletPayout legacy_historical blocks ambiguous/recent pay
         amountFCFA: 3000,
       },
     });
-    const p0 = createP0SecurityService(db as any, secretOpts);
+    const p0 = createP0SecurityService(db as any, s2sOpts);
     const res = await p0.reconcileWalletPayout({
       adminUid: 'super_1',
       adminEmail: 'Pamphile.gbede@gmail.com',
@@ -588,7 +610,7 @@ test('FIX D: reconcileWalletPayout legacy_historical blocks ambiguous/recent pay
     assert.equal(res.code, 'RECENT_PAYOUT_LEGACY_FORBIDDEN');
   }
 
-  // 4) Payout legacy pré-cutoff vérifié avec wtx -> archivé via legacyWalletBalanceFCFA + legacy_wallet_archives, walletBalanceFCFA JAMAIS muté
+  // 4) Payout legacy pré-cutoff vérifié avec wtx -> bloqué sans preuve S2S, puis archivé via legacyWalletBalanceFCFA + legacy_wallet_archives avec S2S vérifié
   {
     const docKeyId = getPayoutIdempotencyDocId('c_valid_leg', 'k_valid_leg');
     const db = createInMemoryDb({
@@ -608,6 +630,8 @@ test('FIX D: reconcileWalletPayout legacy_historical blocks ambiguous/recent pay
         status: 'processing',
         idempotencyKey: 'k_valid_leg',
         createdAt: preCutoffMs,
+        providerMode: 'mtn_momo',
+        providerReference: '11111111-1111-4111-8111-111111110004',
       },
       [`${COLLECTIONS.WALLET_TRANSACTIONS}/wtx_${docKeyId}`]: {
         uid: 'c_valid_leg',
@@ -616,7 +640,22 @@ test('FIX D: reconcileWalletPayout legacy_historical blocks ambiguous/recent pay
         amountFCFA: 2500,
       },
     });
-    const p0 = createP0SecurityService(db as any, secretOpts);
+    const p0Unverified = createP0SecurityService(db as any, secretOpts);
+    const blockedRes = await p0Unverified.reconcileWalletPayout({
+      adminUid: 'super_1',
+      adminEmail: 'Pamphile.gbede@gmail.com',
+      targetUid: 'c_valid_leg',
+      idempotencyKey: 'k_valid_leg',
+      resolution: 'compensate_failed',
+      manualRegularization: {
+        targetCompartment: 'legacy_historical',
+        justification: 'Retrait historique échoué antérieur à la migration juillet 2026',
+      },
+    });
+    assert.equal(blockedRes.ok, false);
+    assert.equal(blockedRes.code, 'PAYOUT_S2S_VERIFIER_UNAVAILABLE');
+
+    const p0 = createP0SecurityService(db as any, s2sOpts);
     const res = await p0.reconcileWalletPayout({
       adminUid: 'super_1',
       adminEmail: 'Pamphile.gbede@gmail.com',

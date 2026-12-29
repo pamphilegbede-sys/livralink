@@ -180,6 +180,7 @@ test('NEW-04: payout webhook updates isolated vendor & courier ledgers, handles 
       amount: 10000,
       reservedAmount: 10000,
       status: 'processing',
+      providerMode: 'wave',
       providerReference: 'SP_V_001',
     },
     [`${FINANCIAL_COLLECTIONS.VENDOR_WALLET_TRANSACTIONS}/wtx_${vendorDocId}`]: {
@@ -203,6 +204,7 @@ test('NEW-04: payout webhook updates isolated vendor & courier ledgers, handles 
       amount: 3500,
       reservedAmount: 3500,
       status: 'processing',
+      providerMode: 'wave',
       providerReference: 'SP_C_001',
     },
     [`${FINANCIAL_COLLECTIONS.COURIER_WALLET_TRANSACTIONS}/wtx_${courierDocId}`]: {
@@ -226,6 +228,7 @@ test('NEW-04: payout webhook updates isolated vendor & courier ledgers, handles 
       amount: 2500,
       reservedAmount: 2500,
       status: 'processing',
+      providerMode: 'wave',
       providerReference: 'SP_C_FAIL_001',
     },
     [`${FINANCIAL_COLLECTIONS.COURIER_WALLET_TRANSACTIONS}/wtx_${courierFailDocId}`]: {
@@ -247,6 +250,7 @@ test('NEW-04: payout webhook updates isolated vendor & courier ledgers, handles 
       amount: 1500,
       reservedAmount: 1500,
       status: 'processing',
+      providerMode: 'wave',
       providerReference: 'LEG_HIST_001',
       createdAt: Date.UTC(2025, 0, 1),
     },
@@ -267,6 +271,7 @@ test('NEW-04: payout webhook updates isolated vendor & courier ledgers, handles 
       amount: 1500,
       reservedAmount: 1500,
       status: 'uncertain',
+      providerMode: 'wave',
       providerReference: 'LEG_FRZ_001',
       createdAt: Date.UTC(2025, 0, 1),
     },
@@ -286,6 +291,7 @@ test('NEW-04: payout webhook updates isolated vendor & courier ledgers, handles 
       amount: 2000,
       reservedAmount: 2000,
       status: 'processing',
+      providerMode: 'wave',
       providerReference: 'BAD_NOWT_001',
     },
   });
@@ -295,7 +301,24 @@ test('NEW-04: payout webhook updates isolated vendor & courier ledgers, handles 
     return handleMobileMoneyWebhook(db as any, {
       rawBody: Buffer.from(raw),
       headers: { 'wave-signature': signWavePayload(WEBHOOK_SECRET, raw, nowSec) },
-      env: { NODE_ENV: 'production', PAYOUT_PROVIDER_MODE: 'wave', MOBILE_MONEY_WEBHOOK_SECRET: WEBHOOK_SECRET },
+      env: {
+        NODE_ENV: 'production',
+        PAYOUT_PROVIDER_MODE: 'wave',
+        MOBILE_MONEY_WEBHOOK_SECRET: WEBHOOK_SECRET,
+        MOBILE_MONEY_API_BASE_URL: 'https://api.wave.com',
+        MOBILE_MONEY_API_KEY: 'wave-n4-test-key',
+      },
+      httpGet: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          id: payloadObj.data.reference,
+          status: payloadObj.data.status,
+          amount: payloadObj.data.amountFCFA,
+          currency: payloadObj.data.currency,
+        }),
+        text: async () => JSON.stringify(payloadObj.data),
+      }) as any,
       nowMs,
       onAnomaly: (type, details) => anomalies.push({ type, details }),
     });

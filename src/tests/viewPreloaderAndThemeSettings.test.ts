@@ -55,6 +55,19 @@ test('Système de préchargement des vues prioritaires React.Suspense et commuta
     const recovered = await RetryComp.preload();
     assert.equal(recovered.default, DummyComp);
     assert.equal(failingAttempts, 2);
+
+    // Automatic recovery for transient browser dynamic-import fetch errors
+    let dynAttempts = 0;
+    const DynamicRetryComp = lazyWithPreload(async () => {
+      dynAttempts += 1;
+      if (dynAttempts < 3) {
+        throw new TypeError('Failed to fetch dynamically imported module: /src/components/views/AdminConsole.tsx');
+      }
+      return { default: DummyComp };
+    });
+    const autoRecovered = await DynamicRetryComp.preload();
+    assert.equal(autoRecovered.default, DummyComp);
+    assert.equal(dynAttempts, 3);
   });
 
   await t.test('PRIORITY_PRELOAD_MAP relie de façon bidirectionnelle le dashboard et les paramètres (Vendeur & Livreur)', () => {

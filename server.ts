@@ -103,7 +103,9 @@ import {
   MobileMoneyHttpGetter,
   MobileMoneyHttpPoster,
   resolvePayoutProviderAdapter,
+  resolvePayoutRequestReference,
   verifyOfficialMobileMoneyWebhook,
+  verifyPayoutStatusS2S,
 } from './src/server/mobileMoneyProvider';
 import {
   cancelAdminSasPayCheckoutSession,
@@ -1092,10 +1094,27 @@ const getP0Security = (req?: Request): P0SecurityService | null => {
   if (process.env.NODE_ENV === 'test' && testP0SecurityOverride) {
     return testP0SecurityOverride;
   }
+  const activePayoutMode = evaluatePayoutProviderConfig().mode;
+  const payoutOpts = {
+    payoutProviderMode: activePayoutMode,
+    payoutRequestReferenceFactory: (payoutReq: {
+      uid: string;
+      amount: number;
+      idempotencyKey: string;
+      operator?: string;
+      payoutPhone?: string;
+    }) => resolvePayoutRequestReference(evaluatePayoutProviderConfig().mode, payoutReq),
+    verifyPayoutStatus: (verifyReq: Parameters<typeof verifyPayoutStatusS2S>[0]) =>
+      verifyPayoutStatusS2S(verifyReq, {
+        httpGet: testPaymentHttpGetterOverride || undefined,
+        httpPost: testPaymentHttpPosterOverride || undefined,
+      }),
+  };
   if (process.env.NODE_ENV === 'test' && testFirestoreOverride) {
     return createP0SecurityService(testFirestoreOverride as unknown as P0FirestoreLike, {
       getSecretSalt: () => evaluateHmacSecretConfig().secret,
       payoutProvider: (payoutReq) => resolvePayoutProviderAdapter()(payoutReq),
+      ...payoutOpts,
       onAnomaly: (type, details) => {
         recordSecurityAnomaly(req ? getClientIp(req) : 'internal', type, details);
       },
@@ -1106,6 +1125,7 @@ const getP0Security = (req?: Request): P0SecurityService | null => {
     cachedP0Security = createP0SecurityService(firestoreAdmin as unknown as P0FirestoreLike, {
       getSecretSalt: () => evaluateHmacSecretConfig().secret,
       payoutProvider: (payoutReq) => resolvePayoutProviderAdapter()(payoutReq),
+      ...payoutOpts,
       onAnomaly: (type, details) => {
         recordSecurityAnomaly(req ? getClientIp(req) : 'internal', type, details);
       },
@@ -4208,13 +4228,87 @@ app.get('/api/admin/wallet/pending-payouts', requireAdminPermission('finance.rea
   }
 });
 
+app.get('/api/admin/finance/anomalies', requireAdminPermission('finance.read') as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const activeDb = getActiveDb();
+    if (!activeDb) {
+      return res.status(503).json({ success: false, error: 'Firestore Admin SDK indisponible.' });
+    }
+    const rawLimit = Number(req.query?.limit);
+    const maxItems = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 100) : 50;
+    const categoryFilter = typeof req.query?.category === 'string' ? req.query.category.trim() : '';
+    const codeFilter = typeof req.query?.code === 'string' ? req.query.code.trim() : '';
+
+    let query: any = activeDb.collection('financial_anomalies');
+    if (categoryFilter) {
+      query = query.where('category', '==', categoryFilter);
+    } else if (codeFilter) {
+      query = query.where('code', '==', codeFilter);
+    }
+    const snap = await query.limit(maxItems).get();
+    const anomalies = snap.docs
+      .map((doc: any) => {
+        const d = doc.data() || {};
+        return {
+          id: doc.id,
+          category: typeof d.category === 'string' ? d.category : null,
+          code: typeof d.code === 'string' ? d.code : null,
+          severity: typeof d.severity === 'string' ? d.severity : null,
+          source: typeof d.source === 'string' ? d.source : null,
+          provider: typeof d.provider === 'string' ? d.provider : null,
+          providerMode: typeof d.providerMode === 'string' ? d.providerMode : null,
+          providerReference: typeof d.providerReference === 'string' ? d.providerReference : null,
+          payoutDocId: typeof d.payoutDocId === 'string' ? d.payoutDocId : null,
+          uid: typeof d.uid === 'string' ? d.uid : null,
+          idempotencyKey: typeof d.idempotencyKey === 'string' ? d.idempotencyKey : null,
+          webhookStatus: typeof d.webhookStatus === 'string' ? d.webhookStatus : null,
+          s2sStatus: typeof d.s2sStatus === 'string' ? d.s2sStatus : null,
+          error: typeof d.error === 'string' ? d.error : null,
+          requiresAdminRegularization: d.requiresAdminRegularization === true,
+          regularizationProcedure: typeof d.regularizationProcedure === 'string' ? d.regularizationProcedure : null,
+          recordedAt: typeof d.recordedAt === 'number' ? d.recordedAt : null,
+          recordedAtIso: typeof d.recordedAtIso === 'string' ? d.recordedAtIso : null,
+        };
+      })
+      .sort((a: any, b: any) => Number(b.recordedAt || 0) - Number(a.recordedAt || 0));
+
+    return res.json({ success: true, anomalies });
+  } catch (err: any) {
+    console.error('[ADMIN FINANCE ANOMALIES ERROR]:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Erreur lors du chargement des anomalies financières.' });
+  }
+});
+
 app.post('/api/admin/wallet/reconcile-payout', requireAdminPermission('finance.manage') as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const p0 = getP0Security(req);
     if (!p0) {
       return res.status(503).json({ success: false, error: 'Firestore Admin SDK indisponible.' });
     }
-    const { targetUid, idempotencyKey, resolution, providerReference, reason, manualRegularization } = req.body || {};
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const forbiddenClientFields = [
+      'observedStatus',
+      'externalStatus',
+      'providerStatus',
+      'definitiveFailure',
+      'skipVerification',
+      'verified',
+    ].filter((field) => Object.prototype.hasOwnProperty.call(body, field) && body[field] !== undefined);
+
+    if (forbiddenClientFields.length > 0) {
+      recordSecurityAnomaly(
+        getClientIp(req),
+        'CLIENT_EXTERNAL_STATUS_FORBIDDEN',
+        `admin=${req.user?.uid || 'unknown'} fields=${forbiddenClientFields.join(',')}`
+      );
+      return res.status(400).json({
+        success: false,
+        code: 'CLIENT_EXTERNAL_STATUS_FORBIDDEN',
+        error: `Champ(s) externe(s) fourni(s) par le client interdit(s) (${forbiddenClientFields.join(', ')}). La vérification du statut est strictement serveur à serveur (S2S).`,
+      });
+    }
+
+    const { targetUid, idempotencyKey, resolution, providerReference, reason, manualRegularization } = body;
     if (!targetUid || typeof targetUid !== 'string' || !idempotencyKey || typeof idempotencyKey !== 'string') {
       return res.status(400).json({ success: false, error: 'targetUid et idempotencyKey requis.' });
     }
@@ -4270,6 +4364,8 @@ app.post('/api/admin/wallet/reconcile-payout', requireAdminPermission('finance.m
           statusAfter: result.statusAfter,
           restoredBalance: result.restoredBalance,
           providerReference: result.providerReference,
+          ...(result.providerStatus ? { providerStatus: result.providerStatus } : {}),
+          ...(result.providerStatusSource ? { providerStatusSource: result.providerStatusSource } : {}),
           ...(result.regularizedFromAnomaly
             ? {
                 regularizedFromAnomaly: true,
@@ -4286,6 +4382,8 @@ app.post('/api/admin/wallet/reconcile-payout', requireAdminPermission('finance.m
       statusAfter: result.statusAfter,
       restoredBalance: result.restoredBalance,
       providerReference: result.providerReference,
+      ...(result.providerStatus ? { providerStatus: result.providerStatus } : {}),
+      ...(result.providerStatusSource ? { providerStatusSource: result.providerStatusSource } : {}),
       ...(result.regularizedFromAnomaly
         ? {
             regularizedFromAnomaly: true,

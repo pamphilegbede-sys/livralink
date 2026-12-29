@@ -410,6 +410,18 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
   // Default S2S PSP HTTP mock matching order amounts & XOF currency
   serverMod.setPaymentHttpGetterForTests(async (url: string) => {
     const ref = decodeURIComponent(url.split('/').pop() || '');
+    if (ref === 'wave_unc_ref_1') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          id: 'wave_unc_ref_1',
+          status: 'failed',
+          amount: 2000,
+          currency: 'XOF',
+        }),
+      };
+    }
     if (ref === 'FEDA_TX_TAMPER_S2S') {
       return {
         ok: true,
@@ -1139,6 +1151,8 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
       balanceBefore: balBeforeUnc,
       balanceAfter: balBeforeUnc - 2000,
       status: 'uncertain',
+      providerMode: 'wave',
+      providerReference: 'wave_unc_ref_1',
       createdAt: Date.UTC(2025, 0, 1),
     });
     db.docs.set(`wallet_transactions/wtx_${uncDocId}`, {
@@ -1160,6 +1174,7 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
       data: {
         uid: 'courier_sec_1',
         payoutIdempotencyKey: uncKey,
+        providerReference: 'wave_unc_ref_1',
         amountFCFA: 2000,
         currency: 'XOF',
         status: 'failed',

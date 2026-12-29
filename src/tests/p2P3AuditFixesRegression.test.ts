@@ -271,6 +271,8 @@ test('NEW-09: Legacy payout fallback requires verifiable existence and historica
       amount: 2000,
       reservedAmount: 2000,
       status: 'processing',
+      providerMode: 'mtn_momo',
+      providerReference: '11111111-1111-4111-8111-111111110101',
       createdAt: nowMs - 60_000,
     },
     [`wallet_transactions/wtx_${recentDocId}`]: {
@@ -306,6 +308,8 @@ test('NEW-09: Legacy payout fallback requires verifiable existence and historica
       amount: 1200,
       reservedAmount: 1200,
       status: 'processing',
+      providerMode: 'wave',
+      providerReference: 'WAVE_HIST_P2P3_1',
       createdAt: DEFAULT_LEGACY_PAYOUT_CUTOFF_MS - 30 * 86_400_000,
     },
     [`wallet_transactions/wtx_${histDocId}`]: {
@@ -325,6 +329,8 @@ test('NEW-09: Legacy payout fallback requires verifiable existence and historica
       amount: 2500,
       reservedAmount: 2500,
       status: 'uncertain',
+      providerMode: 'mtn_momo',
+      providerReference: '11111111-1111-4111-8111-111111110102',
       createdAt: DEFAULT_LEGACY_PAYOUT_CUTOFF_MS - 45 * 86_400_000,
     },
     [`wallet_transactions/wtx_${frozenDocId}`]: {
@@ -337,7 +343,28 @@ test('NEW-09: Legacy payout fallback requires verifiable existence and historica
     'payout_user_locks/c_frozen': { uid: 'c_frozen', activeDocKeyId: frozenDocId, status: 'uncertain' },
   });
 
+  const prevBaseUrl = process.env.MOBILE_MONEY_API_BASE_URL;
+  const prevApiKey = process.env.MOBILE_MONEY_API_KEY;
+  process.env.MOBILE_MONEY_API_BASE_URL = 'https://sandbox.momodeveloper.mtn.com';
+  process.env.MOBILE_MONEY_API_KEY = 'test-momo-key';
+
   serverMod.setFirestoreAdminForTests(db as any);
+  serverMod.setPaymentHttpGetterForTests(async (url: string) => {
+    const isFrozen = url.includes('11111111-1111-4111-8111-111111110102');
+    const ref = isFrozen ? '11111111-1111-4111-8111-111111110102' : '11111111-1111-4111-8111-111111110101';
+    const amt = isFrozen ? 2500 : 2000;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        status: 'FAILED',
+        amount: String(amt),
+        currency: 'XOF',
+        financialTransactionId: ref,
+      }),
+      text: async () => JSON.stringify({ status: 'FAILED', amount: String(amt), currency: 'XOF' }),
+    } as any;
+  });
   serverMod.setTokenVerifierForTests(async (tok: string) => {
     if (tok === 'admin-tok') return { uid: 'admin_1', email: 'Pamphile.gbede@gmail.com', email_verified: true, admin: true };
     throw new Error('Unauthorized');
@@ -345,7 +372,12 @@ test('NEW-09: Legacy payout fallback requires verifiable existence and historica
 
   t.after(async () => {
     serverMod.setFirestoreAdminForTests(null);
+    serverMod.setPaymentHttpGetterForTests(null);
     serverMod.setTokenVerifierForTests(null);
+    if (prevBaseUrl === undefined) delete process.env.MOBILE_MONEY_API_BASE_URL;
+    else process.env.MOBILE_MONEY_API_BASE_URL = prevBaseUrl;
+    if (prevApiKey === undefined) delete process.env.MOBILE_MONEY_API_KEY;
+    else process.env.MOBILE_MONEY_API_KEY = prevApiKey;
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
@@ -354,17 +386,53 @@ test('NEW-09: Legacy payout fallback requires verifiable existence and historica
     return handleMobileMoneyWebhook(db as any, {
       rawBody: Buffer.from(raw),
       headers: { 'wave-signature': signWavePayload(WEBHOOK_SECRET, raw, nowSec) },
-      env: { NODE_ENV: 'production', PAYOUT_PROVIDER_MODE: 'wave', MOBILE_MONEY_WEBHOOK_SECRET: WEBHOOK_SECRET },
+      env: {
+        NODE_ENV: 'production',
+        PAYOUT_PROVIDER_MODE: 'wave',
+        MOBILE_MONEY_WEBHOOK_SECRET: WEBHOOK_SECRET,
+        MOBILE_MONEY_API_BASE_URL: 'https://api.wave.com',
+        MOBILE_MONEY_API_KEY: 'wave-p2p3-key',
+      },
+      httpGet: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          id: payload.data.providerReference,
+          status: payload.data.status,
+          amount: payload.data.amountFCFA,
+          currency: payload.data.currency,
+        }),
+        text: async () => JSON.stringify(payload.data),
+      }) as any,
       nowMs,
       onAnomaly: (type, details) => anomalies.push({ type, details }),
     });
   };
 
+  // Ensure c_recent and c_ambig fixtures have providerMode and providerReference for strict S2S lookup
+  db.docs.set(`payout_idempotency/${recentDocId}`, {
+    ...db.docs.get(`payout_idempotency/${recentDocId}`),
+    providerMode: 'wave',
+    providerReference: 'WAVE_REC_P2P3_1',
+  });
+  db.docs.set(`payout_idempotency/${ambigDocId}`, {
+    ...db.docs.get(`payout_idempotency/${ambigDocId}`),
+    providerMode: 'wave',
+    providerReference: 'WAVE_AMB_P2P3_1',
+  });
+
   // A. Recent payout without walletType -> blocked automatically, anomaly logged, walletBalanceFCFA untouched
   const recWh = await sendWh({
     eventId: 'evt_rec_1',
     event: 'payout.failed',
-    data: { uid: 'c_recent', payoutIdempotencyKey: recentKey, amountFCFA: 2000, currency: 'XOF', status: 'failed' },
+    data: {
+      uid: 'c_recent',
+      payoutIdempotencyKey: recentKey,
+      providerReference: 'WAVE_REC_P2P3_1',
+      amountFCFA: 2000,
+      currency: 'XOF',
+      status: 'failed',
+    },
   });
   assert.equal(recWh.ok, false);
   assert.equal(recWh.status, 409);
@@ -379,7 +447,14 @@ test('NEW-09: Legacy payout fallback requires verifiable existence and historica
   const ambWh = await sendWh({
     eventId: 'evt_amb_1',
     event: 'payout.succeeded',
-    data: { uid: 'c_ambig', payoutIdempotencyKey: ambigKey, amountFCFA: 1500, currency: 'XOF', status: 'succeeded' },
+    data: {
+      uid: 'c_ambig',
+      payoutIdempotencyKey: ambigKey,
+      providerReference: 'WAVE_AMB_P2P3_1',
+      amountFCFA: 1500,
+      currency: 'XOF',
+      status: 'succeeded',
+    },
   });
   assert.equal(ambWh.ok, false);
   assert.equal(ambWh.status, 409);
@@ -391,7 +466,14 @@ test('NEW-09: Legacy payout fallback requires verifiable existence and historica
   const histWh = await sendWh({
     eventId: 'evt_hist_1',
     event: 'payout.succeeded',
-    data: { uid: 'c_hist', payoutIdempotencyKey: histKey, amountFCFA: 1200, currency: 'XOF', status: 'succeeded' },
+    data: {
+      uid: 'c_hist',
+      payoutIdempotencyKey: histKey,
+      providerReference: 'WAVE_HIST_P2P3_1',
+      amountFCFA: 1200,
+      currency: 'XOF',
+      status: 'succeeded',
+    },
   });
   assert.equal(histWh.ok, true);
   assert.equal(histWh.payoutStatus, 'committed');

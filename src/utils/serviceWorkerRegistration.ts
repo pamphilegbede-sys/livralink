@@ -43,6 +43,18 @@ export const registerServiceWorkerWithWorkbox = async (): Promise<ServiceWorkerR
     return { isRegistered: false, wbInstance: null, registration: null };
   }
 
+  // Never register or keep a Service Worker active in Vite dev mode: stale SW caches
+  // or dev-sw interception can break dynamic ES module fetches (`/src/components/...`).
+  if (import.meta.env.DEV) {
+    try {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((r) => r.unregister().catch(() => false)));
+    } catch {
+      // Ignore cleanup errors
+    }
+    return { isRegistered: false, wbInstance: null, registration: null };
+  }
+
   try {
     const wb = new Workbox('/sw.js');
     activeWorkboxInstance = wb;

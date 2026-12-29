@@ -3,10 +3,13 @@ import type {
   PayoutProviderAdapter,
   PayoutProviderRequest,
   PayoutProviderResult,
+  PayoutStatusVerificationRequest,
+  PayoutStatusVerificationResult,
 } from './p0Security';
 import {
   buildMtnMomoDisbursementPlan,
   buildProviderVerifyRequestPlan,
+  deriveDeterministicUuidV4,
   buildSasPayCancelCheckoutSessionPlan,
   buildSasPayCheckoutSessionPlan,
   buildSasPayCheckoutSessionStatusPlan,
@@ -219,6 +222,8 @@ export function resolvePayoutProviderAdapter(
     if (mode === 'saspay') {
       return {
         outcome: 'failed',
+        providerMode: mode,
+        providerStatus: 'failed',
         isSimulatedProvider: false,
         error:
           'PAYOUT_REQUIRES_IP_WHITELIST: Les paiements sortants (PAYOUT) SasPay nécessitent une liste blanche IP marchand et ne sont pas activés automatiquement avec l’intégration PAYIN.',
@@ -229,6 +234,8 @@ export function resolvePayoutProviderAdapter(
     if (mode === 'kkiapay') {
       return {
         outcome: 'failed',
+        providerMode: mode,
+        providerStatus: 'failed',
         isSimulatedProvider: false,
         error:
           'PAYOUT_UNSUPPORTED_KKIAPAY: Les retraits directs automatisés Kkiapay ne sont pas activés (contrat public non confirmé).',
@@ -243,6 +250,8 @@ export function resolvePayoutProviderAdapter(
     ) {
       return {
         outcome: 'failed',
+        providerMode: mode,
+        providerStatus: 'failed',
         isSimulatedProvider: false,
         error:
           'WAVE_BENIN_UNSUPPORTED: Wave n’opère pas de portefeuilles locaux grand public au Bénin (+229).',
@@ -295,6 +304,14 @@ export function resolvePayoutProviderAdapter(
         if (plan.asyncAcceptedIsUncertain && response.status === 202) {
           return {
             outcome: 'uncertain',
+            providerMode: mode,
+            ...(plan.referenceId
+              ? {
+                  providerReference: plan.referenceId,
+                  providerRequestReference: plan.referenceId,
+                }
+              : {}),
+            providerStatus: 'pending',
             isSimulatedProvider: false,
             error: `Transfert ${mode} accepté en file asynchrone (HTTP 202, ref=${plan.referenceId}). Confirmation attendue via callback ou polling S2S.`,
           };
@@ -305,6 +322,9 @@ export function resolvePayoutProviderAdapter(
         if (!providerRef || isSimulatedProviderReference(providerRef)) {
           return {
             outcome: 'uncertain',
+            providerMode: mode,
+            ...(plan.referenceId ? { providerRequestReference: plan.referenceId } : {}),
+            providerStatus: parsed.payoutStatus === 'pending' ? 'pending' : 'unknown',
             isSimulatedProvider: false,
             error: `Réponse HTTP ${response.status} du PSP ${mode} sans référence transactionnelle réelle valide.`,
           };
@@ -312,7 +332,10 @@ export function resolvePayoutProviderAdapter(
         if (parsed.status === 'failed') {
           return {
             outcome: 'failed',
+            providerMode: mode,
             providerReference: providerRef,
+            ...(plan.referenceId ? { providerRequestReference: plan.referenceId } : {}),
+            providerStatus: 'failed',
             isSimulatedProvider: false,
             error: `Le PSP ${mode} a renvoyé un statut d'échec (${parsed.rawStatus || 'failed'}).`,
           };
@@ -320,14 +343,20 @@ export function resolvePayoutProviderAdapter(
         if (parsed.status !== 'paid') {
           return {
             outcome: 'uncertain',
+            providerMode: mode,
             providerReference: providerRef,
+            ...(plan.referenceId ? { providerRequestReference: plan.referenceId } : {}),
+            providerStatus: parsed.payoutStatus === 'pending' ? 'pending' : 'unknown',
             isSimulatedProvider: false,
-            error: `Paiement/retrait ${mode} en cours de traitement (${parsed.rawStatus || 'pending'}). Confirmation attendue via webhook ou vérification S2S.`,
+            error: `Paiement/retrait ${mode} non confirmé (${parsed.rawStatus || parsed.payoutStatus}). Confirmation attendue via webhook ou vérification S2S.`,
           };
         }
         return {
           outcome: 'succeeded',
+          providerMode: mode,
           providerReference: providerRef,
+          ...(plan.referenceId ? { providerRequestReference: plan.referenceId } : {}),
+          providerStatus: 'succeeded',
           isSimulatedProvider: false,
         };
       }
@@ -335,6 +364,9 @@ export function resolvePayoutProviderAdapter(
       if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
         return {
           outcome: 'failed',
+          providerMode: mode,
+          ...(plan.referenceId ? { providerRequestReference: plan.referenceId } : {}),
+          providerStatus: 'failed',
           isSimulatedProvider: false,
           error:
             typeof body?.error === 'string' && body.error.trim()
@@ -347,12 +379,28 @@ export function resolvePayoutProviderAdapter(
 
       return {
         outcome: 'uncertain',
+        providerMode: mode,
+        ...(plan.referenceId
+          ? {
+              providerReference: plan.referenceId,
+              providerRequestReference: plan.referenceId,
+            }
+          : {}),
+        providerStatus: 'unknown',
         isSimulatedProvider: false,
         error: `Réponse transitoire PSP ${mode} (HTTP ${response.status}).`,
       };
     } catch (err: any) {
       return {
         outcome: 'uncertain',
+        providerMode: mode,
+        ...(plan.referenceId
+          ? {
+              providerReference: plan.referenceId,
+              providerRequestReference: plan.referenceId,
+            }
+          : {}),
+        providerStatus: 'unknown',
         isSimulatedProvider: false,
         error: err?.message || `Délai dépassé ou erreur réseau vers le PSP ${mode}.`,
       };
@@ -641,17 +689,37 @@ export function verifyOfficialMobileMoneyWebhook(params: {
 
 export interface ServerTransactionVerificationResult {
   verified: boolean;
-  status?: 'paid' | 'pending' | 'failed';
+  status?: 'paid' | 'pending' | 'failed' | 'unknown';
+  payoutStatus?: 'succeeded' | 'failed' | 'pending' | 'unknown';
+  definitiveFailure?: boolean;
+  rawStatus?: string;
   amountFCFA?: number;
   currency?: string;
   orderDocId?: string;
   providerReference?: string;
+  beneficiaryPhone?: string;
+  providerMode?: string;
+  checkedAt?: number;
+  statusSource?: string;
+  httpStatus?: number;
+  code?: string;
   error?: string;
+}
+
+export function resolvePayoutRequestReference(
+  mode: string | undefined,
+  req: PayoutProviderRequest
+): string | undefined {
+  const normalized = String(mode || '').trim().toLowerCase();
+  if (normalized === 'mtn_momo') {
+    return deriveDeterministicUuidV4(`mtn_momo:${req.uid}:${req.idempotencyKey}`);
+  }
+  return undefined;
 }
 
 /**
  * Interroge directement l'API serveur du prestataire Mobile Money (S2S) pour vérifier
- * l'état réel, la devise et le montant exact d'une transaction avant confirmation.
+ * l'état réel, la devise et le montant exact d'une transaction ou d'un payout.
  */
 export async function verifyTransactionWithMobileMoneyApi(params: {
   mode: PayoutProviderMode | string;
@@ -673,10 +741,42 @@ export async function verifyTransactionWithMobileMoneyApi(params: {
     httpGet,
     httpPost,
   } = params;
+  const checkedAt = Date.now();
+  const normalizedMode = String(mode || '').trim().toLowerCase();
   const cleanRef = providerReference.trim();
+
+  if (resourceType === 'payout') {
+    const cap =
+      normalizedMode in MOBILE_MONEY_PROVIDER_CAPABILITIES
+        ? MOBILE_MONEY_PROVIDER_CAPABILITIES[
+            normalizedMode as Exclude<PayoutProviderMode, 'simulator'>
+          ]
+        : undefined;
+    if (!cap || !cap.supportsPayoutStatusLookup) {
+      return {
+        verified: false,
+        status: 'unknown',
+        payoutStatus: 'unknown',
+        definitiveFailure: false,
+        providerMode: normalizedMode,
+        checkedAt,
+        statusSource: 'psp_capability_guard',
+        code: 'PAYOUT_STATUS_LOOKUP_UNSUPPORTED',
+        error: `Le prestataire "${normalizedMode || 'inconnu'}" ne prend pas en charge la vérification S2S des payouts.`,
+      };
+    }
+  }
+
   if (!cleanRef || isSimulatedProviderReference(cleanRef)) {
     return {
       verified: false,
+      status: 'unknown',
+      payoutStatus: 'unknown',
+      definitiveFailure: false,
+      providerMode: normalizedMode,
+      checkedAt,
+      statusSource: 'psp_input_guard',
+      code: 'INVALID_PROVIDER_REFERENCE',
       error: 'Référence transactionnelle simulée ou invalide interdite.',
     };
   }
@@ -684,6 +784,13 @@ export async function verifyTransactionWithMobileMoneyApi(params: {
   if (!cleanBase || !apiKey.trim()) {
     return {
       verified: false,
+      status: 'unknown',
+      payoutStatus: 'unknown',
+      definitiveFailure: false,
+      providerMode: normalizedMode,
+      checkedAt,
+      statusSource: 'psp_config_guard',
+      code: 'PSP_CONFIG_MISSING',
       error: 'Configuration API PSP serveur manquante pour la vérification directe.',
     };
   }
@@ -691,20 +798,53 @@ export async function verifyTransactionWithMobileMoneyApi(params: {
   try {
     const parsedUrl = new URL(cleanBase);
     if (parsedUrl.protocol !== 'https:') {
-      return { verified: false, error: 'URL PSP HTTPS requise.' };
+      return {
+        verified: false,
+        status: 'unknown',
+        payoutStatus: 'unknown',
+        definitiveFailure: false,
+        providerMode: normalizedMode,
+        checkedAt,
+        statusSource: 'psp_config_guard',
+        error: 'URL PSP HTTPS requise.',
+      };
     }
   } catch {
-    return { verified: false, error: 'URL PSP invalide.' };
+    return {
+      verified: false,
+      status: 'unknown',
+      payoutStatus: 'unknown',
+      definitiveFailure: false,
+      providerMode: normalizedMode,
+      checkedAt,
+      statusSource: 'psp_config_guard',
+      error: 'URL PSP invalide.',
+    };
   }
 
-  const plan = buildProviderVerifyRequestPlan({
-    mode,
-    baseUrl: cleanBase,
-    apiKey,
-    providerReference: cleanRef,
-    resourceType,
-    env,
-  });
+  let plan;
+  try {
+    plan = buildProviderVerifyRequestPlan({
+      mode: normalizedMode,
+      baseUrl: cleanBase,
+      apiKey,
+      providerReference: cleanRef,
+      resourceType,
+      env,
+    });
+  } catch (err: any) {
+    return {
+      verified: false,
+      status: 'unknown',
+      payoutStatus: 'unknown',
+      definitiveFailure: false,
+      providerMode: normalizedMode,
+      checkedAt,
+      statusSource: 'psp_plan_guard',
+      code: err?.code || 'PAYOUT_STATUS_LOOKUP_UNSUPPORTED',
+      error: err?.message || 'Endpoint de vérification non pris en charge.',
+    };
+  }
 
   try {
     let response: { ok: boolean; status: number; json: () => Promise<any> };
@@ -728,27 +868,90 @@ export async function verifyTransactionWithMobileMoneyApi(params: {
     if (!response.ok) {
       return {
         verified: false,
+        status: 'unknown',
+        payoutStatus: 'unknown',
+        definitiveFailure: false,
+        providerMode: normalizedMode,
+        httpStatus: response.status,
+        checkedAt,
+        statusSource: 'psp_s2s_http_error',
+        code: response.status >= 500 ? 'PSP_HTTP_5XX' : 'PSP_HTTP_ERROR',
         error: `Vérification PSP directe refusée (HTTP ${response.status}).`,
       };
     }
 
     const body = await response.json().catch(() => ({}));
-    const parsed = extractProviderTransactionPayload(mode, body);
+    const parsed = extractProviderTransactionPayload(normalizedMode, body);
 
     return {
       verified: true,
       status: parsed.status,
+      payoutStatus: parsed.payoutStatus,
+      definitiveFailure: parsed.isDefinitiveFailure,
+      rawStatus: parsed.rawStatus,
       amountFCFA: parsed.amountFCFA,
       currency: parsed.currency,
       orderDocId: parsed.orderDocId,
       providerReference: parsed.providerReference || cleanRef,
+      beneficiaryPhone: parsed.beneficiaryPhone,
+      providerMode: normalizedMode,
+      httpStatus: response.status,
+      checkedAt,
+      statusSource: 'psp_s2s_api',
     };
   } catch (err: any) {
     return {
       verified: false,
+      status: 'unknown',
+      payoutStatus: 'unknown',
+      definitiveFailure: false,
+      providerMode: normalizedMode,
+      checkedAt,
+      statusSource: 'psp_s2s_network_error',
+      code: 'PSP_TIMEOUT_OR_NETWORK',
       error: err?.message || 'Erreur réseau lors de la vérification serveur auprès du PSP.',
     };
   }
+}
+
+export async function verifyPayoutStatusS2S(
+  req: PayoutStatusVerificationRequest,
+  options: {
+    env?: NodeJS.ProcessEnv;
+    httpGet?: MobileMoneyHttpGetter;
+    httpPost?: MobileMoneyHttpPoster;
+  } = {}
+): Promise<PayoutStatusVerificationResult> {
+  const env = options.env || process.env;
+  const baseUrl = (env.MOBILE_MONEY_API_BASE_URL || '').trim();
+  const apiKey = (env.MOBILE_MONEY_API_KEY || '').trim();
+  const s2s = await verifyTransactionWithMobileMoneyApi({
+    mode: req.providerMode,
+    baseUrl,
+    apiKey,
+    providerReference: req.providerReference,
+    resourceType: 'payout',
+    env,
+    httpGet: options.httpGet,
+    httpPost: options.httpPost,
+  });
+
+  return {
+    verified: s2s.verified,
+    providerMode: s2s.providerMode || req.providerMode,
+    providerReference: s2s.providerReference,
+    status: s2s.payoutStatus || 'unknown',
+    rawStatus: s2s.rawStatus,
+    definitiveFailure: s2s.definitiveFailure === true,
+    amountFCFA: s2s.amountFCFA,
+    currency: s2s.currency,
+    beneficiaryPhone: s2s.beneficiaryPhone,
+    checkedAt: s2s.checkedAt || Date.now(),
+    statusSource: s2s.statusSource || 'psp_s2s_api',
+    httpStatus: s2s.httpStatus,
+    code: s2s.code,
+    error: s2s.error,
+  };
 }
 
 // =========================================================================
@@ -983,7 +1186,7 @@ export async function createSasPayCheckoutSessionOnServer(params: {
 
 export interface SasPayS2sVerifyResult {
   verified: boolean;
-  status?: 'approved' | 'pending' | 'failed' | 'cancelled';
+  status?: 'approved' | 'pending' | 'failed' | 'cancelled' | 'unknown';
   rawStatus?: string;
   providerTransactionId?: string;
   providerReference?: string;
@@ -1043,14 +1246,16 @@ export async function verifySasPayPaymentS2S(params: {
     const body = await res.json().catch(() => ({}));
     const parsed = extractProviderTransactionPayload('saspay', body);
     const raw = (parsed.rawStatus || '').toLowerCase();
-    const mappedStatus: 'approved' | 'pending' | 'failed' | 'cancelled' =
+    const mappedStatus: 'approved' | 'pending' | 'failed' | 'cancelled' | 'unknown' =
       raw === 'success' || raw === 'successful' || raw === 'paid' || raw === 'completed' || raw === 'approved'
         ? 'approved'
         : raw === 'cancelled' || raw === 'canceled'
           ? 'cancelled'
           : raw === 'failed' || raw === 'declined' || raw === 'expired' || raw === 'reversed' || raw === 'rejected'
             ? 'failed'
-            : 'pending';
+            : raw === 'pending' || raw === 'processing' || raw === 'initiated' || raw === 'created' || raw === 'open'
+              ? 'pending'
+              : 'unknown';
 
     return {
       verified: true,

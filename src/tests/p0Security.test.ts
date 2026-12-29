@@ -487,6 +487,29 @@ test('P0-C Multi-Instance Wallet Payout Transactions, Concurrency, Provider Fail
     getSecretSalt: () => SHARED_HMAC_SECRET,
     now: () => currentNow,
     payoutProvider: (req) => mockProviderBehavior(req),
+    verifyPayoutStatus: async (req) => {
+      if (req.idempotencyKey === 'key_abandoned_1') {
+        return {
+          verified: true,
+          providerMode: req.providerMode,
+          providerReference: req.providerReference,
+          status: 'failed',
+          rawStatus: 'failed',
+          definitiveFailure: true,
+          amountFCFA: req.expectedAmountFCFA,
+          currency: 'XOF',
+          checkedAt: currentNow,
+          statusSource: 'psp_s2s_verified',
+        };
+      }
+      return {
+        verified: false,
+        providerMode: req.providerMode,
+        status: 'unknown',
+        checkedAt: currentNow,
+        statusSource: 'psp_s2s_error',
+      };
+    },
   });
 
   const seedSettledCourier = async (uid: string, amountFCFA: number) => {
@@ -795,6 +818,22 @@ test('P0-C Multi-Instance Wallet Payout Transactions, Concurrency, Provider Fail
     currentNow += 61_000;
     const pendingList = await instanceB.listPendingWalletPayouts(50);
     assert.ok(pendingList.some((p) => p.idempotencyKey === 'key_abandoned_1' && p.leaseExpired === true));
+
+    const reconWithoutS2sMeta = await instanceB.reconcileWalletPayout({
+      adminUid: 'admin_1',
+      adminEmail: 'Pamphile.gbede@gmail.com',
+      targetUid: 'courier_w5',
+      idempotencyKey: 'key_abandoned_1',
+      resolution: 'compensate_failed',
+      reason: 'Timeout confirmé non exécuté chez MoMo',
+    });
+    assert.equal(reconWithoutS2sMeta.ok, false);
+    if (!reconWithoutS2sMeta.ok) assert.equal(reconWithoutS2sMeta.code, 'PAYOUT_PROVIDER_UNKNOWN');
+
+    await sharedDb.collection('payout_idempotency').doc(idemDocId).update({
+      providerMode: 'mtn_momo',
+      providerReference: '11111111-1111-4111-8111-111111111111',
+    });
 
     const reconFail = await instanceB.reconcileWalletPayout({
       adminUid: 'admin_1',
