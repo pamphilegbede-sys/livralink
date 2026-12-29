@@ -30,13 +30,17 @@ import * as fs from 'fs';
 import {
   assertNonProductionEmulatorProjectId,
   DEMO_FIRESTORE_RULES_PROJECT_ID,
+  neutralizeEmulatorProductionCredentials,
   parseLocalEmulatorHost,
+  resolveAndValidateEmulatorProjectIdFromEnv,
 } from './src/server/emulatorGuard';
 
 let testEnv: RulesTestEnvironment;
 
 const PROJECT_ID = assertNonProductionEmulatorProjectId(DEMO_FIRESTORE_RULES_PROJECT_ID, {
-  expectedProjectId: 'ai-studio-livralink-security-test',
+  expectedProjectId: 'demo-livralink-security-test',
+  requireDemoPrefix: true,
+  requireAllowlisted: true,
   context: 'firestore.rules.test.ts',
 });
 
@@ -45,18 +49,14 @@ const FIRESTORE_EMU = parseLocalEmulatorHost(
   'FIRESTORE_EMULATOR_HOST',
   process.env.FIRESTORE_EMULATOR_HOST
 );
-if ((process.env.GCLOUD_PROJECT || '').trim()) {
-  assertNonProductionEmulatorProjectId(process.env.GCLOUD_PROJECT, {
-    expectedProjectId: PROJECT_ID,
-    context: 'GCLOUD_PROJECT',
-  });
-}
-if ((process.env.FIREBASE_PROJECT_ID || '').trim()) {
-  assertNonProductionEmulatorProjectId(process.env.FIREBASE_PROJECT_ID, {
-    expectedProjectId: PROJECT_ID,
-    context: 'FIREBASE_PROJECT_ID',
-  });
-}
+resolveAndValidateEmulatorProjectIdFromEnv(process.env, {
+  expectedProjectId: PROJECT_ID,
+  allowEmpty: true,
+});
+neutralizeEmulatorProductionCredentials(process.env);
+process.env.GCLOUD_PROJECT = PROJECT_ID;
+process.env.FIREBASE_PROJECT_ID = PROJECT_ID;
+process.env.GOOGLE_CLOUD_PROJECT = PROJECT_ID;
 
 describe('LivraLink Complete Security Rules Test Suite', () => {
   before(async () => {

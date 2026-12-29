@@ -16,6 +16,7 @@ import {
 } from './src/server/p0Security';
 import {
   FirebaseAppletFileConfig,
+  neutralizeEmulatorProductionCredentials,
   resolveFirebaseAdminConfig,
 } from './src/server/emulatorGuard';
 import { reconcileDeliveryTimeline } from './src/utils/deliveryStatusSync';
@@ -666,15 +667,23 @@ if (shouldInitializeFirebaseAdmin) {
   configuredDatabaseId = resolvedAdminConfig.databaseId;
   configuredStorageBucket = resolvedAdminConfig.storageBucket;
 
+  if (resolvedAdminConfig.emulator.active) {
+    const removedCredKeys = neutralizeEmulatorProductionCredentials(process.env);
+    if (removedCredKeys.length > 0) {
+      console.warn(
+        `[FIREBASE-ADMIN] Mode émulateur isolé actif : variables neutralisées (${removedCredKeys.join(', ')}).`
+      );
+    }
+    process.env.FIREBASE_PROJECT_ID = projectId;
+    process.env.GCLOUD_PROJECT = projectId;
+    process.env.GOOGLE_CLOUD_PROJECT = projectId;
+    process.env.FIREBASE_STORAGE_BUCKET = configuredStorageBucket;
+  }
+
   try {
     const existingApps = getApps();
     if (existingApps.length === 0) {
       if (resolvedAdminConfig.emulator.active) {
-        if (hasExplicitServiceAccountJson) {
-          console.warn(
-            '[FIREBASE-ADMIN] Mode émulateur isolé actif : FIREBASE_SERVICE_ACCOUNT_KEY ignoré volontairement.'
-          );
-        }
         firebaseAdminApp = initializeApp({
           projectId,
           storageBucket: configuredStorageBucket,
@@ -717,6 +726,11 @@ if (shouldInitializeFirebaseAdmin) {
       console.log(`[FIREBASE-ADMIN] Firestore Admin DB (${configuredDatabaseId}) disponible pour historisation centralisée.`);
     }
   } catch (adminInitErr: any) {
+    if (resolvedAdminConfig.emulator.active) {
+      throw new Error(
+        `[EMULATOR-ISOLATION] Échec d'initialisation Firebase Admin en mode émulateur: ${adminInitErr?.message || String(adminInitErr)}`
+      );
+    }
     console.warn('[FIREBASE-ADMIN] Note d\'initialisation:', adminInitErr?.message);
   }
 }

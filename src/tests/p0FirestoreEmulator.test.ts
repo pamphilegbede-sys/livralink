@@ -29,11 +29,15 @@ import {
   DEMO_P0_EMULATOR_PROJECT_ID,
   DEMO_P0_STORAGE_BUCKET,
   NAMED_FIRESTORE_DATABASE_ID,
+  neutralizeEmulatorProductionCredentials,
+  resolveAndValidateEmulatorProjectIdFromEnv,
+  validateActiveFirebaseEmulatorHosts,
 } from '../server/emulatorGuard';
 
 const PROJECT_ID = assertNonProductionEmulatorProjectId(DEMO_P0_EMULATOR_PROJECT_ID, {
   expectedProjectId: 'demo-livralink-p0-test',
   requireDemoPrefix: true,
+  requireAllowlisted: true,
   context: 'p0FirestoreEmulator.test.ts',
 });
 const NAMED_DB_ID = NAMED_FIRESTORE_DATABASE_ID;
@@ -53,29 +57,16 @@ const STORAGE_EMU = (process.env.FIREBASE_STORAGE_EMULATOR_HOST || '').trim()
   ? assertLocalEmulatorHost('FIREBASE_STORAGE_EMULATOR_HOST', process.env.FIREBASE_STORAGE_EMULATOR_HOST)
   : undefined;
 
-if ((process.env.GCLOUD_PROJECT || '').trim()) {
-  assertNonProductionEmulatorProjectId(process.env.GCLOUD_PROJECT, {
-    expectedProjectId: PROJECT_ID,
-    requireDemoPrefix: true,
-    context: 'GCLOUD_PROJECT',
-  });
-}
-if ((process.env.FIREBASE_PROJECT_ID || '').trim()) {
-  assertNonProductionEmulatorProjectId(process.env.FIREBASE_PROJECT_ID, {
-    expectedProjectId: PROJECT_ID,
-    requireDemoPrefix: true,
-    context: 'FIREBASE_PROJECT_ID',
-  });
-}
-
-delete process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
-delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
-delete process.env.GCLOUD_STORAGE_BUCKET;
-delete process.env.VITE_FIREBASE_STORAGE_BUCKET;
+resolveAndValidateEmulatorProjectIdFromEnv(process.env, {
+  expectedProjectId: PROJECT_ID,
+  allowEmpty: true,
+});
+neutralizeEmulatorProductionCredentials(process.env);
 process.env.FIRESTORE_EMULATOR_HOST = FIRESTORE_EMU;
 process.env.FIREBASE_AUTH_EMULATOR_HOST = AUTH_EMU;
 process.env.FIREBASE_PROJECT_ID = PROJECT_ID;
 process.env.GCLOUD_PROJECT = PROJECT_ID;
+process.env.GOOGLE_CLOUD_PROJECT = PROJECT_ID;
 process.env.FIREBASE_DATABASE_ID = NAMED_DB_ID;
 process.env.FIRESTORE_DATABASE_ID = NAMED_DB_ID;
 process.env.FIREBASE_STORAGE_BUCKET = STORAGE_BUCKET;
@@ -281,16 +272,14 @@ async function spawnServerInstance(params: {
   }
   childEnv.FIREBASE_PROJECT_ID = PROJECT_ID;
   childEnv.GCLOUD_PROJECT = PROJECT_ID;
+  childEnv.GOOGLE_CLOUD_PROJECT = PROJECT_ID;
   childEnv.FIREBASE_DATABASE_ID = NAMED_DB_ID;
   childEnv.FIRESTORE_DATABASE_ID = NAMED_DB_ID;
   childEnv.FIREBASE_STORAGE_BUCKET = STORAGE_BUCKET;
   childEnv.NODE_ENV = 'production';
   childEnv.DISABLE_VITE_MIDDLEWARE = 'true';
   childEnv.PORT = String(params.port);
-  delete childEnv.FIREBASE_SERVICE_ACCOUNT_KEY;
-  delete childEnv.GOOGLE_APPLICATION_CREDENTIALS;
-  delete childEnv.GCLOUD_STORAGE_BUCKET;
-  delete childEnv.VITE_FIREBASE_STORAGE_BUCKET;
+  neutralizeEmulatorProductionCredentials(childEnv);
   delete childEnv.DEFAULT_APP_PORT;
   delete childEnv.OTP_SECRET_SALT;
   delete childEnv.POD_OTP_HMAC_SECRET;
@@ -302,6 +291,16 @@ async function spawnServerInstance(params: {
       childEnv[k] = v;
     }
   }
+
+  // Re-enforce strict isolation after envOverrides so no override can leak prod IDs, remote hosts, or credentials.
+  const childEmu = validateActiveFirebaseEmulatorHosts(childEnv);
+  if (!childEmu.firestoreHost || !childEmu.authHost) {
+    throw new Error(
+      '[EMULATOR-ISOLATION] spawnServerInstance exige FIRESTORE_EMULATOR_HOST et FIREBASE_AUTH_EMULATOR_HOST loopback.'
+    );
+  }
+  resolveAndValidateEmulatorProjectIdFromEnv(childEnv, { expectedProjectId: PROJECT_ID });
+  neutralizeEmulatorProductionCredentials(childEnv);
 
   const proc: ChildProcess = spawn(
     process.execPath,
