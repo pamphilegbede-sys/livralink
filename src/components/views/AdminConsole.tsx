@@ -682,32 +682,36 @@ export const AdminConsole: React.FC = () => {
           resolution,
           reason:
             resolution === 'confirm_succeeded'
-              ? 'Confirmation manuelle admin depuis Console Admin'
-              : 'Compensation/remboursement admin suite à échec opérateur',
+              ? 'Demande de vérification S2S du succès depuis Console Admin'
+              : 'Demande de vérification S2S d’échec et compensation depuis Console Admin',
         }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        showToast(data?.error || 'Échec de réconciliation du retrait.', 'error');
+        showToast(
+          data?.error ||
+            'Vérification S2S refusée ou non concluante : le retrait reste verrouillé en état incertain.',
+          'error'
+        );
       } else {
         showToast(
           resolution === 'confirm_succeeded'
-            ? `Retrait ${item.idempotencyKey} confirmé comme payé.`
-            : `Retrait ${item.idempotencyKey} remboursé sur le solde du livreur.`,
+            ? `Retrait ${item.idempotencyKey} confirmé payé après vérification S2S du prestataire.`
+            : `Retrait ${item.idempotencyKey} compensé sur le solde après échec définitif confirmé par S2S.`,
           'success'
         );
         await loadPendingPayouts();
         await refreshAdminData(true);
       }
     } catch {
-      showToast('Erreur réseau lors de la réconciliation.', 'error');
+      showToast('Erreur réseau lors de la vérification S2S du retrait.', 'error');
     } finally {
       setReconcilingPayoutKey(null);
     }
   };
 
   useEffect(() => {
-    if (activeViewTab === 'couriers' && isAdminAuthenticated) {
+    if ((activeViewTab === 'couriers' || activeViewTab === 'finance') && isAdminAuthenticated) {
       void loadPendingPayouts();
     }
     if (activeViewTab === 'kyc' && isAdminAuthenticated) {
@@ -2758,7 +2762,7 @@ export const AdminConsole: React.FC = () => {
                   <div className="flex items-center gap-2">
                     <Wallet className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                     <h3 className="font-bold text-xs text-slate-900 dark:text-white uppercase tracking-wider">
-                      Réconciliation Retraits en Attente / Incertains ({pendingPayouts.length})
+                      Vérification S2S Retraits en Attente / Incertains ({pendingPayouts.length})
                     </h3>
                   </div>
                   <button
@@ -2772,6 +2776,10 @@ export const AdminConsole: React.FC = () => {
                   </button>
                 </div>
 
+                <div className="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-800/60 text-[11px] text-indigo-950 dark:text-indigo-200 leading-relaxed">
+                  Chaque action interroge obligatoirement l’API du prestataire (S2S). Une confirmation de succès exige une preuve S2S concordante (prestataire, référence externe, montant exact et devise XOF) : l’administrateur ne peut pas forcer un statut payé. En cas d’erreur, de statut en attente ou de prestataire non vérifiable, le retrait reste verrouillé en état incertain.
+                </div>
+
                 {pendingPayouts.length === 0 ? (
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     Aucun retrait bloqué en statut « processing » ou « uncertain ».
@@ -2781,6 +2789,8 @@ export const AdminConsole: React.FC = () => {
                     {pendingPayouts.map((item) => {
                       const key = String(item.idempotencyKey || '');
                       const busy = reconcilingPayoutKey === key;
+                      const refLabel = item.providerReference || item.providerRequestReference || 'absente';
+                      const providerLabel = item.providerMode || 'inconnu';
                       return (
                         <div key={key} className="p-3 bg-slate-50 dark:bg-slate-800/70 rounded-xl border border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                           <div className="space-y-0.5 min-w-0">
@@ -2796,23 +2806,28 @@ export const AdminConsole: React.FC = () => {
                             <p className="text-[11px] text-slate-500 dark:text-slate-400">
                               UID: <span className="font-mono">{item.uid || item.userId}</span> • Montant: <strong className="text-slate-900 dark:text-slate-200">{Number(item.amount || 0).toLocaleString('fr-FR')} FCFA</strong>
                             </p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                              PSP: <span className="font-mono">{providerLabel}</span> • Réf. externe: <span className="font-mono">{refLabel}</span>
+                            </p>
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
                             <button
                               type="button"
                               disabled={busy}
+                              title="Interroge le prestataire via S2S et finalise uniquement si le succès est officiellement vérifié"
                               onClick={() => void handleReconcilePayout(item, 'confirm_succeeded')}
                               className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11px] font-bold cursor-pointer"
                             >
-                              Confirmer payé
+                              Vérifier &amp; confirmer (S2S)
                             </button>
                             <button
                               type="button"
                               disabled={busy}
+                              title="Interroge le prestataire via S2S et rembourse uniquement sur échec définitif confirmé"
                               onClick={() => void handleReconcilePayout(item, 'compensate_failed')}
                               className="px-2.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-[11px] font-bold cursor-pointer"
                             >
-                              Rembourser solde
+                              Vérifier échec &amp; rembourser
                             </button>
                           </div>
                         </div>

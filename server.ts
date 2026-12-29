@@ -4293,6 +4293,7 @@ app.post('/api/admin/wallet/reconcile-payout', requireAdminPermission('finance.m
       'definitiveFailure',
       'skipVerification',
       'verified',
+      'providerReference',
     ].filter((field) => Object.prototype.hasOwnProperty.call(body, field) && body[field] !== undefined);
 
     if (forbiddenClientFields.length > 0) {
@@ -4304,11 +4305,11 @@ app.post('/api/admin/wallet/reconcile-payout', requireAdminPermission('finance.m
       return res.status(400).json({
         success: false,
         code: 'CLIENT_EXTERNAL_STATUS_FORBIDDEN',
-        error: `Champ(s) externe(s) fourni(s) par le client interdit(s) (${forbiddenClientFields.join(', ')}). La vérification du statut est strictement serveur à serveur (S2S).`,
+        error: `Champ(s) externe(s) fourni(s) par le client interdit(s) (${forbiddenClientFields.join(', ')}). La vérification du statut et la référence PSP sont strictement serveur à serveur (S2S).`,
       });
     }
 
-    const { targetUid, idempotencyKey, resolution, providerReference, reason, manualRegularization } = body;
+    const { targetUid, idempotencyKey, resolution, reason, manualRegularization } = body;
     if (!targetUid || typeof targetUid !== 'string' || !idempotencyKey || typeof idempotencyKey !== 'string') {
       return res.status(400).json({ success: false, error: 'targetUid et idempotencyKey requis.' });
     }
@@ -4333,7 +4334,6 @@ app.post('/api/admin/wallet/reconcile-payout', requireAdminPermission('finance.m
       targetUid: targetUid.trim(),
       idempotencyKey: idempotencyKey.trim(),
       resolution,
-      providerReference: typeof providerReference === 'string' ? providerReference : undefined,
       reason: typeof reason === 'string' ? reason : undefined,
       ...(parsedManualReg ? { manualRegularization: parsedManualReg } : {}),
     });

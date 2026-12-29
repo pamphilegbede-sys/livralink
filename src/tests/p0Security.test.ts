@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
 process.env.NODE_ENV = 'test';
 import {
   createP0SecurityService,
+  getPayoutIdempotencyDocId,
   P0CollectionRef,
   P0DocumentRef,
   P0DocumentSnapshot,
@@ -502,6 +503,20 @@ test('P0-C Multi-Instance Wallet Payout Transactions, Concurrency, Provider Fail
           statusSource: 'psp_s2s_verified',
         };
       }
+      if (req.idempotencyKey === 'key_provider_uncertain') {
+        return {
+          verified: true,
+          providerMode: req.providerMode,
+          providerReference: req.providerReference,
+          status: 'succeeded',
+          rawStatus: 'SUCCESSFUL',
+          definitiveFailure: false,
+          amountFCFA: req.expectedAmountFCFA,
+          currency: 'XOF',
+          checkedAt: currentNow,
+          statusSource: 'psp_s2s_verified',
+        };
+      }
       return {
         verified: false,
         providerMode: req.providerMode,
@@ -689,17 +704,41 @@ test('P0-C Multi-Instance Wallet Payout Transactions, Concurrency, Provider Fail
       assert.equal(cBlockedRetry.code, 'UNCERTAIN_REQUIRES_STATUS_CHECK');
     }
 
-    // Explicit administrative reconciliation confirms success ONCE (balance stays 7000!)
-    const reconciled = await instanceB.reconcileWalletPayout({
+    // F-04: Admin cannot confirm_succeeded without stored S2S metadata & S2S verification (even if supplying a client providerReference)
+    const blockedUnverifiedConfirm = await instanceB.reconcileWalletPayout({
       adminUid: 'admin_test_1',
       targetUid: 'courier_w3',
       idempotencyKey: 'key_provider_uncertain',
       resolution: 'confirm_succeeded',
       providerReference: 'MOMO_RECOVERED_999',
       adminEmail: 'admin@livralink.bj',
-      reason: 'Confirmation manuelle PSP après timeout',
+      reason: 'Tentative sans vérification S2S',
+    });
+    assert.equal(blockedUnverifiedConfirm.ok, false);
+    if (!blockedUnverifiedConfirm.ok) {
+      assert.equal(blockedUnverifiedConfirm.status, 409);
+      assert.equal(blockedUnverifiedConfirm.code, 'PAYOUT_PROVIDER_UNKNOWN');
+    }
+
+    const uncertainDocId = getPayoutIdempotencyDocId('courier_w3', 'key_provider_uncertain');
+    await sharedDb.collection('payout_idempotency').doc(uncertainDocId).update({
+      providerMode: 'mtn_momo',
+      providerReference: '11111111-2222-4333-8444-999999999999',
+    });
+
+    // Verified S2S administrative reconciliation confirms success ONCE (balance stays 7000!)
+    const reconciled = await instanceB.reconcileWalletPayout({
+      adminUid: 'admin_test_1',
+      targetUid: 'courier_w3',
+      idempotencyKey: 'key_provider_uncertain',
+      resolution: 'confirm_succeeded',
+      adminEmail: 'admin@livralink.bj',
+      reason: 'Confirmation S2S PSP après timeout',
     });
     assert.equal(reconciled.ok, true);
+    if (reconciled.ok) {
+      assert.equal(reconciled.providerReference, '11111111-2222-4333-8444-999999999999');
+    }
     const finalBal = (await sharedDb.collection('users').doc('courier_w3').get()).data()?.courierWalletBalanceFCFA;
     assert.equal(finalBal, 7000);
   });

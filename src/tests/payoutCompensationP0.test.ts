@@ -999,6 +999,20 @@ test('Phase 1 P0 HTTP: reconcile-payout blocks client-supplied external status a
   assert.equal(clientRes.status, 400);
   assert.equal((await clientRes.json()).code, 'CLIENT_EXTERNAL_STATUS_FORBIDDEN');
 
+  // Client-supplied providerReference is also strictly forbidden on confirm_succeeded
+  const clientRefRes = await fetch(`${baseUrl}/api/admin/wallet/reconcile-payout`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer admin-tok' },
+    body: JSON.stringify({
+      targetUid: 'c_1',
+      idempotencyKey: 'k_1',
+      resolution: 'confirm_succeeded',
+      providerReference: 'ADMIN_RECON_SPOOF_123',
+    }),
+  });
+  assert.equal(clientRefRes.status, 400);
+  assert.equal((await clientRefRes.json()).code, 'CLIENT_EXTERNAL_STATUS_FORBIDDEN');
+
   // Non-admin blocked from reading financial_anomalies
   const userAnomRes = await fetch(`${baseUrl}/api/admin/finance/anomalies`, {
     headers: { Authorization: 'Bearer user-tok' },
@@ -1772,4 +1786,571 @@ test('Phase 1B (9-14): Mutations inter-phases, concurrence réelle OCC/webhook, 
     assert.equal(dbPreRev.docs.get('users/c_prerev')?.courierWalletBalanceFCFA, 10000);
   });
 });
+
+test('Phase F-04 (1-17): confirm_succeeded exige vérification S2S stricte, anti-course et zéro ADMIN_RECON', async (t) => {
+  const nowMs = Date.UTC(2026, 11, 29, 15, 0, 0);
+
+  await t.test('1 & 17. Payout confirmé par S2S réel (HTTP mock MTN MoMo & Wave) est réconcilié et garde soldes/ledger cohérents', async () => {
+    const db = new InMemoryTransactionalDb();
+    const momoRef = '11111111-3333-4444-8555-666666666666';
+    const docId = seedUncertainPayout(db, {
+      uid: 'c_f04_ok',
+      key: 'k_f04_ok',
+      amount: 5000,
+      courierBalance: 10000,
+      legacyBalance: 777,
+      providerMode: 'mtn_momo',
+      providerReference: momoRef,
+      payoutPhone: '+2290197000001',
+      nowMs,
+    });
+    // Seed vendor balance too to ensure strict compartment isolation
+    const uDoc = db.docs.get('users/c_f04_ok')!;
+    uDoc.vendorWalletBalanceFCFA = 4500;
+
+    let calledUrl = '';
+    const svc = createP0SecurityService(db, {
+      getSecretSalt: () => HMAC_SECRET,
+      now: () => nowMs,
+      verifyPayoutStatus: (req) =>
+        verifyPayoutStatusS2S(req, {
+          env: {
+            NODE_ENV: 'production',
+            PAYOUT_PROVIDER_MODE: 'mtn_momo',
+            MOBILE_MONEY_API_BASE_URL: 'https://momoapi.momo.africa',
+            MOBILE_MONEY_API_KEY: 'momo-token',
+            MTN_MOMO_SUBSCRIPTION_KEY: 'momo-sub',
+            MTN_MOMO_TARGET_ENVIRONMENT: 'mtnbenin',
+          },
+          httpGet: async (url) => {
+            calledUrl = url;
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                amount: '5000',
+                currency: 'XOF',
+                externalId: 'k_f04_ok',
+                payee: { partyIdType: 'MSISDN', partyId: '2290197000001' },
+                status: 'SUCCESSFUL',
+              }),
+            };
+          },
+        }),
+    });
+
+    const res = await svc.reconcileWalletPayout({
+      adminUid: 'admin_f04',
+      adminEmail: 'admin@livralink.bj',
+      targetUid: 'c_f04_ok',
+      idempotencyKey: 'k_f04_ok',
+      resolution: 'confirm_succeeded',
+      reason: 'Vérification S2S suite au timeout MTN MoMo',
+    });
+
+    assert.equal(calledUrl, `https://momoapi.momo.africa/disbursement/v1_0/transfer/${momoRef}`);
+    assert.equal(res.ok, true);
+    if (res.ok) {
+      assert.equal(res.statusAfter, 'committed');
+      assert.equal(res.providerReference, momoRef);
+      assert.equal(res.providerStatus, 'succeeded');
+      assert.equal(res.providerStatusSource, 'psp_s2s_api');
+    }
+    assert.equal(db.docs.get(`${COLLECTIONS.PAYOUT_IDEMPOTENCY}/${docId}`)?.status, 'committed');
+    assert.equal(db.docs.get(`${COLLECTIONS.PAYOUT_IDEMPOTENCY}/${docId}`)?.providerReference, momoRef);
+    assert.equal(db.docs.get(`courier_wallet_transactions/wtx_${docId}`)?.status, 'committed');
+    assert.equal(db.docs.get(`courier_wallet_transactions/wtx_${docId}`)?.providerReference, momoRef);
+    assert.equal(db.docs.get(`courier_wallet_transactions/wrev_${docId}`), undefined);
+    assert.equal(db.docs.get(`${COLLECTIONS.PAYOUT_USER_LOCKS}/c_f04_ok`), undefined);
+    assert.equal(db.docs.get('users/c_f04_ok')?.courierWalletBalanceFCFA, 10000);
+    assert.equal(db.docs.get('users/c_f04_ok')?.vendorWalletBalanceFCFA, 4500);
+    assert.equal(db.docs.get('users/c_f04_ok')?.walletBalanceFCFA, 777);
+  });
+
+  const runRejectedConfirm = async (
+    label: string,
+    opts: {
+      setup?: (db: InMemoryTransactionalDb, docId: string) => void;
+      verifier?: PayoutStatusVerifier;
+      verifierNull?: boolean;
+      expectedStatus: number;
+      expectedCode: string;
+      expectAnomalyPrefix?: string;
+      providerMode?: string;
+      providerReference?: string;
+      payoutPhone?: string;
+      status?: 'uncertain' | 'processing' | 'committed' | 'failed';
+      clientProviderReference?: string;
+    }
+  ) => {
+    await t.test(label, async () => {
+      const db = new InMemoryTransactionalDb();
+      const docId = seedUncertainPayout(db, {
+        uid: 'c_f04_neg',
+        key: 'k_f04_neg',
+        amount: 5000,
+        courierBalance: 10000,
+        legacyBalance: 777,
+        status: opts.status ?? 'uncertain',
+        providerMode: opts.providerMode !== undefined ? opts.providerMode : 'mtn_momo',
+        providerReference:
+          opts.providerReference !== undefined ? opts.providerReference : '22222222-3333-4444-8555-777777777777',
+        payoutPhone: opts.payoutPhone ?? '+2290197000001',
+        nowMs,
+      });
+      if (opts.setup) opts.setup(db, docId);
+
+      const svc = createP0SecurityService(db, {
+        getSecretSalt: () => HMAC_SECRET,
+        now: () => nowMs,
+        ...(opts.verifierNull ? {} : { verifyPayoutStatus: opts.verifier }),
+      });
+
+      const res = await svc.reconcileWalletPayout({
+        adminUid: 'admin_f04',
+        targetUid: 'c_f04_neg',
+        idempotencyKey: 'k_f04_neg',
+        resolution: 'confirm_succeeded',
+        ...(opts.clientProviderReference ? { providerReference: opts.clientProviderReference } : {}),
+        reason: 'Tentative confirmation',
+      });
+
+      assert.equal(res.ok, false);
+      if (!res.ok) {
+        assert.equal(res.status, opts.expectedStatus);
+        assert.equal(res.code, opts.expectedCode);
+      }
+      assert.equal(db.docs.get('users/c_f04_neg')?.courierWalletBalanceFCFA, 10000);
+      assert.equal(db.docs.get('users/c_f04_neg')?.walletBalanceFCFA, 777);
+      assert.equal(db.docs.get(`courier_wallet_transactions/wtx_${docId}`)?.status, opts.status ?? 'uncertain');
+      if (opts.status === 'failed') {
+        assert.equal(db.docs.get(`courier_wallet_transactions/wrev_${docId}`)?.status, 'committed');
+      } else {
+        assert.equal(db.docs.get(`courier_wallet_transactions/wrev_${docId}`), undefined);
+      }
+      if ((opts.status ?? 'uncertain') === 'uncertain') {
+        assert.ok(db.docs.get(`${COLLECTIONS.PAYOUT_USER_LOCKS}/c_f04_neg`));
+        assert.equal(db.docs.get(`${COLLECTIONS.PAYOUT_IDEMPOTENCY}/${docId}`)?.status, 'uncertain');
+      }
+      if (opts.expectAnomalyPrefix) {
+        const hasAnom = Array.from(db.docs.keys()).some((k) =>
+          k.startsWith(`${COLLECTIONS.FINANCIAL_ANOMALIES}/${opts.expectAnomalyPrefix}`)
+        );
+        assert.equal(hasAnom, true, `Expected anomaly starting with ${opts.expectAnomalyPrefix}`);
+      }
+    });
+  };
+
+  await runRejectedConfirm('2a. Réponse HTTP 200 avec statut pending est refusée', {
+    verifier: (req) =>
+      verifyPayoutStatusS2S(req, {
+        env: {
+          NODE_ENV: 'production',
+          MOBILE_MONEY_API_BASE_URL: 'https://momoapi.momo.africa',
+          MOBILE_MONEY_API_KEY: 'momo-token',
+          MTN_MOMO_SUBSCRIPTION_KEY: 'momo-sub',
+        },
+        httpGet: async () => ({
+          ok: true,
+          status: 200,
+          json: async () => ({ status: 'PENDING', amount: '5000', currency: 'XOF' }),
+        }),
+      }),
+    expectedStatus: 409,
+    expectedCode: 'PAYOUT_STILL_PENDING',
+  });
+
+  await runRejectedConfirm('2b. Réponse HTTP 200 avec statut unknown/vide est refusée', {
+    verifier: (req) =>
+      verifyPayoutStatusS2S(req, {
+        env: {
+          NODE_ENV: 'production',
+          MOBILE_MONEY_API_BASE_URL: 'https://momoapi.momo.africa',
+          MOBILE_MONEY_API_KEY: 'momo-token',
+          MTN_MOMO_SUBSCRIPTION_KEY: 'momo-sub',
+        },
+        httpGet: async () => ({
+          ok: true,
+          status: 200,
+          json: async () => ({ message: 'ok' }),
+        }),
+      }),
+    expectedStatus: 409,
+    expectedCode: 'EXTERNAL_STATUS_UNKNOWN',
+  });
+
+  await runRejectedConfirm('3. Statut failed est refusé pour confirm_succeeded + anomalie', {
+    verifier: (req) =>
+      verifyPayoutStatusS2S(req, {
+        env: {
+          NODE_ENV: 'production',
+          MOBILE_MONEY_API_BASE_URL: 'https://momoapi.momo.africa',
+          MOBILE_MONEY_API_KEY: 'momo-token',
+          MTN_MOMO_SUBSCRIPTION_KEY: 'momo-sub',
+        },
+        httpGet: async () => ({
+          ok: true,
+          status: 200,
+          json: async () => ({ status: 'FAILED', amount: '5000', currency: 'XOF' }),
+        }),
+      }),
+    expectedStatus: 409,
+    expectedCode: 'PAYOUT_FAILED_EXTERNAL',
+    expectAnomalyPrefix: 'anom_payout_s2s_conflict_',
+  });
+
+  await runRejectedConfirm('4. Référence externe incorrecte est refusée + anomalie', {
+    verifier: async (req) => ({
+      verified: true,
+      providerMode: req.providerMode,
+      providerReference: 'WRONG-REF-999',
+      status: 'succeeded',
+      amountFCFA: 5000,
+      currency: 'XOF',
+      checkedAt: nowMs,
+      statusSource: 'psp_s2s_verified',
+    }),
+    expectedStatus: 422,
+    expectedCode: 'PAYOUT_S2S_REFERENCE_MISMATCH',
+    expectAnomalyPrefix: 'anom_payout_s2s_mismatch_',
+  });
+
+  await runRejectedConfirm('5. Montant incorrect est refusé + anomalie', {
+    verifier: async (req) => ({
+      verified: true,
+      providerMode: req.providerMode,
+      providerReference: req.providerReference,
+      status: 'succeeded',
+      amountFCFA: 4500,
+      currency: 'XOF',
+      checkedAt: nowMs,
+      statusSource: 'psp_s2s_verified',
+    }),
+    expectedStatus: 422,
+    expectedCode: 'PAYOUT_S2S_AMOUNT_MISMATCH',
+    expectAnomalyPrefix: 'anom_payout_s2s_mismatch_',
+  });
+
+  await runRejectedConfirm('6. Devise différente de XOF est refusée + anomalie', {
+    verifier: async (req) => ({
+      verified: true,
+      providerMode: req.providerMode,
+      providerReference: req.providerReference,
+      status: 'succeeded',
+      amountFCFA: 5000,
+      currency: 'USD',
+      checkedAt: nowMs,
+      statusSource: 'psp_s2s_verified',
+    }),
+    expectedStatus: 422,
+    expectedCode: 'PAYOUT_S2S_CURRENCY_MISMATCH',
+    expectAnomalyPrefix: 'anom_payout_s2s_mismatch_',
+  });
+
+  await runRejectedConfirm('7. Fournisseur différent est refusé + anomalie', {
+    verifier: async (req) => ({
+      verified: true,
+      providerMode: 'wave',
+      providerReference: req.providerReference,
+      status: 'succeeded',
+      amountFCFA: 5000,
+      currency: 'XOF',
+      checkedAt: nowMs,
+      statusSource: 'psp_s2s_verified',
+    }),
+    expectedStatus: 422,
+    expectedCode: 'PAYOUT_S2S_PROVIDER_MISMATCH',
+    expectAnomalyPrefix: 'anom_payout_s2s_mismatch_',
+  });
+
+  await runRejectedConfirm('8. Bénéficiaire incohérent est refusé + anomalie', {
+    payoutPhone: '+2290197000001',
+    verifier: async (req) => ({
+      verified: true,
+      providerMode: req.providerMode,
+      providerReference: req.providerReference,
+      status: 'succeeded',
+      amountFCFA: 5000,
+      currency: 'XOF',
+      beneficiaryPhone: '+2290197999999',
+      checkedAt: nowMs,
+      statusSource: 'psp_s2s_verified',
+    }),
+    expectedStatus: 422,
+    expectedCode: 'PAYOUT_S2S_BENEFICIARY_MISMATCH',
+    expectAnomalyPrefix: 'anom_payout_s2s_mismatch_',
+  });
+
+  await runRejectedConfirm('9. Timeout S2S laisse l’opération financière inchangée', {
+    verifier: async () => {
+      throw new DOMException('The operation timed out', 'TimeoutError');
+    },
+    expectedStatus: 503,
+    expectedCode: 'EXTERNAL_STATUS_UNKNOWN',
+  });
+
+  await runRejectedConfirm('10. Erreur réseau S2S (via verifyPayoutStatusS2S) laisse l’opération inchangée', {
+    verifier: (req) =>
+      verifyPayoutStatusS2S(req, {
+        env: {
+          NODE_ENV: 'production',
+          MOBILE_MONEY_API_BASE_URL: 'https://momoapi.momo.africa',
+          MOBILE_MONEY_API_KEY: 'momo-token',
+          MTN_MOMO_SUBSCRIPTION_KEY: 'momo-sub',
+        },
+        httpGet: async () => {
+          throw new Error('ECONNRESET');
+        },
+      }),
+    expectedStatus: 503,
+    expectedCode: 'PSP_TIMEOUT_OR_NETWORK',
+  });
+
+  await runRejectedConfirm('11. Credentials absents entraînent un refus fail-closed PSP_CONFIG_MISSING', {
+    verifier: (req) =>
+      verifyPayoutStatusS2S(req, {
+        env: {
+          NODE_ENV: 'production',
+          PAYOUT_PROVIDER_MODE: 'mtn_momo',
+        },
+      }),
+    expectedStatus: 503,
+    expectedCode: 'PSP_CONFIG_MISSING',
+  });
+
+  await runRejectedConfirm('12a. Fournisseur saspay sans capacité S2S payout est refusé', {
+    providerMode: 'saspay',
+    providerReference: 'SP_REF_001',
+    verifier: (req) =>
+      verifyPayoutStatusS2S(req, {
+        env: {
+          NODE_ENV: 'production',
+          MOBILE_MONEY_API_BASE_URL: 'https://api.saspay.me/api/v1',
+          MOBILE_MONEY_API_KEY: 'saspay-key',
+        },
+      }),
+    expectedStatus: 409,
+    expectedCode: 'PAYOUT_STATUS_LOOKUP_UNSUPPORTED',
+  });
+
+  await runRejectedConfirm('12b. Fournisseur kkiapay sans capacité S2S payout est refusé', {
+    providerMode: 'kkiapay',
+    providerReference: 'KK_REF_001',
+    verifier: (req) =>
+      verifyPayoutStatusS2S(req, {
+        env: {
+          NODE_ENV: 'production',
+          MOBILE_MONEY_API_BASE_URL: 'https://api.kkiapay.me',
+          MOBILE_MONEY_API_KEY: 'kk-key',
+        },
+      }),
+    expectedStatus: 409,
+    expectedCode: 'PAYOUT_STATUS_LOOKUP_UNSUPPORTED',
+  });
+
+  await runRejectedConfirm('16a. Référence absente + client providerReference refusés sans jamais fabriquer ADMIN_RECON_', {
+    providerReference: '',
+    clientProviderReference: 'MOMO_CLIENT_SPOOF',
+    verifier: async (req) => ({
+      verified: true,
+      providerMode: req.providerMode,
+      providerReference: req.providerReference,
+      status: 'succeeded',
+      amountFCFA: 5000,
+      currency: 'XOF',
+      checkedAt: nowMs,
+      statusSource: 'psp_s2s_verified',
+    }),
+    expectedStatus: 409,
+    expectedCode: 'MISSING_PROVIDER_REFERENCE',
+  });
+
+  await runRejectedConfirm('16b. Référence synthétique ADMIN_RECON_ préexistante refusée', {
+    providerReference: 'ADMIN_RECON_ABCDEF123456',
+    verifier: async (req) => ({
+      verified: true,
+      providerMode: req.providerMode,
+      providerReference: req.providerReference,
+      status: 'succeeded',
+      amountFCFA: 5000,
+      currency: 'XOF',
+      checkedAt: nowMs,
+      statusSource: 'psp_s2s_verified',
+    }),
+    expectedStatus: 409,
+    expectedCode: 'MISSING_PROVIDER_REFERENCE',
+  });
+
+  await runRejectedConfirm('15a. Payout déjà compensé (status=failed) ne peut pas être confirmé tardivement', {
+    status: 'failed',
+    setup: (db, docId) => {
+      db.docs.set(`courier_wallet_transactions/wrev_${docId}`, {
+        id: `wrev_${docId}`,
+        uid: 'c_f04_neg',
+        type: 'payout_reversal_credit',
+        direction: 'credit',
+        amountFCFA: 5000,
+        status: 'committed',
+      });
+    },
+    verifier: async () => {
+      throw new Error('Should not even call S2S on terminal failed payout');
+    },
+    expectedStatus: 409,
+    expectedCode: 'PAYOUT_ALREADY_TERMINAL',
+  });
+
+  await t.test('13. Deux réconciliations confirm_succeeded concurrentes ne produisent qu’une seule finalisation', async () => {
+    const db = new InMemoryTransactionalDb();
+    const docId = seedUncertainPayout(db, {
+      uid: 'c_f04_occ',
+      key: 'k_f04_occ',
+      amount: 5000,
+      courierBalance: 10000,
+      legacyBalance: 777,
+      providerMode: 'wave',
+      providerReference: 'wave_occ_confirm_1',
+      nowMs,
+    });
+    const svc = createP0SecurityService(db, {
+      getSecretSalt: () => HMAC_SECRET,
+      now: () => nowMs,
+      verifyPayoutStatus: async (req) => ({
+        verified: true,
+        providerMode: req.providerMode,
+        providerReference: req.providerReference,
+        status: 'succeeded',
+        amountFCFA: 5000,
+        currency: 'XOF',
+        checkedAt: nowMs,
+        statusSource: 'psp_s2s_verified',
+      }),
+    });
+
+    const results = await Promise.all([
+      svc.reconcileWalletPayout({
+        adminUid: 'admin_a',
+        targetUid: 'c_f04_occ',
+        idempotencyKey: 'k_f04_occ',
+        resolution: 'confirm_succeeded',
+      }),
+      svc.reconcileWalletPayout({
+        adminUid: 'admin_b',
+        targetUid: 'c_f04_occ',
+        idempotencyKey: 'k_f04_occ',
+        resolution: 'confirm_succeeded',
+      }),
+    ]);
+
+    assert.equal(results.filter((r) => r.ok).length, 1);
+    assert.equal(results.filter((r) => !r.ok).length, 1);
+    assert.equal(db.docs.get(`${COLLECTIONS.PAYOUT_IDEMPOTENCY}/${docId}`)?.status, 'committed');
+    assert.equal(db.docs.get('users/c_f04_occ')?.courierWalletBalanceFCFA, 10000);
+    assert.equal(db.docs.get(`courier_wallet_transactions/wrev_${docId}`), undefined);
+  });
+
+  await t.test('14 & 15b. Mutation Firestore (réf/montant OU wrev_* compensé) pendant S2S bloque la confirmation tardive', async () => {
+    // 14a. Reference + amount mutated during S2S
+    const dbMut = new InMemoryTransactionalDb();
+    const docMut = seedUncertainPayout(dbMut, {
+      uid: 'c_f04_mut',
+      key: 'k_f04_mut',
+      amount: 5000,
+      courierBalance: 10000,
+      legacyBalance: 777,
+      providerMode: 'mtn_momo',
+      providerReference: 'momo_mut_1',
+      nowMs,
+    });
+    const svcMut = createP0SecurityService(dbMut, {
+      getSecretSalt: () => HMAC_SECRET,
+      now: () => nowMs,
+      verifyPayoutStatus: async (req) => {
+        await dbMut.collection(COLLECTIONS.PAYOUT_IDEMPOTENCY).doc(docMut).update({
+          providerReference: 'momo_mut_tampered',
+          reservedAmount: 9000,
+        });
+        return {
+          verified: true,
+          providerMode: req.providerMode,
+          providerReference: req.providerReference,
+          status: 'succeeded',
+          amountFCFA: 5000,
+          currency: 'XOF',
+          checkedAt: nowMs,
+          statusSource: 'psp_s2s_verified',
+        };
+      },
+    });
+    const mutRes = await svcMut.reconcileWalletPayout({
+      adminUid: 'admin_mut',
+      targetUid: 'c_f04_mut',
+      idempotencyKey: 'k_f04_mut',
+      resolution: 'confirm_succeeded',
+    });
+    assert.equal(mutRes.ok, false);
+    if (!mutRes.ok) {
+      assert.equal(mutRes.status, 409);
+      assert.equal(mutRes.code, 'PAYOUT_STATE_CHANGED_DURING_S2S');
+    }
+    assert.equal(dbMut.docs.get(`${COLLECTIONS.PAYOUT_IDEMPOTENCY}/${docMut}`)?.status, 'uncertain');
+    assert.equal(
+      dbMut.docs.get(`${COLLECTIONS.FINANCIAL_ANOMALIES}/anom_payout_s2s_conflict_${docMut}`)?.code,
+      'PAYOUT_STATE_CHANGED_DURING_S2S'
+    );
+
+    // 15b. Concurrent compensation completes during S2S -> confirm_succeeded MUST fail cleanly without overriding failed/wrev_*
+    const dbRace = new InMemoryTransactionalDb();
+    const docRace = seedUncertainPayout(dbRace, {
+      uid: 'c_f04_race_rev',
+      key: 'k_f04_race_rev',
+      amount: 5000,
+      courierBalance: 10000,
+      legacyBalance: 777,
+      providerMode: 'wave',
+      providerReference: 'wave_race_rev_1',
+      nowMs,
+    });
+    const svcRace = createP0SecurityService(dbRace, {
+      getSecretSalt: () => HMAC_SECRET,
+      now: () => nowMs,
+      verifyPayoutStatus: async (req) => {
+        await dbRace.collection('courier_wallet_transactions').doc(`wrev_${docRace}`).set({
+          id: `wrev_${docRace}`,
+          uid: 'c_f04_race_rev',
+          direction: 'credit',
+          amountFCFA: 5000,
+          status: 'committed',
+        });
+        return {
+          verified: true,
+          providerMode: req.providerMode,
+          providerReference: req.providerReference,
+          status: 'succeeded',
+          amountFCFA: 5000,
+          currency: 'XOF',
+          checkedAt: nowMs,
+          statusSource: 'psp_s2s_verified',
+        };
+      },
+    });
+    const raceRevRes = await svcRace.reconcileWalletPayout({
+      adminUid: 'admin_race_rev',
+      targetUid: 'c_f04_race_rev',
+      idempotencyKey: 'k_f04_race_rev',
+      resolution: 'confirm_succeeded',
+    });
+    assert.equal(raceRevRes.ok, false);
+    if (!raceRevRes.ok) {
+      assert.equal(raceRevRes.status, 409);
+      assert.equal(raceRevRes.code, 'PAYOUT_REVERSAL_ALREADY_EXISTS');
+    }
+    assert.equal(dbRace.docs.get(`${COLLECTIONS.PAYOUT_IDEMPOTENCY}/${docRace}`)?.status, 'uncertain');
+    assert.equal(
+      dbRace.docs.get(`${COLLECTIONS.FINANCIAL_ANOMALIES}/anom_payout_s2s_conflict_${docRace}`)?.code,
+      'PAYOUT_REVERSAL_ALREADY_EXISTS'
+    );
+  });
+});
+
 
