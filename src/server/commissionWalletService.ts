@@ -689,17 +689,18 @@ export async function verifyAndCreditCommissionTopup(
     };
   }
 
-  // Strict currency, amount, reference & owner verification
-  if (s2s.currency && s2s.currency.toUpperCase() !== 'XOF') {
+  // Strict fail-closed currency, amount, reference & owner verification
+  const verifiedCurrency = String(s2s.currency || '').trim().toUpperCase();
+  if (verifiedCurrency !== 'XOF') {
     onAnomaly?.(
       'TOPUP_CURRENCY_MISMATCH',
-      `Recharge ${cleanTopupId}: devise attendue=XOF, reçue=${s2s.currency}`
+      `Recharge ${cleanTopupId}: devise attendue=XOF, reçue=${verifiedCurrency || 'absente'}`
     );
     return {
       ok: false,
       status: 400,
       code: 'CURRENCY_MISMATCH',
-      error: `Devise invalide (${s2s.currency}). Seul le franc CFA (XOF) est accepté.`,
+      error: `Devise invalide (${verifiedCurrency || 'absente'}). Seul le franc CFA (XOF) est accepté.`,
     };
   }
 

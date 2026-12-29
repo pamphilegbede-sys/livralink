@@ -1,0 +1,100 @@
+# ==============================================================================
+# LIVRALINK × SASPAY — MODÈLE APP HOSTING PRÉPRODUCTION / SANDBOX (NON DÉPLOYÉ)
+# ==============================================================================
+# Ce fichier est un MODÈLE DISTINCT de `apphosting.yaml` (production).
+# Ne contient AUCUN secret en clair : toutes les clés sensibles doivent être
+# provisionnées dans Google Cloud Secret Manager avec des noms séparés de prod.
+#
+# Avant utilisation sur un backend App Hosting de préproduction (<BACKEND_PREPROD>) :
+#   firebase apphosting:secrets:set OTP_SECRET_SALT_PREPROD
+#   firebase apphosting:secrets:set EMAIL_ENCRYPTION_SECRET_PREPROD
+#   firebase apphosting:secrets:set GMAIL_SMTP_PASS_PREPROD
+#   firebase apphosting:secrets:set GEMINI_API_KEY_PREPROD
+#   firebase apphosting:secrets:set VITE_GOOGLE_MAPS_API_KEY_PREPROD
+#   firebase apphosting:secrets:set SASPAY_SANDBOX_API_KEY
+#   firebase apphosting:secrets:set SASPAY_SANDBOX_WEBHOOK_SECRET
+#   (puis `firebase apphosting:secrets:grantaccess <NOM> --backend <BACKEND_PREPROD>`)
+
+runConfig:
+  cpu: 1
+  memoryMiB: 1024
+  minInstances: 0
+  maxInstances: 3
+  concurrency: 40
+
+env:
+  - variable: NODE_ENV
+    value: production
+    availability:
+      - RUNTIME
+  - variable: FIREBASE_DATABASE_ID
+    value: ai-studio-livralink-f9d2844b-bf6d-492f-9504-2721bd1820b6
+    availability:
+      - RUNTIME
+  - variable: OTP_SECRET_SALT
+    secret: OTP_SECRET_SALT_PREPROD
+    availability:
+      - RUNTIME
+  - variable: EMAIL_ENCRYPTION_SECRET
+    secret: EMAIL_ENCRYPTION_SECRET_PREPROD
+    availability:
+      - RUNTIME
+  - variable: GMAIL_SMTP_HOST
+    value: smtp.gmail.com
+    availability:
+      - RUNTIME
+  - variable: GMAIL_SMTP_PORT
+    value: "587"
+    availability:
+      - RUNTIME
+  - variable: GMAIL_SMTP_USER
+    value: livralink.benin@gmail.com
+    availability:
+      - RUNTIME
+  - variable: GMAIL_SMTP_FROM
+    value: "LivraLink Preprod <livralink.benin@gmail.com>"
+    availability:
+      - RUNTIME
+  - variable: GMAIL_SMTP_PASS
+    secret: GMAIL_SMTP_PASS_PREPROD
+    availability:
+      - RUNTIME
+  - variable: GEMINI_API_KEY
+    secret: GEMINI_API_KEY_PREPROD
+    availability:
+      - RUNTIME
+  - variable: VITE_GOOGLE_MAPS_API_KEY
+    secret: VITE_GOOGLE_MAPS_API_KEY_PREPROD
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: VITE_GOOGLE_MAPS_MAP_ID
+    value: DEMO_MAP_ID
+    availability:
+      - BUILD
+      - RUNTIME
+  # Mode SasPay SANDBOX strictement séparé de la production
+  - variable: PAYOUT_PROVIDER_MODE
+    value: saspay
+    availability:
+      - RUNTIME
+  - variable: SASPAY_ENVIRONMENT
+    value: sandbox
+    availability:
+      - RUNTIME
+  - variable: SASPAY_API_BASE_URL
+    value: https://sandbox-api.saspay.me/api/v1
+    availability:
+      - RUNTIME
+  - variable: SASPAY_ENABLED_NETWORKS
+    value: mtn_bj
+    availability:
+      - RUNTIME
+  - variable: SASPAY_API_KEY
+    secret: SASPAY_SANDBOX_API_KEY
+    availability:
+      - RUNTIME
+  - variable: SASPAY_WEBHOOK_SECRET
+    secret: SASPAY_SANDBOX_WEBHOOK_SECRET
+    availability:
+      - RUNTIME

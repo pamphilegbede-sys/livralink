@@ -788,7 +788,22 @@ export function evaluateSasPayConfig(
     missingEnvVars.push('SASPAY_WEBHOOK_SECRET (>= 16 caractères)');
   }
 
-  const ready = missingEnvVars.length === 0;
+  const rawEnv = String(env.SASPAY_ENVIRONMENT || '').trim().toLowerCase();
+  const explicitUrl = (env.SASPAY_API_BASE_URL || '').trim().toLowerCase();
+  const urlLooksSandbox = explicitUrl.includes('sandbox');
+
+  let mismatchReason: string | undefined;
+  if (explicitUrl) {
+    if ((rawEnv === 'live' || rawEnv === 'production') && urlLooksSandbox) {
+      mismatchReason =
+        'Incohérence SasPay : SASPAY_ENVIRONMENT=live mais SASPAY_API_BASE_URL pointe vers un hôte sandbox.';
+    } else if (rawEnv === 'sandbox' && !urlLooksSandbox) {
+      mismatchReason =
+        'Incohérence SasPay : SASPAY_ENVIRONMENT=sandbox mais SASPAY_API_BASE_URL ne pointe pas vers un hôte sandbox.';
+    }
+  }
+
+  const ready = missingEnvVars.length === 0 && !mismatchReason;
   return {
     ready,
     environment,
@@ -801,7 +816,9 @@ export function evaluateSasPayConfig(
     ...(ready
       ? {}
       : {
-          invalidReason: `Intégration SasPay non configurée (${missingEnvVars.join(', ')}).`,
+          invalidReason:
+            mismatchReason ||
+            `Intégration SasPay non configurée (${missingEnvVars.join(', ')}).`,
         }),
   };
 }

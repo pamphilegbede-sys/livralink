@@ -1026,3 +1026,65 @@ test('resolvePayoutProviderAdapter never treats HTTP 2xx pending/failed as succe
   });
   assert.equal(paidRes.outcome, 'succeeded');
 });
+
+test('Regression: verifyAndCreditCommissionTopup rejects missing/empty S2S currency (fail-closed XOF)', async () => {
+  const db = new InMemoryFirestore();
+  await db.doc('users/courier_curr_miss').set({
+    uid: 'courier_curr_miss',
+    role: 'livreur',
+    email: 'curr-miss@livralink.bj',
+    commissionWalletBalanceFCFA: 0,
+    commissionDebtFCFA: 0,
+    commissionBlocked: false,
+  });
+
+  const topupId = 'cwtop_missing_currency_1';
+  await db.doc(`${COMMISSION_COLLECTIONS.TOPUPS}/${topupId}`).set({
+    id: topupId,
+    uid: 'courier_curr_miss',
+    amountFCFA: 2500,
+    currency: 'XOF',
+    provider: 'saspay',
+    status: 'pending',
+    internalReference: 'CW-MISS-CURR-1',
+    providerTransactionId: 'sp_tx_missing_curr_1',
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  });
+
+  const anomalies: string[] = [];
+  const res = await verifyAndCreditCommissionTopup(db, {
+    topupId,
+    callerUid: 'courier_curr_miss',
+    env: SASPAY_ENV,
+    onAnomaly: (type) => anomalies.push(type),
+    httpGet: async () =>
+      new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            id: 'sp_tx_missing_curr_1',
+            status: 'APPROVED',
+            amount: '2500.00',
+            metadata: {
+              operationType: 'commission_topup',
+              topupId,
+              courierUid: 'courier_curr_miss',
+              internalReference: 'CW-MISS-CURR-1',
+            },
+          },
+        }),
+        { status: 200 }
+      ),
+  });
+
+  assert.equal(res.ok, false);
+  assert.equal(res.status, 400);
+  assert.equal(res.code, 'CURRENCY_MISMATCH');
+  assert.equal(anomalies.includes('TOPUP_CURRENCY_MISMATCH'), true);
+  const courierAfter = (await db.doc('users/courier_curr_miss').get()).data();
+  assert.equal(courierAfter?.commissionWalletBalanceFCFA, 0);
+  const topupAfter = (await db.doc(`${COMMISSION_COLLECTIONS.TOPUPS}/${topupId}`).get()).data();
+  assert.equal(topupAfter?.status, 'pending');
+});
+

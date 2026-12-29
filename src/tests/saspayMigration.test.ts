@@ -233,6 +233,33 @@ test('SasPay 1-3: checkout creation, unconfigured fail-closed, invalid API key (
   assert.deepEqual(getSasPayEnabledNetworks({}), ['mtn_bj']);
   assert.deepEqual(getSasPayEnabledNetworks({ SASPAY_ENABLED_NETWORKS: 'mtn_bj, moov_bj' }), ['mtn_bj', 'moov_bj']);
 
+  // Environment / base URL mismatch guard (fail-closed)
+  const liveWithSandboxUrl = evaluateSasPayConfig({
+    ...SASPAY_ENV,
+    SASPAY_ENVIRONMENT: 'live',
+    SASPAY_API_BASE_URL: 'https://sandbox-api.saspay.me/api/v1',
+  });
+  assert.equal(liveWithSandboxUrl.ready, false);
+  assert.match(liveWithSandboxUrl.invalidReason || '', /Incohérence SasPay/);
+
+  const sandboxWithLiveUrl = evaluateSasPayConfig({
+    ...SASPAY_ENV,
+    SASPAY_ENVIRONMENT: 'sandbox',
+    SASPAY_API_BASE_URL: 'https://api.saspay.me/api/v1',
+  });
+  assert.equal(sandboxWithLiveUrl.ready, false);
+  assert.match(sandboxWithLiveUrl.invalidReason || '', /Incohérence SasPay/);
+
+  assert.equal(evaluateSasPayConfig(SASPAY_ENV).ready, true);
+  assert.equal(
+    evaluateSasPayConfig({
+      ...SASPAY_ENV,
+      SASPAY_ENVIRONMENT: 'live',
+      SASPAY_API_BASE_URL: 'https://api.saspay.me/api/v1',
+    }).ready,
+    true
+  );
+
   const unconf = await createSasPayCheckoutSessionOnServer({
     amountFCFA: 2500,
     description: 'Test',
