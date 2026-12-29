@@ -97,6 +97,36 @@ async function clearAuthEmulator(): Promise<void> {
   }
 }
 
+async function seedSettledCourierWallet(params: {
+  db: Firestore;
+  uid: string;
+  orderDocId: string;
+  amountFCFA: number;
+  nowMs: number;
+}): Promise<void> {
+  const { db, uid, orderDocId, amountFCFA, nowMs } = params;
+  await db.collection('psp_settlement_tracking').doc(`stl_ord_${orderDocId}`).set({
+    id: `stl_ord_${orderDocId}`,
+    orderDocId,
+    settlementStatus: 'settled',
+    withdrawableEligible: true,
+    netSettledAmountFCFA: amountFCFA,
+    grossAmountFCFA: amountFCFA,
+  });
+  await db.collection('courier_wallet_transactions').doc(`cwt_pod_${orderDocId}`).set({
+    id: `cwt_pod_${orderDocId}`,
+    uid,
+    walletType: 'courier',
+    orderDocId,
+    type: 'delivery_earning',
+    direction: 'credit',
+    amountFCFA,
+    currency: 'XOF',
+    status: 'committed',
+    createdAt: nowMs - 1000,
+  });
+}
+
 async function createVerifiedEmulatorUserAndToken(params: {
   uid: string;
   email: string;
@@ -452,7 +482,19 @@ describe('Real Firestore & Auth Emulator P0 Security + Multi-Instance Integratio
     await dbA.collection('users').doc('emu_courier_1').set({
       uid: 'emu_courier_1',
       role: 'livreur',
-      walletBalanceFCFA: 10000,
+      courierWalletBalanceFCFA: 10000,
+      walletBalanceFCFA: 777, // Frozen legacy canary: must remain strictly untouched
+      regularizationDebtFCFA: 0,
+      regularizationBlocked: false,
+      commissionDebtFCFA: 0,
+      commissionBlocked: false,
+    });
+    await seedSettledCourierWallet({
+      db: dbA,
+      uid: 'emu_courier_1',
+      orderDocId: 'ord_emu_p0c_1',
+      amountFCFA: 10000,
+      nowMs: now,
     });
 
     let slowCalls = 0;
@@ -486,17 +528,27 @@ describe('Real Firestore & Auth Emulator P0 Security + Multi-Instance Integratio
         callerUid: 'emu_courier_1',
         idempotencyKey: 'emu_key_lease_1',
         amount: 6000,
+        walletType: 'courier',
       }),
       svcB.verifyWalletPayoutIdempotency({
         callerUid: 'emu_courier_1',
         idempotencyKey: 'emu_key_conflict_2',
         amount: 6000,
+        walletType: 'courier',
       }),
     ]);
     assert.equal([v1, v2].filter((r) => r.ok).length, 1);
     assert.equal([v1, v2].filter((r) => !r.ok).length, 1);
 
+    const winningRes = v1.ok ? v1 : v2;
+    assert.equal(winningRes.ok, true);
+    if (winningRes.ok) {
+      assert.equal(winningRes.walletType, 'courier');
+      assert.equal(winningRes.availableBalance, 10000);
+    }
+
     const winningKey = v1.ok ? 'emu_key_lease_1' : 'emu_key_conflict_2';
+    const winningDocId = getPayoutIdempotencyDocId('emu_courier_1', winningKey);
     // Re-test parallel commit on winning key if it is emu_key_lease_1
     if (winningKey === 'emu_key_lease_1') {
       const firstCommit = svcA.commitWalletPayout({
@@ -519,7 +571,8 @@ describe('Real Firestore & Auth Emulator P0 Security + Multi-Instance Integratio
       assert.equal(done.ok, true);
       assert.equal(slowCalls, 1);
       const userDoc = await dbB.collection('users').doc('emu_courier_1').get();
-      assert.equal(userDoc.data()?.walletBalanceFCFA, 4000);
+      assert.equal(userDoc.data()?.courierWalletBalanceFCFA, 4000);
+      assert.equal(userDoc.data()?.walletBalanceFCFA, 777);
     } else {
       const done = await svcB.commitWalletPayout({
         callerUid: 'emu_courier_1',
@@ -528,16 +581,28 @@ describe('Real Firestore & Auth Emulator P0 Security + Multi-Instance Integratio
       });
       assert.equal(done.ok, true);
       const userDoc = await dbA.collection('users').doc('emu_courier_1').get();
-      assert.equal(userDoc.data()?.walletBalanceFCFA, 4000);
+      assert.equal(userDoc.data()?.courierWalletBalanceFCFA, 4000);
+      assert.equal(userDoc.data()?.walletBalanceFCFA, 777);
     }
 
-    // Abandoned operation lease expiry + Admin reconciliation
+    const winningWtxSnap = await dbA.collection('courier_wallet_transactions').doc(`wtx_${winningDocId}`).get();
+    assert.equal(winningWtxSnap.exists, true);
+    assert.equal(winningWtxSnap.data()?.walletType, 'courier');
+    assert.equal(winningWtxSnap.data()?.type, 'payout_debit');
+    assert.equal(winningWtxSnap.data()?.direction, 'debit');
+    assert.equal(winningWtxSnap.data()?.amountFCFA, 6000);
+    assert.equal(winningWtxSnap.data()?.balanceBefore, 10000);
+    assert.equal(winningWtxSnap.data()?.balanceAfter, 4000);
+    assert.equal(winningWtxSnap.data()?.status, 'committed');
+
+    // Abandoned operation lease expiry -> fail-closed automatic retry blocked, then explicit Admin reconciliation after provider confirmation
     const abKey = 'emu_abandoned_recon_1';
     const abId = getPayoutIdempotencyDocId('emu_courier_1', abKey);
-    await dbA.collection('users').doc('emu_courier_1').update({ walletBalanceFCFA: 2000 });
+    await dbA.collection('users').doc('emu_courier_1').update({ courierWalletBalanceFCFA: 2000 });
     await dbA.collection('payout_idempotency').doc(abId).set({
       id: abId,
       uid: 'emu_courier_1',
+      walletType: 'courier',
       idempotencyKey: abKey,
       amount: 2000,
       reservedAmount: 2000,
@@ -548,25 +613,77 @@ describe('Real Firestore & Auth Emulator P0 Security + Multi-Instance Integratio
       processingStartedAt: now,
       processingExpiresAt: now + 60_000,
       processingAttemptCount: 1,
+      createdAt: now,
     });
     await dbA.collection('payout_user_locks').doc('emu_courier_1').set({
       uid: 'emu_courier_1',
+      walletType: 'courier',
       activeDocKeyId: abId,
+      idempotencyKey: abKey,
+      amount: 2000,
       status: 'processing',
+      updatedAt: now,
+    });
+    await dbA.collection('courier_wallet_transactions').doc(`wtx_${abId}`).set({
+      id: `wtx_${abId}`,
+      uid: 'emu_courier_1',
+      walletType: 'courier',
+      idempotencyDocId: abId,
+      idempotencyKey: abKey,
+      type: 'payout_debit',
+      direction: 'debit',
+      amountFCFA: 2000,
+      balanceBefore: 4000,
+      balanceAfter: 2000,
+      currency: 'XOF',
+      status: 'processing',
+      createdAt: now,
     });
 
     now += 65_000;
+    // Lease expiration alone MUST NOT allow automatic retry or double debit
+    const expiredRetry = await svcB.commitWalletPayout({
+      callerUid: 'emu_courier_1',
+      idempotencyKey: abKey,
+      amount: 2000,
+    });
+    assert.equal(expiredRetry.ok, false);
+    if (!expiredRetry.ok) {
+      assert.equal(expiredRetry.status, 409);
+      assert.equal(expiredRetry.code, 'UNCERTAIN_REQUIRES_STATUS_CHECK');
+      assert.equal(expiredRetry.inFlight, true);
+    }
+    const stillReservedUser = await dbA.collection('users').doc('emu_courier_1').get();
+    assert.equal(stillReservedUser.data()?.courierWalletBalanceFCFA, 2000);
+    assert.equal(stillReservedUser.data()?.walletBalanceFCFA, 777);
+    const noPrematureRevSnap = await dbA.collection('courier_wallet_transactions').doc(`wrev_${abId}`).get();
+    assert.equal(noPrematureRevSnap.exists, false);
+
+    // Provider explicitly confirmed definitive failure after status check -> Admin compensates safely
     const recon = await svcB.reconcileWalletPayout({
       adminUid: 'admin_emu_1',
       targetUid: 'emu_courier_1',
       idempotencyKey: abKey,
       resolution: 'compensate_failed',
-      reason: 'Lease expired reconciliation',
+      reason: 'Provider confirmed definitive payout failure after status check',
     });
     assert.equal(recon.ok, true);
     if (recon.ok) assert.equal(recon.restoredBalance, 4000);
+
     const afterReconUser = await dbA.collection('users').doc('emu_courier_1').get();
-    assert.equal(afterReconUser.data()?.walletBalanceFCFA, 4000);
+    assert.equal(afterReconUser.data()?.courierWalletBalanceFCFA, 4000);
+    assert.equal(afterReconUser.data()?.walletBalanceFCFA, 777);
+    assert.equal((await dbA.collection('payout_idempotency').doc(abId).get()).data()?.status, 'failed');
+    assert.equal((await dbA.collection('payout_user_locks').doc('emu_courier_1').get()).exists, false);
+    assert.equal((await dbA.collection('courier_wallet_transactions').doc(`wtx_${abId}`).get()).exists, true);
+    const revSnap = await dbA.collection('courier_wallet_transactions').doc(`wrev_${abId}`).get();
+    assert.equal(revSnap.exists, true);
+    assert.equal(revSnap.data()?.walletType, 'courier');
+    assert.equal(revSnap.data()?.type, 'payout_reversal_credit');
+    assert.equal(revSnap.data()?.direction, 'credit');
+    assert.equal(revSnap.data()?.amountFCFA, 2000);
+    assert.equal(revSnap.data()?.balanceAfter, 4000);
+    assert.equal(revSnap.data()?.status, 'committed');
   });
 
   test('3. Two Distinct HTTP Server Processes (Instance A & Instance B) Sharing Real Firestore & Auth Emulators', async () => {
@@ -588,7 +705,19 @@ describe('Real Firestore & Auth Emulator P0 Security + Multi-Instance Integratio
       phone: '+22997000100',
       role: 'livreur',
       isKycVerified: true,
-      walletBalanceFCFA: 10000,
+      courierWalletBalanceFCFA: 10000,
+      walletBalanceFCFA: 999, // Frozen legacy canary: must remain strictly untouched
+      regularizationDebtFCFA: 0,
+      regularizationBlocked: false,
+      commissionDebtFCFA: 0,
+      commissionBlocked: false,
+    });
+    await seedSettledCourierWallet({
+      db: dbA,
+      uid: 'courier_http_emu',
+      orderDocId: 'ord_http_emu_1',
+      amountFCFA: 10000,
+      nowMs: Date.now(),
     });
 
     await dbA.collection('deliveries').doc('LL-HTTP-EMU-1').set({
@@ -658,16 +787,17 @@ describe('Real Firestore & Auth Emulator P0 Security + Multi-Instance Integratio
         fetch(`${instanceA.baseUrl}/api/wallet/verify-idempotency`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${courierToken}` },
-          body: JSON.stringify({ idempotencyKey: 'http_emu_key_A', amount: 7000 }),
+          body: JSON.stringify({ idempotencyKey: 'http_emu_key_A', amount: 7000, walletType: 'courier' }),
         }),
         fetch(`${instanceB.baseUrl}/api/wallet/verify-idempotency`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${courierToken}` },
-          body: JSON.stringify({ idempotencyKey: 'http_emu_key_B', amount: 7000 }),
+          body: JSON.stringify({ idempotencyKey: 'http_emu_key_B', amount: 7000, walletType: 'courier' }),
         }),
       ]);
 
       const okVerifyKey = wVerA.status === 200 ? 'http_emu_key_A' : 'http_emu_key_B';
+      const winningDocId = getPayoutIdempotencyDocId('courier_http_emu', okVerifyKey);
       assert.equal([wVerA.status, wVerB.status].filter((s) => s === 200).length, 1);
       assert.equal([wVerA.status, wVerB.status].filter((s) => s !== 200).length, 1);
 
@@ -692,6 +822,18 @@ describe('Real Firestore & Auth Emulator P0 Security + Multi-Instance Integratio
         body: JSON.stringify({ idempotencyKey: okVerifyKey, amount: 7000 }),
       });
       assert.equal(replayRes.status, 409);
+
+      // Verify isolated courier balance, untouched frozen legacy balance, and committed ledger debit
+      const afterWalletSnap = await dbA.collection('users').doc('courier_http_emu').get();
+      assert.equal(afterWalletSnap.data()?.courierWalletBalanceFCFA, 3000);
+      assert.equal(afterWalletSnap.data()?.walletBalanceFCFA, 999);
+      const debitTxSnap = await dbA.collection('courier_wallet_transactions').doc(`wtx_${winningDocId}`).get();
+      assert.equal(debitTxSnap.exists, true);
+      assert.equal(debitTxSnap.data()?.walletType, 'courier');
+      assert.equal(debitTxSnap.data()?.type, 'payout_debit');
+      assert.equal(debitTxSnap.data()?.direction, 'debit');
+      assert.equal(debitTxSnap.data()?.amountFCFA, 7000);
+      assert.equal(debitTxSnap.data()?.status, 'committed');
 
       // Admin audit check confirms no secret leaked and hmacSecretConfigured=true
       const auditRes = await fetch(`${instanceB.baseUrl}/api/security/audit`, {
@@ -1128,7 +1270,7 @@ describe('Real Firestore & Auth Emulator P0 Security + Multi-Instance Integratio
     }
   });
 
-  test('8. Real HTTP Cross-Instance Wallet Processing Lease Conflict (409), Abandoned Recovery & Admin Pending/Reconcile API', async () => {
+  test('8. Real HTTP Cross-Instance Wallet Processing Lease Conflict (409), Fail-Closed Expired Lease & Admin Pending/Reconcile API', async () => {
     const courierToken = await createVerifiedEmulatorUserAndToken({
       uid: 'courier_recon_http',
       email: 'courier_recon_http@livralink.bj',
@@ -1140,18 +1282,31 @@ describe('Real Firestore & Auth Emulator P0 Security + Multi-Instance Integratio
       password: 'AdminStrongPassword#2026',
     });
 
+    const now = Date.now();
     await dbA.collection('users').doc('courier_recon_http').set({
       uid: 'courier_recon_http',
       role: 'livreur',
-      walletBalanceFCFA: 6000,
+      courierWalletBalanceFCFA: 6000,
+      walletBalanceFCFA: 555, // Frozen legacy canary: must remain strictly untouched
+      regularizationDebtFCFA: 0,
+      regularizationBlocked: false,
+      commissionDebtFCFA: 0,
+      commissionBlocked: false,
+    });
+    await seedSettledCourierWallet({
+      db: dbA,
+      uid: 'courier_recon_http',
+      orderDocId: 'ord_recon_http_1',
+      amountFCFA: 10000,
+      nowMs: now,
     });
 
     const activeKey = 'http_active_lease_key';
     const activeDocId = getPayoutIdempotencyDocId('courier_recon_http', activeKey);
-    const now = Date.now();
     await dbA.collection('payout_idempotency').doc(activeDocId).set({
       id: activeDocId,
       uid: 'courier_recon_http',
+      walletType: 'courier',
       idempotencyKey: activeKey,
       amount: 4000,
       reservedAmount: 4000,
@@ -1162,11 +1317,31 @@ describe('Real Firestore & Auth Emulator P0 Security + Multi-Instance Integratio
       processingStartedAt: now,
       processingExpiresAt: now + 60_000,
       processingAttemptCount: 1,
+      createdAt: now,
     });
     await dbA.collection('payout_user_locks').doc('courier_recon_http').set({
       uid: 'courier_recon_http',
+      walletType: 'courier',
       activeDocKeyId: activeDocId,
+      idempotencyKey: activeKey,
+      amount: 4000,
       status: 'processing',
+      updatedAt: now,
+    });
+    await dbA.collection('courier_wallet_transactions').doc(`wtx_${activeDocId}`).set({
+      id: `wtx_${activeDocId}`,
+      uid: 'courier_recon_http',
+      walletType: 'courier',
+      idempotencyDocId: activeDocId,
+      idempotencyKey: activeKey,
+      type: 'payout_debit',
+      direction: 'debit',
+      amountFCFA: 4000,
+      balanceBefore: 10000,
+      balanceAfter: 6000,
+      currency: 'XOF',
+      status: 'processing',
+      createdAt: now,
     });
 
     const instanceA = await spawnServerInstance({
@@ -1199,7 +1374,7 @@ describe('Real Firestore & Auth Emulator P0 Security + Multi-Instance Integratio
       });
       assert.equal(activeRecon.status, 409);
 
-      // 2. Simulate lease expiration -> Admin pending-payouts shows leaseExpired=true & courier recovers cleanly without double debit
+      // 2. Simulate lease expiration -> Admin pending-payouts shows leaseExpired=true & automatic courier retry MUST fail closed (409 UNCERTAIN_REQUIRES_STATUS_CHECK)
       await dbA.collection('payout_idempotency').doc(activeDocId).update({
         processingExpiresAt: Date.now() - 5000,
       });
@@ -1216,32 +1391,92 @@ describe('Real Firestore & Auth Emulator P0 Security + Multi-Instance Integratio
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${courierToken}` },
         body: JSON.stringify({ idempotencyKey: activeKey, amount: 4000 }),
       });
-      assert.equal(recoverCommit.status, 200);
+      assert.equal(recoverCommit.status, 409);
       const recoverBody = await recoverCommit.json();
-      assert.equal(recoverBody.recoveredFromInterruption, true);
-      assert.equal(recoverBody.balanceBefore, 10000);
-      assert.equal(recoverBody.balanceAfter, 6000);
-      const userSnapAfterRecover = await dbB.collection('users').doc('courier_recon_http').get();
-      assert.equal(userSnapAfterRecover.data()?.walletBalanceFCFA, 6000);
+      assert.equal(recoverBody.code, 'UNCERTAIN_REQUIRES_STATUS_CHECK');
+      assert.equal(recoverBody.inFlight, true);
 
-      // 3. Admin reconcile 'uncertain' payout with 'compensate_failed' restores balance cleanly and unlocks user
+      // Lease expiry alone must NOT change balance, create a double debit, create a reversal, or release the lock
+      const userSnapAfterBlockedRetry = await dbB.collection('users').doc('courier_recon_http').get();
+      assert.equal(userSnapAfterBlockedRetry.data()?.courierWalletBalanceFCFA, 6000);
+      assert.equal(userSnapAfterBlockedRetry.data()?.walletBalanceFCFA, 555);
+      assert.equal((await dbB.collection('courier_wallet_transactions').doc(`wrev_${activeDocId}`).get()).exists, false);
+      assert.equal((await dbB.collection('payout_user_locks').doc('courier_recon_http').get()).exists, true);
+      const debitEntriesSnap = await dbB
+        .collection('courier_wallet_transactions')
+        .where('uid', '==', 'courier_recon_http')
+        .where('type', '==', 'payout_debit')
+        .get();
+      assert.equal(debitEntriesSnap.size, 1);
+
+      // Explicit Admin reconciliation AFTER provider confirmed definitive transfer failure restores balance and unlocks user
+      const activeReconAfterConfirm = await fetch(`${instanceB.baseUrl}/api/admin/wallet/reconcile-payout`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          targetUid: 'courier_recon_http',
+          idempotencyKey: activeKey,
+          resolution: 'compensate_failed',
+          reason: 'Provider confirmed definitive transfer failure after status check',
+        }),
+      });
+      assert.equal(activeReconAfterConfirm.status, 200);
+      const activeReconBody = await activeReconAfterConfirm.json();
+      assert.equal(activeReconBody.restoredBalance, 10000);
+
+      const userAfterActiveRecon = await dbA.collection('users').doc('courier_recon_http').get();
+      assert.equal(userAfterActiveRecon.data()?.courierWalletBalanceFCFA, 10000);
+      assert.equal(userAfterActiveRecon.data()?.walletBalanceFCFA, 555);
+      assert.equal((await dbA.collection('payout_idempotency').doc(activeDocId).get()).data()?.status, 'failed');
+      assert.equal((await dbA.collection('payout_user_locks').doc('courier_recon_http').get()).exists, false);
+      const activeRevSnap = await dbA.collection('courier_wallet_transactions').doc(`wrev_${activeDocId}`).get();
+      assert.equal(activeRevSnap.exists, true);
+      assert.equal(activeRevSnap.data()?.walletType, 'courier');
+      assert.equal(activeRevSnap.data()?.type, 'payout_reversal_credit');
+      assert.equal(activeRevSnap.data()?.direction, 'credit');
+      assert.equal(activeRevSnap.data()?.amountFCFA, 4000);
+      assert.equal(activeRevSnap.data()?.balanceAfter, 10000);
+      assert.equal(activeRevSnap.data()?.status, 'committed');
+
+      // 3. Admin reconcile 'uncertain' payout with 'compensate_failed' after explicit provider failure confirmation restores balance and unlocks user
       const uncertainKey = 'http_uncertain_recon_key';
       const uncertainDocId = getPayoutIdempotencyDocId('courier_recon_http', uncertainKey);
-      await dbA.collection('users').doc('courier_recon_http').update({ walletBalanceFCFA: 4000 });
+      await dbA.collection('users').doc('courier_recon_http').update({ courierWalletBalanceFCFA: 8000 });
       await dbA.collection('payout_idempotency').doc(uncertainDocId).set({
         id: uncertainDocId,
         uid: 'courier_recon_http',
+        walletType: 'courier',
         idempotencyKey: uncertainKey,
         amount: 2000,
         reservedAmount: 2000,
-        balanceBefore: 6000,
-        balanceAfter: 4000,
+        balanceBefore: 10000,
+        balanceAfter: 8000,
         status: 'uncertain',
+        createdAt: now,
       });
       await dbA.collection('payout_user_locks').doc('courier_recon_http').set({
         uid: 'courier_recon_http',
+        walletType: 'courier',
         activeDocKeyId: uncertainDocId,
+        idempotencyKey: uncertainKey,
+        amount: 2000,
         status: 'uncertain',
+        updatedAt: now,
+      });
+      await dbA.collection('courier_wallet_transactions').doc(`wtx_${uncertainDocId}`).set({
+        id: `wtx_${uncertainDocId}`,
+        uid: 'courier_recon_http',
+        walletType: 'courier',
+        idempotencyDocId: uncertainDocId,
+        idempotencyKey: uncertainKey,
+        type: 'payout_debit',
+        direction: 'debit',
+        amountFCFA: 2000,
+        balanceBefore: 10000,
+        balanceAfter: 8000,
+        currency: 'XOF',
+        status: 'uncertain',
+        createdAt: now,
       });
 
       const reconRes = await fetch(`${instanceB.baseUrl}/api/admin/wallet/reconcile-payout`, {
@@ -1251,15 +1486,26 @@ describe('Real Firestore & Auth Emulator P0 Security + Multi-Instance Integratio
           targetUid: 'courier_recon_http',
           idempotencyKey: uncertainKey,
           resolution: 'compensate_failed',
-          reason: 'Provider confirmed timeout',
+          reason: 'Provider confirmed timeout and definitive non-execution',
         }),
       });
       assert.equal(reconRes.status, 200);
       const reconBody = await reconRes.json();
-      assert.equal(reconBody.restoredBalance, 6000);
+      assert.equal(reconBody.restoredBalance, 10000);
 
       const finalUserSnap = await dbA.collection('users').doc('courier_recon_http').get();
-      assert.equal(finalUserSnap.data()?.walletBalanceFCFA, 6000);
+      assert.equal(finalUserSnap.data()?.courierWalletBalanceFCFA, 10000);
+      assert.equal(finalUserSnap.data()?.walletBalanceFCFA, 555);
+      assert.equal((await dbA.collection('payout_idempotency').doc(uncertainDocId).get()).data()?.status, 'failed');
+      assert.equal((await dbA.collection('payout_user_locks').doc('courier_recon_http').get()).exists, false);
+      const uncertainRevSnap = await dbA.collection('courier_wallet_transactions').doc(`wrev_${uncertainDocId}`).get();
+      assert.equal(uncertainRevSnap.exists, true);
+      assert.equal(uncertainRevSnap.data()?.walletType, 'courier');
+      assert.equal(uncertainRevSnap.data()?.type, 'payout_reversal_credit');
+      assert.equal(uncertainRevSnap.data()?.direction, 'credit');
+      assert.equal(uncertainRevSnap.data()?.amountFCFA, 2000);
+      assert.equal(uncertainRevSnap.data()?.balanceAfter, 10000);
+      assert.equal(uncertainRevSnap.data()?.status, 'committed');
     } finally {
       await Promise.all([instanceA.stop(), instanceB.stop()]);
     }
@@ -1350,13 +1596,64 @@ describe('Real Firestore & Auth Emulator P0 Security + Multi-Instance Integratio
       assert.equal(assignRes.status, 200);
       assert.equal((await dbA.collection('deliveries').doc('LL-BIZ-EMU-1').get()).data()?.courierId, 'courier_biz_emu');
 
+      const unauthWalletAdj = await fetch(`${instanceA.baseUrl}/api/admin/wallet/adjust`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${courierToken}` },
+        body: JSON.stringify({
+          targetUid: 'courier_biz_emu',
+          walletType: 'courier',
+          amount: 5000,
+          type: 'credit',
+          note: 'Unauthorized attempt',
+        }),
+      });
+      assert.equal(unauthWalletAdj.status, 403);
+
+      const missingCompartmentAdj = await fetch(`${instanceA.baseUrl}/api/admin/wallet/adjust`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          targetUid: 'courier_biz_emu',
+          amount: 5000,
+          type: 'credit',
+          note: 'Missing walletType check',
+        }),
+      });
+      assert.equal(missingCompartmentAdj.status, 400);
+      assert.equal((await missingCompartmentAdj.json()).code, 'WALLET_TYPE_REQUIRED');
+
       const walletAdjRes = await fetch(`${instanceA.baseUrl}/api/admin/wallet/adjust`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
-        body: JSON.stringify({ targetUid: 'courier_biz_emu', amount: 5000, type: 'credit', reason: 'Bonus test' }),
+        body: JSON.stringify({
+          targetUid: 'courier_biz_emu',
+          walletType: 'courier',
+          amount: 5000,
+          type: 'credit',
+          note: 'Bonus test',
+        }),
       });
       assert.equal(walletAdjRes.status, 200);
-      assert.equal((await dbB.collection('users').doc('courier_biz_emu').get()).data()?.walletBalanceFCFA, 5000);
+      const walletAdjBody = await walletAdjRes.json();
+      assert.equal(walletAdjBody.walletType, 'courier');
+      assert.equal(walletAdjBody.balanceBefore, 0);
+      assert.equal(walletAdjBody.balanceAfter, 5000);
+      assert.ok(walletAdjBody.txId);
+
+      const adjustedCourierSnap = await dbB.collection('users').doc('courier_biz_emu').get();
+      assert.equal(adjustedCourierSnap.data()?.courierWalletBalanceFCFA, 5000);
+      assert.equal(adjustedCourierSnap.data()?.walletBalanceFCFA, 0);
+
+      const adjTxSnap = await dbB.collection('courier_wallet_transactions').doc(walletAdjBody.txId).get();
+      assert.equal(adjTxSnap.exists, true);
+      assert.equal(adjTxSnap.data()?.walletType, 'courier');
+      assert.equal(adjTxSnap.data()?.type, 'admin_adjustment_credit');
+      assert.equal(adjTxSnap.data()?.direction, 'credit');
+      assert.equal(adjTxSnap.data()?.amountFCFA, 5000);
+      assert.equal(adjTxSnap.data()?.balanceBefore, 0);
+      assert.equal(adjTxSnap.data()?.balanceAfter, 5000);
+      assert.equal(adjTxSnap.data()?.status, 'committed');
+      assert.equal(adjTxSnap.data()?.note, 'Bonus test');
 
       const dirCreateRes = await fetch(`${instanceA.baseUrl}/api/admin/directory/user`, {
         method: 'POST',
