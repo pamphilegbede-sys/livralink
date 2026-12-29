@@ -23,16 +23,62 @@ import {
   P0FirestoreLike,
   PayoutProviderAdapter,
 } from '../server/p0Security';
+import {
+  assertLocalEmulatorHost,
+  assertNonProductionEmulatorProjectId,
+  DEMO_P0_EMULATOR_PROJECT_ID,
+  DEMO_P0_STORAGE_BUCKET,
+  NAMED_FIRESTORE_DATABASE_ID,
+} from '../server/emulatorGuard';
 
-const PROJECT_ID = 'gen-lang-client-0654978401';
-const NAMED_DB_ID = 'ai-studio-livralink-f9d2844b-bf6d-492f-9504-2721bd1820b6';
+const PROJECT_ID = assertNonProductionEmulatorProjectId(DEMO_P0_EMULATOR_PROJECT_ID, {
+  expectedProjectId: 'demo-livralink-p0-test',
+  requireDemoPrefix: true,
+  context: 'p0FirestoreEmulator.test.ts',
+});
+const NAMED_DB_ID = NAMED_FIRESTORE_DATABASE_ID;
+const STORAGE_BUCKET = DEMO_P0_STORAGE_BUCKET;
 const SHARED_SECRET_32 = 'livralink-real-emulator-shared-hmac-secret-2026-v1';
 
-const FIRESTORE_EMU = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080';
-const AUTH_EMU = process.env.FIREBASE_AUTH_EMULATOR_HOST || '127.0.0.1:9099';
+// Fail-closed: never fall back to silent defaults or allow non-loopback emulator targets.
+const FIRESTORE_EMU = assertLocalEmulatorHost(
+  'FIRESTORE_EMULATOR_HOST',
+  process.env.FIRESTORE_EMULATOR_HOST
+);
+const AUTH_EMU = assertLocalEmulatorHost(
+  'FIREBASE_AUTH_EMULATOR_HOST',
+  process.env.FIREBASE_AUTH_EMULATOR_HOST
+);
+const STORAGE_EMU = (process.env.FIREBASE_STORAGE_EMULATOR_HOST || '').trim()
+  ? assertLocalEmulatorHost('FIREBASE_STORAGE_EMULATOR_HOST', process.env.FIREBASE_STORAGE_EMULATOR_HOST)
+  : undefined;
 
+if ((process.env.GCLOUD_PROJECT || '').trim()) {
+  assertNonProductionEmulatorProjectId(process.env.GCLOUD_PROJECT, {
+    expectedProjectId: PROJECT_ID,
+    requireDemoPrefix: true,
+    context: 'GCLOUD_PROJECT',
+  });
+}
+if ((process.env.FIREBASE_PROJECT_ID || '').trim()) {
+  assertNonProductionEmulatorProjectId(process.env.FIREBASE_PROJECT_ID, {
+    expectedProjectId: PROJECT_ID,
+    requireDemoPrefix: true,
+    context: 'FIREBASE_PROJECT_ID',
+  });
+}
+
+delete process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
+delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
+delete process.env.GCLOUD_STORAGE_BUCKET;
+delete process.env.VITE_FIREBASE_STORAGE_BUCKET;
 process.env.FIRESTORE_EMULATOR_HOST = FIRESTORE_EMU;
 process.env.FIREBASE_AUTH_EMULATOR_HOST = AUTH_EMU;
+process.env.FIREBASE_PROJECT_ID = PROJECT_ID;
+process.env.GCLOUD_PROJECT = PROJECT_ID;
+process.env.FIREBASE_DATABASE_ID = NAMED_DB_ID;
+process.env.FIRESTORE_DATABASE_ID = NAMED_DB_ID;
+process.env.FIREBASE_STORAGE_BUCKET = STORAGE_BUCKET;
 
 let appA: App;
 let appB: App;
@@ -228,9 +274,23 @@ async function spawnServerInstance(params: {
   }
   childEnv.FIRESTORE_EMULATOR_HOST = FIRESTORE_EMU;
   childEnv.FIREBASE_AUTH_EMULATOR_HOST = AUTH_EMU;
+  if (STORAGE_EMU) {
+    childEnv.FIREBASE_STORAGE_EMULATOR_HOST = STORAGE_EMU;
+  } else {
+    delete childEnv.FIREBASE_STORAGE_EMULATOR_HOST;
+  }
+  childEnv.FIREBASE_PROJECT_ID = PROJECT_ID;
+  childEnv.GCLOUD_PROJECT = PROJECT_ID;
+  childEnv.FIREBASE_DATABASE_ID = NAMED_DB_ID;
+  childEnv.FIRESTORE_DATABASE_ID = NAMED_DB_ID;
+  childEnv.FIREBASE_STORAGE_BUCKET = STORAGE_BUCKET;
   childEnv.NODE_ENV = 'production';
   childEnv.DISABLE_VITE_MIDDLEWARE = 'true';
   childEnv.PORT = String(params.port);
+  delete childEnv.FIREBASE_SERVICE_ACCOUNT_KEY;
+  delete childEnv.GOOGLE_APPLICATION_CREDENTIALS;
+  delete childEnv.GCLOUD_STORAGE_BUCKET;
+  delete childEnv.VITE_FIREBASE_STORAGE_BUCKET;
   delete childEnv.DEFAULT_APP_PORT;
   delete childEnv.OTP_SECRET_SALT;
   delete childEnv.POD_OTP_HMAC_SECRET;
@@ -572,8 +632,8 @@ describe('Real Firestore & Auth Emulator P0 Security + Multi-Instance Integratio
 
       const podPayload = {
         podOtpToken: verifyPodBody.podOtpToken,
-        photoUrl: 'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0654978401.firebasestorage.app/o/pod%2FLL-HTTP-EMU-1%2Fp1.jpg?alt=media',
-        signatureDataUrl: 'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0654978401.firebasestorage.app/o/pod%2FLL-HTTP-EMU-1%2Fs1.png?alt=media',
+        photoUrl: `https://firebasestorage.googleapis.com/v0/b/${STORAGE_BUCKET}/o/pod%2FLL-HTTP-EMU-1%2Fp1.jpg?alt=media`,
+        signatureDataUrl: `https://firebasestorage.googleapis.com/v0/b/${STORAGE_BUCKET}/o/pod%2FLL-HTTP-EMU-1%2Fs1.png?alt=media`,
         signedByName: 'Client HTTP Emu',
       };
 
@@ -1380,8 +1440,8 @@ describe('Real Firestore & Auth Emulator P0 Security + Multi-Instance Integratio
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${courierToken}` },
         body: JSON.stringify({
           podOtpToken: verifyBody.podOtpToken,
-          photoUrl: 'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0654978401.firebasestorage.app/o/pod%2FLL-BIZ-EMU-1%2Fbiz.jpg?alt=media',
-          signatureDataUrl: 'https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0654978401.firebasestorage.app/o/pod%2FLL-BIZ-EMU-1%2Fbiz_sig.png?alt=media',
+          photoUrl: `https://firebasestorage.googleapis.com/v0/b/${STORAGE_BUCKET}/o/pod%2FLL-BIZ-EMU-1%2Fbiz.jpg?alt=media`,
+          signatureDataUrl: `https://firebasestorage.googleapis.com/v0/b/${STORAGE_BUCKET}/o/pod%2FLL-BIZ-EMU-1%2Fbiz_sig.png?alt=media`,
           signedByName: 'Awa Destinataire',
         }),
       });

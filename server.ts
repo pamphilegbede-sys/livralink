@@ -14,6 +14,10 @@ import {
   getAssignedCourierIdFromOrder,
   P0FirestoreLike,
 } from './src/server/p0Security';
+import {
+  FirebaseAppletFileConfig,
+  resolveFirebaseAdminConfig,
+} from './src/server/emulatorGuard';
 import { reconcileDeliveryTimeline } from './src/utils/deliveryStatusSync';
 import {
   buildDirectVerificationUrl,
@@ -633,7 +637,8 @@ let configuredStorageBucket =
 const isTestRuntimeEnv = process.env.NODE_ENV === 'test';
 const hasFirebaseEmulatorHost = Boolean(
   (process.env.FIRESTORE_EMULATOR_HOST || '').trim() ||
-  (process.env.FIREBASE_AUTH_EMULATOR_HOST || '').trim()
+  (process.env.FIREBASE_AUTH_EMULATOR_HOST || '').trim() ||
+  (process.env.FIREBASE_STORAGE_EMULATOR_HOST || '').trim()
 );
 const rawServiceAccountEnv = (process.env.FIREBASE_SERVICE_ACCOUNT_KEY || '').trim();
 const hasExplicitServiceAccountJson = rawServiceAccountEnv.startsWith('{');
@@ -641,21 +646,43 @@ const shouldInitializeFirebaseAdmin =
   !isTestRuntimeEnv || hasFirebaseEmulatorHost || hasExplicitServiceAccountJson;
 
 if (shouldInitializeFirebaseAdmin) {
-  try {
-    let projectId = process.env.FIREBASE_PROJECT_ID || process.env.GCLOUD_PROJECT || 'gen-lang-client-0654978401';
-    const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-    if (fs.existsSync(configPath)) {
-      try {
-        const cfg = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-        if (cfg.projectId) projectId = cfg.projectId;
-        if (cfg.firestoreDatabaseId) configuredDatabaseId = cfg.firestoreDatabaseId;
-        if (cfg.storageBucket) configuredStorageBucket = cfg.storageBucket;
-      } catch {}
-    }
+  let fileConfig: FirebaseAppletFileConfig | undefined;
+  const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+  if (fs.existsSync(configPath)) {
+    try {
+      fileConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    } catch {}
+  }
 
+  // Fail-closed outside try/catch: if any emulator host is non-loopback or targets
+  // a production project ID, abort startup immediately rather than warning and continuing.
+  const resolvedAdminConfig = resolveFirebaseAdminConfig({
+    env: process.env,
+    fileConfig,
+    hasExplicitServiceAccountJson,
+  });
+
+  const projectId = resolvedAdminConfig.projectId;
+  configuredDatabaseId = resolvedAdminConfig.databaseId;
+  configuredStorageBucket = resolvedAdminConfig.storageBucket;
+
+  try {
     const existingApps = getApps();
     if (existingApps.length === 0) {
-      if (hasExplicitServiceAccountJson) {
+      if (resolvedAdminConfig.emulator.active) {
+        if (hasExplicitServiceAccountJson) {
+          console.warn(
+            '[FIREBASE-ADMIN] Mode émulateur isolé actif : FIREBASE_SERVICE_ACCOUNT_KEY ignoré volontairement.'
+          );
+        }
+        firebaseAdminApp = initializeApp({
+          projectId,
+          storageBucket: configuredStorageBucket,
+        });
+        console.log(
+          `[FIREBASE-ADMIN] Mode émulateur isolé initialisé pour le projet: ${projectId} (DB: ${configuredDatabaseId})`
+        );
+      } else if (resolvedAdminConfig.useServiceAccount) {
         try {
           const parsedSa = JSON.parse(rawServiceAccountEnv);
           firebaseAdminApp = initializeApp({
@@ -670,7 +697,9 @@ if (shouldInitializeFirebaseAdmin) {
       } else {
         firebaseAdminApp = initializeApp({ projectId, storageBucket: configuredStorageBucket });
       }
-      console.log(`[FIREBASE-ADMIN] SDK initialisé avec succès pour le projet: ${projectId}`);
+      if (!resolvedAdminConfig.emulator.active) {
+        console.log(`[FIREBASE-ADMIN] SDK initialisé avec succès pour le projet: ${projectId}`);
+      }
     } else {
       firebaseAdminApp = existingApps[0];
     }

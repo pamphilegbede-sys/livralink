@@ -19,10 +19,37 @@ import {
   RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import * as fs from 'node:fs';
+import {
+  assertNonProductionEmulatorProjectId,
+  DEMO_STORAGE_RULES_PROJECT_ID,
+  parseLocalEmulatorHost,
+} from './src/server/emulatorGuard';
 
 let testEnv: RulesTestEnvironment;
 
-const PROJECT_ID = 'ai-studio-livralink-storage-test';
+const PROJECT_ID = assertNonProductionEmulatorProjectId(DEMO_STORAGE_RULES_PROJECT_ID, {
+  expectedProjectId: 'ai-studio-livralink-storage-test',
+  context: 'storage.rules.test.ts',
+});
+
+// Fail-closed: refuse execution if Storage or Firestore emulator hosts are missing or non-loopback.
+const STORAGE_EMU = parseLocalEmulatorHost(
+  'FIREBASE_STORAGE_EMULATOR_HOST',
+  process.env.FIREBASE_STORAGE_EMULATOR_HOST
+);
+parseLocalEmulatorHost('FIRESTORE_EMULATOR_HOST', process.env.FIRESTORE_EMULATOR_HOST);
+if ((process.env.GCLOUD_PROJECT || '').trim()) {
+  assertNonProductionEmulatorProjectId(process.env.GCLOUD_PROJECT, {
+    expectedProjectId: PROJECT_ID,
+    context: 'GCLOUD_PROJECT',
+  });
+}
+if ((process.env.FIREBASE_PROJECT_ID || '').trim()) {
+  assertNonProductionEmulatorProjectId(process.env.FIREBASE_PROJECT_ID, {
+    expectedProjectId: PROJECT_ID,
+    context: 'FIREBASE_PROJECT_ID',
+  });
+}
 
 describe('LivraLink Firebase Storage Security Rules Test Suite', () => {
   before(async () => {
@@ -30,8 +57,8 @@ describe('LivraLink Firebase Storage Security Rules Test Suite', () => {
       projectId: PROJECT_ID,
       storage: {
         rules: fs.readFileSync('storage.rules', 'utf8'),
-        host: '127.0.0.1',
-        port: 9199,
+        host: STORAGE_EMU.host,
+        port: STORAGE_EMU.port,
       },
     });
   });

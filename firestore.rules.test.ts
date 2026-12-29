@@ -27,10 +27,36 @@ import {
   RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import * as fs from 'fs';
+import {
+  assertNonProductionEmulatorProjectId,
+  DEMO_FIRESTORE_RULES_PROJECT_ID,
+  parseLocalEmulatorHost,
+} from './src/server/emulatorGuard';
 
 let testEnv: RulesTestEnvironment;
 
-const PROJECT_ID = 'ai-studio-livralink-security-test';
+const PROJECT_ID = assertNonProductionEmulatorProjectId(DEMO_FIRESTORE_RULES_PROJECT_ID, {
+  expectedProjectId: 'ai-studio-livralink-security-test',
+  context: 'firestore.rules.test.ts',
+});
+
+// Fail-closed: refuse execution if FIRESTORE_EMULATOR_HOST is missing or non-loopback.
+const FIRESTORE_EMU = parseLocalEmulatorHost(
+  'FIRESTORE_EMULATOR_HOST',
+  process.env.FIRESTORE_EMULATOR_HOST
+);
+if ((process.env.GCLOUD_PROJECT || '').trim()) {
+  assertNonProductionEmulatorProjectId(process.env.GCLOUD_PROJECT, {
+    expectedProjectId: PROJECT_ID,
+    context: 'GCLOUD_PROJECT',
+  });
+}
+if ((process.env.FIREBASE_PROJECT_ID || '').trim()) {
+  assertNonProductionEmulatorProjectId(process.env.FIREBASE_PROJECT_ID, {
+    expectedProjectId: PROJECT_ID,
+    context: 'FIREBASE_PROJECT_ID',
+  });
+}
 
 describe('LivraLink Complete Security Rules Test Suite', () => {
   before(async () => {
@@ -38,8 +64,8 @@ describe('LivraLink Complete Security Rules Test Suite', () => {
       projectId: PROJECT_ID,
       firestore: {
         rules: fs.readFileSync('firestore.rules', 'utf8'),
-        host: '127.0.0.1',
-        port: 8080,
+        host: FIRESTORE_EMU.host,
+        port: FIRESTORE_EMU.port,
       },
     });
   });
