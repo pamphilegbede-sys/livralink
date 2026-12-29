@@ -2031,6 +2031,7 @@ describe('Real Firestore & Auth Emulator P0 Security + Multi-Instance Integratio
         status: 'succeeded',
       },
     });
+    let waveS2sCalledUrl = '';
     const whRes = await handleMobileMoneyWebhook(dbB as unknown as P0FirestoreLike, {
       rawBody: Buffer.from(whBody),
       headers: { 'wave-signature': signWave(whBody, nowSec) },
@@ -2042,19 +2043,26 @@ describe('Real Firestore & Auth Emulator P0 Security + Multi-Instance Integratio
         MOBILE_MONEY_API_KEY: 'wave-emu-key',
       },
       nowMs: now,
-      verifyPayoutStatusForTests: async () => ({
-        verified: true,
-        providerMode: 'wave',
-        providerReference: 'wave_emu_race_1',
-        status: 'paid',
-        amountFCFA: 6000,
-        currency: 'XOF',
-      }),
+      httpGet: async (url) => {
+        waveS2sCalledUrl = url;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            id: 'wave_emu_race_1',
+            status: 'succeeded',
+            amount: 6000,
+            currency: 'XOF',
+          }),
+          text: async () => JSON.stringify({ id: 'wave_emu_race_1', status: 'succeeded' }),
+        } as any;
+      },
     });
 
     releaseAfterWebhook();
     const adminCompRes = await adminCompPromise;
 
+    assert.equal(waveS2sCalledUrl, 'https://api.wave.com/v1/payout/wave_emu_race_1');
     assert.equal(whRes.ok, true);
     assert.equal(adminCompRes.ok, false);
     if (!adminCompRes.ok) {
