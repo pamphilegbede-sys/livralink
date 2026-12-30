@@ -18,12 +18,17 @@ Ce document décrit les **contrats officiels vérifiés** pour chaque prestatair
 Documentation officielle : https://docs.saspay.me/
 Tableau de bord marchand : https://app.saspay.me/
 
-- `SASPAY_ENVIRONMENT` : `sandbox` (tests) ou `live` (production)
+- `SASPAY_ENVIRONMENT` : `sandbox` (tests) ou `live` (production) — **obligatoire**, aucune valeur par défaut implicite
 - `SASPAY_API_BASE_URL` :
-  - Sandbox : `https://sandbox-api.saspay.me/api/v1`
-  - Production : `https://api.saspay.me/api/v1`
-- `SASPAY_API_KEY` : clé API secrète serveur (jamais exposée en `VITE_*`)
-- `SASPAY_WEBHOOK_SECRET` : secret de signature webhook serveur (>= 16 caractères, jamais exposé en `VITE_*`)
+  - Sandbox : `https://sandbox-api.saspay.me/api/v1` (HTTPS exact obligatoire)
+  - Production : `https://api.saspay.me/api/v1` (HTTPS exact obligatoire)
+- **Identifiants Sandbox** (lus exclusivement si `SASPAY_ENVIRONMENT=sandbox`) :
+  - `SASPAY_SANDBOX_API_KEY` : clé API secrète Sandbox serveur (jamais exposée en `VITE_*`)
+  - `SASPAY_SANDBOX_WEBHOOK_SECRET` : secret de signature webhook Sandbox (>= 16 caractères)
+- **Identifiants Live** (lus exclusivement si `SASPAY_ENVIRONMENT=live`) :
+  - `SASPAY_LIVE_API_KEY` : clé API secrète Live serveur (jamais exposée en `VITE_*`)
+  - `SASPAY_LIVE_WEBHOOK_SECRET` : secret de signature webhook Live (>= 16 caractères)
+- **Compatibilité temporaire (Sandbox uniquement)** : les anciens noms génériques `SASPAY_API_KEY` et `SASPAY_WEBHOOK_SECRET` ne sont tolérés que si `SASPAY_ENVIRONMENT=sandbox`, `SASPAY_API_BASE_URL=https://sandbox-api.saspay.me/api/v1` et qu'aucune variable `SASPAY_SANDBOX_*` n'est définie. Ils sont **strictement refusés en mode Live**.
 - `SASPAY_ENABLED_NETWORKS` : réseaux Bénin confirmés actifs (par défaut `mtn_bj` uniquement — ne pas ajouter Moov Money ou Celtiis sans confirmation effective sur le compte marchand)
 
 Événements webhook supportés :
@@ -61,7 +66,10 @@ L'intégration exécutable FedaPay (API, création/vérification S2S, webhooks, 
 
 ## 4. Liste de vérification avant mise en production SasPay
 1. Créer et vérifier le compte marchand sur https://app.saspay.me/.
-2. Provisionner `SASPAY_API_KEY`, `SASPAY_WEBHOOK_SECRET`, `SASPAY_ENVIRONMENT` et `SASPAY_API_BASE_URL` dans Secret Manager / variables serveur.
+2. Provisionner séparément dans Secret Manager / variables serveur :
+   - Sandbox : `SASPAY_SANDBOX_API_KEY`, `SASPAY_SANDBOX_WEBHOOK_SECRET`, `SASPAY_ENVIRONMENT=sandbox`, `SASPAY_API_BASE_URL=https://sandbox-api.saspay.me/api/v1`
+   - Live : `SASPAY_LIVE_API_KEY`, `SASPAY_LIVE_WEBHOOK_SECRET`, `SASPAY_ENVIRONMENT=live`, `SASPAY_API_BASE_URL=https://api.saspay.me/api/v1`
+   - Aucun identifiant ni secret webhook ne doit être identique entre Sandbox et Live.
 3. Configurer l’URL webhook `https://<votre-domaine>/api/webhooks/saspay` (ou l'alias `/api/webhooks/mobile-money`) avec les 4 événements `transaction.*`.
 4. Confirmer les réseaux Bénin actifs au-delà de `mtn_bj` avant de modifier `SASPAY_ENABLED_NETWORKS`.
 5. Vérifier les tarifs réels via le bouton **« Consulter mes tarifs SasPay »** dans l'administration.

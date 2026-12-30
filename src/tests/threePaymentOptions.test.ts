@@ -19,8 +19,8 @@ const SASPAY_ENV: NodeJS.ProcessEnv = {
   NODE_ENV: 'test',
   SASPAY_ENVIRONMENT: 'sandbox',
   SASPAY_API_BASE_URL: 'https://sandbox-api.saspay.me/api/v1',
-  SASPAY_API_KEY: 'sk_test_saspay_three_options_123456',
-  SASPAY_WEBHOOK_SECRET: 'whsec_test_saspay_three_options_654321',
+  SASPAY_SANDBOX_API_KEY: 'sk_test_saspay_three_options_123456',
+  SASPAY_SANDBOX_WEBHOOK_SECRET: 'whsec_test_saspay_three_options_654321',
   SASPAY_ENABLED_NETWORKS: 'mtn_bj,moov_bj,celtiis_bj,card',
   APP_URL: 'https://livralink.oxy-dev.cc',
 };
@@ -436,7 +436,7 @@ test('Option 2 (delivery_fee_online): SasPay charges deliveryFee only, rejects w
     rawBody: badPayload,
     headers: {
       'x-webhook-event': 'transaction.success',
-      'x-webhook-signature': signSasPayWebhook(badPayload, SASPAY_ENV.SASPAY_WEBHOOK_SECRET!, tsSec),
+      'x-webhook-signature': signSasPayWebhook(badPayload, SASPAY_ENV.SASPAY_SANDBOX_WEBHOOK_SECRET!, tsSec),
       'x-webhook-timestamp': String(tsSec),
     },
     env: SASPAY_ENV,
@@ -470,7 +470,7 @@ test('Option 2 (delivery_fee_online): SasPay charges deliveryFee only, rejects w
     rawBody: goodPayload,
     headers: {
       'x-webhook-event': 'transaction.success',
-      'x-webhook-signature': signSasPayWebhook(goodPayload, SASPAY_ENV.SASPAY_WEBHOOK_SECRET!, tsSec),
+      'x-webhook-signature': signSasPayWebhook(goodPayload, SASPAY_ENV.SASPAY_SANDBOX_WEBHOOK_SECRET!, tsSec),
       'x-webhook-timestamp': String(tsSec),
     },
     env: SASPAY_ENV,
@@ -610,7 +610,7 @@ test('Option 3 (full_online): charges product+delivery, blocks unpaid POD, credi
     rawBody: payload,
     headers: {
       'x-webhook-event': 'transaction.success',
-      'x-webhook-signature': signSasPayWebhook(payload, SASPAY_ENV.SASPAY_WEBHOOK_SECRET!, tsSec),
+      'x-webhook-signature': signSasPayWebhook(payload, SASPAY_ENV.SASPAY_SANDBOX_WEBHOOK_SECRET!, tsSec),
       'x-webhook-timestamp': String(tsSec),
     },
     env: SASPAY_ENV,

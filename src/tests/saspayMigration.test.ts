@@ -29,16 +29,18 @@ import type { P0DocumentRef, P0DocumentSnapshot, P0FirestoreLike } from '../serv
 
 process.env.NODE_ENV = 'test';
 
-const SASPAY_API_KEY = 'sp_sandbox_test_key_0123456789abcdef';
-const SASPAY_WEBHOOK_SECRET = 'whsec_saspay_test_secret_0123456789abcdef';
+const SASPAY_SANDBOX_API_KEY = 'sp_sandbox_test_key_0123456789abcdef';
+const SASPAY_SANDBOX_WEBHOOK_SECRET = 'whsec_saspay_sandbox_secret_0123456789abcdef';
+const SASPAY_LIVE_API_KEY = 'sp_live_fake_test_key_fedcba9876543210';
+const SASPAY_LIVE_WEBHOOK_SECRET = 'whsec_saspay_live_fake_secret_fedcba9876543210';
 
 const SASPAY_ENV: NodeJS.ProcessEnv = {
   NODE_ENV: 'test',
   PAYOUT_PROVIDER_MODE: 'saspay',
   SASPAY_ENVIRONMENT: 'sandbox',
   SASPAY_API_BASE_URL: 'https://sandbox-api.saspay.me/api/v1',
-  SASPAY_API_KEY,
-  SASPAY_WEBHOOK_SECRET,
+  SASPAY_SANDBOX_API_KEY,
+  SASPAY_SANDBOX_WEBHOOK_SECRET,
 };
 
 function signSasPayWebhook(rawBody: string, secret: string, tsSec: number): string {
@@ -253,9 +255,12 @@ test('SasPay 1-3: checkout creation, unconfigured fail-closed, invalid API key (
   assert.equal(evaluateSasPayConfig(SASPAY_ENV).ready, true);
   assert.equal(
     evaluateSasPayConfig({
-      ...SASPAY_ENV,
+      NODE_ENV: 'test',
+      PAYOUT_PROVIDER_MODE: 'saspay',
       SASPAY_ENVIRONMENT: 'live',
       SASPAY_API_BASE_URL: 'https://api.saspay.me/api/v1',
+      SASPAY_LIVE_API_KEY,
+      SASPAY_LIVE_WEBHOOK_SECRET,
     }).ready,
     true
   );
@@ -280,7 +285,7 @@ test('SasPay 1-3: checkout creation, unconfigured fail-closed, invalid API key (
   assert.equal(authFail.ok, false);
   assert.equal(authFail.status, 502);
   assert.equal(authFail.code, 'SASPAY_AUTH_FAILED');
-  assert.equal(authFail.error?.includes(SASPAY_API_KEY), false);
+  assert.equal(authFail.error?.includes(SASPAY_SANDBOX_API_KEY), false);
 
   const created = await createSasPayCheckoutSessionOnServer({
     amountFCFA: 2500,
@@ -291,7 +296,7 @@ test('SasPay 1-3: checkout creation, unconfigured fail-closed, invalid API key (
     env: SASPAY_ENV,
     httpPost: async (url, init) => {
       assert.equal(url, 'https://sandbox-api.saspay.me/api/v1/checkout-sessions/');
-      assert.equal(init.headers.Authorization, `Bearer ${SASPAY_API_KEY}`);
+      assert.equal(init.headers.Authorization, `Bearer ${SASPAY_SANDBOX_API_KEY}`);
       const payload = JSON.parse(init.body);
       assert.equal(payload.amount, '2500.00');
       assert.equal(payload.currency, 'XOF');
@@ -445,7 +450,7 @@ test('SasPay 9-12 & 21: webhook signature, expired timestamp, transaction.create
     headers: {
       'x-webhook-event': 'transaction.created',
       'x-webhook-timestamp': String(nowSec),
-      'x-webhook-signature': signSasPayWebhook(createdRaw, SASPAY_WEBHOOK_SECRET, nowSec),
+      'x-webhook-signature': signSasPayWebhook(createdRaw, SASPAY_SANDBOX_WEBHOOK_SECRET, nowSec),
     },
     env: SASPAY_ENV,
     nowMs,
@@ -487,9 +492,9 @@ test('SasPay 9-12 & 21: webhook signature, expired timestamp, transaction.create
     headers: {
       'x-webhook-event': 'transaction.success',
       'x-webhook-timestamp': String(expiredTs),
-      'x-webhook-signature': signSasPayWebhook(successPayload, SASPAY_WEBHOOK_SECRET, expiredTs),
+      'x-webhook-signature': signSasPayWebhook(successPayload, SASPAY_SANDBOX_WEBHOOK_SECRET, expiredTs),
     },
-    secret: SASPAY_WEBHOOK_SECRET,
+    secret: SASPAY_SANDBOX_WEBHOOK_SECRET,
     nowSeconds: nowSec,
   });
   assert.equal(expiredCheck.valid, false);
@@ -512,7 +517,7 @@ test('SasPay 9-12 & 21: webhook signature, expired timestamp, transaction.create
   const okHeaders = {
     'x-webhook-event': 'transaction.success',
     'x-webhook-timestamp': String(nowSec),
-    'x-webhook-signature': signSasPayWebhook(successPayload, SASPAY_WEBHOOK_SECRET, nowSec),
+    'x-webhook-signature': signSasPayWebhook(successPayload, SASPAY_SANDBOX_WEBHOOK_SECRET, nowSec),
   };
   const wh1 = await handleMobileMoneyWebhook(db, { rawBody: successPayload, headers: okHeaders, env: SASPAY_ENV, nowMs, httpGet: goodGet });
   assert.equal(wh1.ok, true);
@@ -643,8 +648,8 @@ test('SasPay 17-18 & 22-24: cash_on_delivery unaffected, defaults preserved, che
     ...SASPAY_ENV,
     NODE_ENV: 'production',
     MOBILE_MONEY_API_BASE_URL: 'https://api.saspay.me/api/v1',
-    MOBILE_MONEY_API_KEY: SASPAY_API_KEY,
-    MOBILE_MONEY_WEBHOOK_SECRET: SASPAY_WEBHOOK_SECRET,
+    MOBILE_MONEY_API_KEY: SASPAY_SANDBOX_API_KEY,
+    MOBILE_MONEY_WEBHOOK_SECRET: SASPAY_SANDBOX_WEBHOOK_SECRET,
   });
   const payoutRes = await payoutAdapter({
     uid: 'courier_sp',
@@ -755,4 +760,325 @@ test('SasPay 17-18 & 22-24: cash_on_delivery unaffected, defaults preserved, che
   // Verify S2S helper rejects simulated IDs
   const simCheck = await verifySasPayPaymentS2S({ paymentId: 'SIM_LLP_12345', env: SASPAY_ENV });
   assert.equal(simCheck.verified, false);
+});
+
+test('SasPay strict Sandbox/Live separation: all 12 mandatory scenarios + anti-bypass guards', async () => {
+  const sandboxEnv: NodeJS.ProcessEnv = {
+    NODE_ENV: 'test',
+    PAYOUT_PROVIDER_MODE: 'saspay',
+    SASPAY_ENVIRONMENT: 'sandbox',
+    SASPAY_API_BASE_URL: 'https://sandbox-api.saspay.me/api/v1',
+    SASPAY_SANDBOX_API_KEY,
+    SASPAY_SANDBOX_WEBHOOK_SECRET,
+  };
+  const liveEnv: NodeJS.ProcessEnv = {
+    NODE_ENV: 'test',
+    PAYOUT_PROVIDER_MODE: 'saspay',
+    SASPAY_ENVIRONMENT: 'live',
+    SASPAY_API_BASE_URL: 'https://api.saspay.me/api/v1',
+    SASPAY_LIVE_API_KEY,
+    SASPAY_LIVE_WEBHOOK_SECRET,
+  };
+
+  // 1. Sandbox avec ses propres clés -> accepté
+  const cfgSandboxOk = evaluateSasPayConfig(sandboxEnv);
+  assert.equal(cfgSandboxOk.ready, true);
+  assert.equal(cfgSandboxOk.environment, 'sandbox');
+  assert.equal(cfgSandboxOk.credentialSource, 'sandbox_dedicated');
+  assert.equal(cfgSandboxOk.apiKey, SASPAY_SANDBOX_API_KEY);
+  assert.equal(cfgSandboxOk.webhookSecret, SASPAY_SANDBOX_WEBHOOK_SECRET);
+
+  // 2. Live avec ses propres clés -> accepté (aucun appel réseau)
+  const cfgLiveOk = evaluateSasPayConfig(liveEnv);
+  assert.equal(cfgLiveOk.ready, true);
+  assert.equal(cfgLiveOk.environment, 'live');
+  assert.equal(cfgLiveOk.credentialSource, 'live_dedicated');
+  assert.equal(cfgLiveOk.apiKey, SASPAY_LIVE_API_KEY);
+  assert.equal(cfgLiveOk.webhookSecret, SASPAY_LIVE_WEBHOOK_SECRET);
+
+  // 3. Sandbox sans clé Sandbox -> refusé
+  const cfgSandboxNoKey = evaluateSasPayConfig({
+    SASPAY_ENVIRONMENT: 'sandbox',
+    SASPAY_API_BASE_URL: 'https://sandbox-api.saspay.me/api/v1',
+    SASPAY_SANDBOX_WEBHOOK_SECRET,
+  });
+  assert.equal(cfgSandboxNoKey.ready, false);
+  assert.equal(cfgSandboxNoKey.apiKey, '');
+  assert.equal(cfgSandboxNoKey.webhookSecret, '');
+
+  // 4. Live sans clé Live -> refusé
+  const cfgLiveNoKey = evaluateSasPayConfig({
+    SASPAY_ENVIRONMENT: 'live',
+    SASPAY_API_BASE_URL: 'https://api.saspay.me/api/v1',
+    SASPAY_LIVE_WEBHOOK_SECRET,
+  });
+  assert.equal(cfgLiveNoKey.ready, false);
+  assert.equal(cfgLiveNoKey.apiKey, '');
+  assert.equal(cfgLiveNoKey.webhookSecret, '');
+
+  // 5. Live avec uniquement des clés Sandbox (ou génériques) -> refusé
+  const cfgLiveOnlySandbox = evaluateSasPayConfig({
+    SASPAY_ENVIRONMENT: 'live',
+    SASPAY_API_BASE_URL: 'https://api.saspay.me/api/v1',
+    SASPAY_SANDBOX_API_KEY,
+    SASPAY_SANDBOX_WEBHOOK_SECRET,
+  });
+  assert.equal(cfgLiveOnlySandbox.ready, false);
+  assert.equal(cfgLiveOnlySandbox.apiKey, '');
+  assert.equal(cfgLiveOnlySandbox.webhookSecret, '');
+
+  const cfgLiveOnlyLegacy = evaluateSasPayConfig({
+    SASPAY_ENVIRONMENT: 'live',
+    SASPAY_API_BASE_URL: 'https://api.saspay.me/api/v1',
+    SASPAY_API_KEY: SASPAY_SANDBOX_API_KEY,
+    SASPAY_WEBHOOK_SECRET: SASPAY_SANDBOX_WEBHOOK_SECRET,
+  });
+  assert.equal(cfgLiveOnlyLegacy.ready, false);
+  assert.equal(cfgLiveOnlyLegacy.apiKey, '');
+
+  // 6. Sandbox avec uniquement des clés Live -> refusé
+  const cfgSandboxOnlyLive = evaluateSasPayConfig({
+    SASPAY_ENVIRONMENT: 'sandbox',
+    SASPAY_API_BASE_URL: 'https://sandbox-api.saspay.me/api/v1',
+    SASPAY_LIVE_API_KEY,
+    SASPAY_LIVE_WEBHOOK_SECRET,
+  });
+  assert.equal(cfgSandboxOnlyLive.ready, false);
+  assert.equal(cfgSandboxOnlyLive.apiKey, '');
+  assert.equal(cfgSandboxOnlyLive.webhookSecret, '');
+
+  // 7. URL Live associée à Sandbox -> refusé
+  const cfgSandboxWithLiveUrl = evaluateSasPayConfig({
+    ...sandboxEnv,
+    SASPAY_API_BASE_URL: 'https://api.saspay.me/api/v1',
+  });
+  assert.equal(cfgSandboxWithLiveUrl.ready, false);
+  assert.equal(cfgSandboxWithLiveUrl.baseUrl, '');
+
+  // 8. URL Sandbox associée à Live -> refusé
+  const cfgLiveWithSandboxUrl = evaluateSasPayConfig({
+    ...liveEnv,
+    SASPAY_API_BASE_URL: 'https://sandbox-api.saspay.me/api/v1',
+  });
+  assert.equal(cfgLiveWithSandboxUrl.ready, false);
+  assert.equal(cfgLiveWithSandboxUrl.baseUrl, '');
+
+  // Scénarios supplémentaires de robustesse URL / environnement / collision / compatibilité temporaire
+  assert.equal(evaluateSasPayConfig({ SASPAY_SANDBOX_API_KEY, SASPAY_SANDBOX_WEBHOOK_SECRET }).ready, false); // env absent
+  assert.equal(
+    evaluateSasPayConfig({
+      SASPAY_ENVIRONMENT: 'staging',
+      SASPAY_API_BASE_URL: 'https://sandbox-api.saspay.me/api/v1',
+      SASPAY_SANDBOX_API_KEY,
+      SASPAY_SANDBOX_WEBHOOK_SECRET,
+    }).ready,
+    false
+  ); // env invalide
+  assert.equal(
+    evaluateSasPayConfig({
+      ...sandboxEnv,
+      SASPAY_API_BASE_URL: 'http://sandbox-api.saspay.me/api/v1',
+    }).ready,
+    false
+  ); // HTTP interdit
+  assert.equal(
+    evaluateSasPayConfig({
+      ...liveEnv,
+      SASPAY_API_BASE_URL: 'https://api.saspay.me.evil.example/api/v1',
+    }).ready,
+    false
+  ); // hôte arbitraire interdit
+  assert.equal(
+    evaluateSasPayConfig({
+      ...sandboxEnv,
+      SASPAY_API_BASE_URL: 'https://sandbox-api.saspay.me/api/v2',
+    }).ready,
+    false
+  ); // chemin non officiel
+  assert.equal(
+    evaluateSasPayConfig({
+      ...sandboxEnv,
+      SASPAY_API_BASE_URL: 'https://sandbox-api.saspay.me/api/v1?x=1',
+    }).ready,
+    false
+  ); // query string interdite
+
+  // Collision de secrets Sandbox === Live -> refusé
+  assert.equal(
+    evaluateSasPayConfig({
+      ...liveEnv,
+      SASPAY_SANDBOX_API_KEY: SASPAY_LIVE_API_KEY,
+      SASPAY_SANDBOX_WEBHOOK_SECRET,
+    }).ready,
+    false
+  );
+  assert.equal(
+    evaluateSasPayConfig({
+      ...sandboxEnv,
+      SASPAY_LIVE_API_KEY,
+      SASPAY_LIVE_WEBHOOK_SECRET: SASPAY_SANDBOX_WEBHOOK_SECRET,
+    }).ready,
+    false
+  );
+
+  // Compatibilité temporaire Sandbox uniquement (refusée sans URL sandbox explicite, acceptée avec avertissement sinon)
+  const legacyNoUrl = evaluateSasPayConfig({
+    SASPAY_ENVIRONMENT: 'sandbox',
+    SASPAY_API_KEY: SASPAY_SANDBOX_API_KEY,
+    SASPAY_WEBHOOK_SECRET: SASPAY_SANDBOX_WEBHOOK_SECRET,
+  });
+  assert.equal(legacyNoUrl.ready, false);
+
+  const legacyMixedWithDedicated = evaluateSasPayConfig({
+    SASPAY_ENVIRONMENT: 'sandbox',
+    SASPAY_API_BASE_URL: 'https://sandbox-api.saspay.me/api/v1',
+    SASPAY_SANDBOX_API_KEY,
+    SASPAY_WEBHOOK_SECRET: SASPAY_SANDBOX_WEBHOOK_SECRET,
+  });
+  assert.equal(legacyMixedWithDedicated.ready, false);
+
+  const legacySandboxOk = evaluateSasPayConfig({
+    SASPAY_ENVIRONMENT: 'sandbox',
+    SASPAY_API_BASE_URL: 'https://sandbox-api.saspay.me/api/v1',
+    SASPAY_API_KEY: SASPAY_SANDBOX_API_KEY,
+    SASPAY_WEBHOOK_SECRET: SASPAY_SANDBOX_WEBHOOK_SECRET,
+  });
+  assert.equal(legacySandboxOk.ready, true);
+  assert.equal(legacySandboxOk.credentialSource, 'sandbox_legacy_temp');
+  assert.equal(legacySandboxOk.legacySandboxFallbackActive, true);
+  assert.ok(legacySandboxOk.warnings.length > 0);
+
+  // 9-12. Signatures webhook Sandbox / Live croisées
+  const nowSec = Math.floor(Date.now() / 1000);
+  const nowMs = nowSec * 1000;
+  const db = new InMemoryFirestore();
+  const makeTestEvent = (id: string) =>
+    JSON.stringify({
+      event: 'webhook.test',
+      event_id: id,
+      data: { id, reference: 'sep_test' },
+    });
+
+  // 9. Signature webhook Sandbox vérifiée en Sandbox -> acceptée
+  const body9 = makeTestEvent('evt_sep_9');
+  const wh9 = await handleMobileMoneyWebhook(db, {
+    rawBody: body9,
+    headers: {
+      'x-webhook-event': 'webhook.test',
+      'x-webhook-timestamp': String(nowSec),
+      'x-webhook-signature': signSasPayWebhook(body9, SASPAY_SANDBOX_WEBHOOK_SECRET, nowSec),
+    },
+    env: sandboxEnv,
+    nowMs,
+  });
+  assert.equal(wh9.ok, true);
+  assert.equal(wh9.status, 200);
+
+  // 10. Signature webhook Sandbox vérifiée en Live -> refusée
+  const body10 = makeTestEvent('evt_sep_10');
+  const wh10 = await handleMobileMoneyWebhook(db, {
+    rawBody: body10,
+    headers: {
+      'x-webhook-event': 'webhook.test',
+      'x-webhook-timestamp': String(nowSec),
+      'x-webhook-signature': signSasPayWebhook(body10, SASPAY_SANDBOX_WEBHOOK_SECRET, nowSec),
+    },
+    env: liveEnv,
+    nowMs,
+  });
+  assert.equal(wh10.ok, false);
+  assert.equal(wh10.status, 401);
+
+  // 11. Signature webhook Live vérifiée en Live -> acceptée (aucun appel réseau pour webhook.test)
+  const body11 = makeTestEvent('evt_sep_11');
+  const wh11 = await handleMobileMoneyWebhook(db, {
+    rawBody: body11,
+    headers: {
+      'x-webhook-event': 'webhook.test',
+      'x-webhook-timestamp': String(nowSec),
+      'x-webhook-signature': signSasPayWebhook(body11, SASPAY_LIVE_WEBHOOK_SECRET, nowSec),
+    },
+    env: liveEnv,
+    nowMs,
+  });
+  assert.equal(wh11.ok, true);
+  assert.equal(wh11.status, 200);
+
+  // 12. Signature webhook Live vérifiée en Sandbox -> refusée
+  const body12 = makeTestEvent('evt_sep_12');
+  const wh12 = await handleMobileMoneyWebhook(db, {
+    rawBody: body12,
+    headers: {
+      'x-webhook-event': 'webhook.test',
+      'x-webhook-timestamp': String(nowSec),
+      'x-webhook-signature': signSasPayWebhook(body12, SASPAY_LIVE_WEBHOOK_SECRET, nowSec),
+    },
+    env: sandboxEnv,
+    nowMs,
+  });
+  assert.equal(wh12.ok, false);
+  assert.equal(wh12.status, 401);
+
+  // Anti-bypass : MOBILE_MONEY_WEBHOOK_SECRET ne doit jamais valider un webhook SasPay
+  const fallbackSecret = 'whsec_mobile_money_generic_0123456789abcdef';
+  const bodyBypass = makeTestEvent('evt_sep_bypass_mm');
+  const whBypassMm = await handleMobileMoneyWebhook(db, {
+    rawBody: bodyBypass,
+    headers: {
+      'x-webhook-event': 'webhook.test',
+      'x-webhook-timestamp': String(nowSec),
+      'x-webhook-signature': signSasPayWebhook(bodyBypass, fallbackSecret, nowSec),
+    },
+    env: {
+      NODE_ENV: 'test',
+      PAYOUT_PROVIDER_MODE: 'saspay',
+      SASPAY_ENVIRONMENT: 'live',
+      SASPAY_API_BASE_URL: 'https://api.saspay.me/api/v1',
+      MOBILE_MONEY_WEBHOOK_SECRET: fallbackSecret,
+    },
+    nowMs,
+  });
+  assert.equal(whBypassMm.ok, false);
+  assert.equal(whBypassMm.code, 'SASPAY_NOT_CONFIGURED');
+
+  // Anti-bypass : SASPAY_*_WEBHOOK_SECRET ne doit jamais valider un webhook non-SasPay (ex: wave)
+  const waveBody = JSON.stringify({ id: 'w_evt_1', type: 'payout.succeeded', data: { id: 'p_1' } });
+  const waveSig = `t=${nowSec},v1=${signSasPayWebhook(waveBody, SASPAY_SANDBOX_WEBHOOK_SECRET, nowSec)}`;
+  const whBypassWave = await handleMobileMoneyWebhook(db, {
+    rawBody: waveBody,
+    headers: {
+      'wave-signature': waveSig,
+    },
+    env: {
+      NODE_ENV: 'test',
+      PAYOUT_PROVIDER_MODE: 'wave',
+      MOBILE_MONEY_API_BASE_URL: 'https://api.wave.com',
+      MOBILE_MONEY_API_KEY: 'wave_fake_key_123456',
+      SASPAY_ENVIRONMENT: 'sandbox',
+      SASPAY_API_BASE_URL: 'https://sandbox-api.saspay.me/api/v1',
+      SASPAY_SANDBOX_API_KEY,
+      SASPAY_SANDBOX_WEBHOOK_SECRET,
+    },
+    nowMs,
+  });
+  assert.equal(whBypassWave.ok, false);
+  assert.equal(whBypassWave.code, 'WEBHOOK_SECRET_MISSING');
+
+  // Vérification fail-closed de verifySasPayPaymentS2S et fetchSasPayMerchantRates en cas de mauvaise config
+  const s2sMisconf = await verifySasPayPaymentS2S({
+    paymentId: 'pay_sep_1',
+    env: cfgLiveWithSandboxUrl.environment ? { ...liveEnv, SASPAY_API_BASE_URL: 'https://sandbox-api.saspay.me/api/v1' } : {},
+  });
+  assert.equal(s2sMisconf.verified, false);
+
+  const ratesMisconf = await fetchSasPayMerchantRates({
+    env: cfgLiveOnlySandbox.environment ? {
+      SASPAY_ENVIRONMENT: 'live',
+      SASPAY_API_BASE_URL: 'https://api.saspay.me/api/v1',
+      SASPAY_SANDBOX_API_KEY,
+      SASPAY_SANDBOX_WEBHOOK_SECRET,
+    } : {},
+  });
+  assert.equal(ratesMisconf.ok, false);
+  assert.equal(ratesMisconf.code, 'SASPAY_NOT_CONFIGURED');
 });

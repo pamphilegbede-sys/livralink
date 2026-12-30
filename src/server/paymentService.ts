@@ -149,15 +149,33 @@ export async function handleMobileMoneyWebhook(
       ((headers['x-webhook-signature'] || headers['X-Webhook-Signature']) &&
         (headers['x-webhook-timestamp'] || headers['X-Webhook-Timestamp']))
   );
+  const hasOtherProviderWebhookHeaders = Boolean(
+    headers['wave-signature'] ||
+      headers['Wave-Signature'] ||
+      headers['x-kkiapay-secret'] ||
+      headers['X-Kkiapay-Secret'] ||
+      headers['x-callback-token'] ||
+      headers['X-Callback-Token'] ||
+      headers['x-momo-callback-token'] ||
+      headers['X-Momo-Callback-Token']
+  );
   const treatAsSasPayWebhook =
-    hasSasPayWebhookHeaders || (saspayCfg.ready && !readiness.ready);
-  const webhookSecret = (
-    treatAsSasPayWebhook || readiness.mode === 'saspay'
-      ? env.SASPAY_WEBHOOK_SECRET || env.MOBILE_MONEY_WEBHOOK_SECRET || ''
-      : env.MOBILE_MONEY_WEBHOOK_SECRET || env.SASPAY_WEBHOOK_SECRET || ''
-  ).trim();
+    hasSasPayWebhookHeaders ||
+    (!hasOtherProviderWebhookHeaders &&
+      (readiness.mode === 'saspay' || (saspayCfg.ready && !readiness.ready)));
 
-  if (isProduction && !treatAsSasPayWebhook && readiness.isSimulated) {
+  if (treatAsSasPayWebhook) {
+    if (!saspayCfg.ready) {
+      return {
+        ok: false,
+        status: isProduction ? 503 : 401,
+        code: 'SASPAY_NOT_CONFIGURED',
+        error:
+          saspayCfg.invalidReason ||
+          'Configuration SasPay invalide ou absente pour la vérification du webhook.',
+      };
+    }
+  } else if (isProduction && readiness.isSimulated) {
     return {
       ok: false,
       status: 503,
@@ -165,6 +183,10 @@ export async function handleMobileMoneyWebhook(
       error: 'Simulateur Mobile Money interdit en production.',
     };
   }
+
+  const webhookSecret = treatAsSasPayWebhook
+    ? saspayCfg.webhookSecret
+    : (env.MOBILE_MONEY_WEBHOOK_SECRET || '').trim();
 
   if (!webhookSecret || webhookSecret.length < 16) {
     return {
@@ -3503,6 +3525,10 @@ export async function getAdminSasPayOverview(
       payoutSupported: false as const,
       hasApiKey: Boolean(cfg.apiKey),
       hasWebhookSecret: Boolean(cfg.webhookSecret && cfg.webhookSecret.length >= 16),
+      credentialSource: cfg.credentialSource,
+      legacySandboxFallbackActive: cfg.legacySandboxFallbackActive,
+      warnings: cfg.warnings,
+      ...(cfg.invalidReason ? { invalidReason: cfg.invalidReason } : {}),
       missingEnvVars: cfg.missingEnvVars,
       country: 'BJ' as const,
       currency: 'XOF' as const,

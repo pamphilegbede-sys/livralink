@@ -128,9 +128,13 @@ function main() {
   console.log('[4] SasPay & Mobile Money (sans transaction)');
   console.log(`  SasPay ready         : ${saspay.ready ? 'OUI' : 'NON'}`);
   console.log(`  SasPay environment   : ${saspay.environment}`);
-  console.log(`  SasPay base URL      : ${saspay.baseUrl}`);
+  console.log(`  SasPay base URL      : ${saspay.baseUrl || '(invalide ou non défini)'}`);
+  console.log(`  SasPay cred. source  : ${saspay.credentialSource}${saspay.legacySandboxFallbackActive ? ' (compatibilité temporaire)' : ''}`);
   console.log(`  SasPay networks      : ${saspay.enabledNetworks.join(', ')}`);
   console.log(`  SasPay PAYOUT actif  : ${saspay.payoutSupported ? 'OUI' : 'NON (isolé fail-closed)'}`);
+  for (const w of saspay.warnings) {
+    console.log(`  SasPay avertissement : ${w}`);
+  }
   if (!saspay.ready) {
     console.log(`  SasPay diagnostic    : ${saspay.invalidReason}`);
     blockers.push(`SasPay non prêt : ${saspay.missingEnvVars.join(', ') || saspay.invalidReason}`);

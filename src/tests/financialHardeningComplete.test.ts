@@ -32,8 +32,8 @@ import { extractProviderTransactionPayload } from '../server/mobileMoneyAdapters
 const SASPAY_ENV = {
   SASPAY_ENVIRONMENT: 'sandbox',
   SASPAY_API_BASE_URL: 'https://sandbox-api.saspay.me/api/v1',
-  SASPAY_API_KEY: 'sk_test_hardening_key_123456',
-  SASPAY_WEBHOOK_SECRET: 'whsec_hardening_secret_1234567890',
+  SASPAY_SANDBOX_API_KEY: 'sk_test_hardening_key_123456',
+  SASPAY_SANDBOX_WEBHOOK_SECRET: 'whsec_hardening_secret_1234567890',
   SASPAY_ENABLED_NETWORKS: 'mtn_bj,moov_bj,celtiis_bj,card',
   PAYOUT_PROVIDER_MODE: 'mtn_momo', // Intentionally NOT saspay to verify PAYIN/PAYOUT decoupling
 };
@@ -310,7 +310,7 @@ test('Lot P0-C: PAYOUT_PROVIDER_MODE=mtn_momo never blocks SasPay PAYIN webhooks
     rawBody,
     headers: {
       'x-webhook-event': 'transaction.success',
-      'x-webhook-signature': signSasPayWebhook(rawBody, SASPAY_ENV.SASPAY_WEBHOOK_SECRET, tsSec),
+      'x-webhook-signature': signSasPayWebhook(rawBody, SASPAY_ENV.SASPAY_SANDBOX_WEBHOOK_SECRET, tsSec),
       'x-webhook-timestamp': String(tsSec),
     },
     env: SASPAY_ENV,

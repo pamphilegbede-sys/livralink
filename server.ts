@@ -107,6 +107,7 @@ import {
   verifyOfficialMobileMoneyWebhook,
   verifyPayoutStatusS2S,
 } from './src/server/mobileMoneyProvider';
+import { validateSasPayEnvironmentAndUrl } from './src/server/mobileMoneyAdapters';
 import {
   cancelAdminSasPayCheckoutSession,
   confirmOrderPaymentFromServerCheck,
@@ -333,7 +334,8 @@ app.use((req, res, next) => {
   const cspNonce = generateCspNonce();
   res.locals.cspNonce = cspNonce;
   const mobileMoneyOrigin = extractHttpsOrigin(process.env.MOBILE_MONEY_API_BASE_URL);
-  const saspayOrigin = extractHttpsOrigin(process.env.SASPAY_API_BASE_URL);
+  const saspayEnvCheck = validateSasPayEnvironmentAndUrl(process.env);
+  const saspayOrigin = saspayEnvCheck.urlValid ? extractHttpsOrigin(saspayEnvCheck.baseUrl) : null;
   const extraConnectOrigins = Array.from(new Set([mobileMoneyOrigin, saspayOrigin].filter(Boolean) as string[]));
   const headers = buildHttpSecurityHeaders({
     reqPath: req.path,
@@ -5130,14 +5132,17 @@ app.post('/api/admin/saspay/webhooks/test', requireAdminPermission('finance.mana
       return res.status(503).json({ success: false, code: 'FIRESTORE_UNAVAILABLE', error: 'Base de données temporairement indisponible.' });
     }
     const ctx = req.adminContext!;
-    const secret = (process.env.SASPAY_WEBHOOK_SECRET || process.env.MOBILE_MONEY_WEBHOOK_SECRET || '').trim();
-    if (!secret || secret.length < 16) {
+    const saspayCfg = evaluateSasPayConfig(process.env);
+    if (!saspayCfg.ready || !saspayCfg.webhookSecret || saspayCfg.webhookSecret.length < 16) {
       return res.status(503).json({
         success: false,
-        code: 'WEBHOOK_SECRET_MISSING',
-        error: 'SASPAY_WEBHOOK_SECRET (>= 16 caractères) doit être configuré côté serveur pour exécuter ce test.',
+        code: 'SASPAY_NOT_CONFIGURED',
+        error:
+          saspayCfg.invalidReason ||
+          `Configuration SasPay incomplète (${saspayCfg.missingEnvVars.join(', ') || 'secret webhook manquant'}).`,
       });
     }
+    const secret = saspayCfg.webhookSecret;
 
     const nowMs = Date.now();
     const tsSeconds = String(Math.floor(nowMs / 1000));

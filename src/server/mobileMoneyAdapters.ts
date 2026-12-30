@@ -46,11 +46,11 @@ export const MOBILE_MONEY_PROVIDER_CAPABILITIES: Record<
     requiredEnvVars: [
       'SASPAY_ENVIRONMENT',
       'SASPAY_API_BASE_URL',
-      'SASPAY_API_KEY',
-      'SASPAY_WEBHOOK_SECRET',
+      'SASPAY_SANDBOX_API_KEY / SASPAY_LIVE_API_KEY',
+      'SASPAY_SANDBOX_WEBHOOK_SECRET / SASPAY_LIVE_WEBHOOK_SECRET',
     ],
     notes:
-      'Prestataire principal PAYIN Bénin (BJ / XOF). Réseau actif confirmé : mtn_bj (configurable via SASPAY_ENABLED_NETWORKS). Les tarifs réels doivent être consultés via GET /api/v1/pricing/my-rates/. Les retraits sortants (PAYOUT) nécessitent une liste blanche IP marchand et restent isolés/désactivés par défaut.',
+      'Prestataire principal PAYIN Bénin (BJ / XOF). Réseau actif confirmé : mtn_bj (configurable via SASPAY_ENABLED_NETWORKS). Séparation stricte Sandbox/Live : SASPAY_SANDBOX_* en sandbox, SASPAY_LIVE_* en live. Les tarifs réels doivent être consultés via GET /api/v1/pricing/my-rates/. Les retraits sortants (PAYOUT) nécessitent une liste blanche IP marchand et restent isolés/désactivés par défaut.',
   },
   kkiapay: {
     mode: 'kkiapay',
@@ -208,30 +208,230 @@ export function getSasPayEnabledNetworks(env: NodeJS.ProcessEnv = process.env): 
   return parsed.length > 0 ? Array.from(new Set(parsed)) : [...SASPAY_DEFAULT_ENABLED_NETWORKS];
 }
 
+export const SASPAY_SANDBOX_HOST = 'sandbox-api.saspay.me';
+export const SASPAY_LIVE_HOST = 'api.saspay.me';
+export const SASPAY_SANDBOX_DEFAULT_BASE_URL = 'https://sandbox-api.saspay.me/api/v1';
+export const SASPAY_LIVE_DEFAULT_BASE_URL = 'https://api.saspay.me/api/v1';
+
+export type SasPayDeclaredEnvironment = 'sandbox' | 'live' | 'missing' | 'invalid';
+
+export interface SasPayEnvironmentValidation {
+  declaredEnvironment: SasPayDeclaredEnvironment;
+  environment: 'sandbox' | 'live' | 'unconfigured';
+  baseUrl: string;
+  explicitUrl: string;
+  explicitUrlVerifiedSandbox: boolean;
+  explicitUrlVerifiedLive: boolean;
+  urlValid: boolean;
+  error?: string;
+}
+
+/**
+ * Valide de manière strictement fail-closed SASPAY_ENVIRONMENT et SASPAY_API_BASE_URL.
+ * - Aucune déduction silencieuse vers `live` à partir d'une URL arbitraire.
+ * - Aucun repli silencieux d'un environnement manquant/invalide vers `sandbox`.
+ * - HTTPS obligatoire, aucun identifiant/query/fragment, chemin exact `/api/v1`,
+ *   et correspondance exacte d'hôte (`sandbox-api.saspay.me` vs `api.saspay.me`).
+ */
+export function validateSasPayEnvironmentAndUrl(
+  env: NodeJS.ProcessEnv = process.env
+): SasPayEnvironmentValidation {
+  const rawEnvOriginal = String(env.SASPAY_ENVIRONMENT || '').trim();
+  const rawEnv = rawEnvOriginal.toLowerCase();
+  const explicitUrlRaw = String(env.SASPAY_API_BASE_URL || '').trim().replace(/\/+$/, '');
+
+  let declaredEnvironment: SasPayDeclaredEnvironment;
+  if (!rawEnv) {
+    declaredEnvironment = 'missing';
+  } else if (rawEnv === 'sandbox') {
+    declaredEnvironment = 'sandbox';
+  } else if (rawEnv === 'live' || rawEnv === 'production') {
+    declaredEnvironment = 'live';
+  } else {
+    declaredEnvironment = 'invalid';
+  }
+
+  if (declaredEnvironment === 'missing') {
+    return {
+      declaredEnvironment,
+      environment: 'unconfigured',
+      baseUrl: '',
+      explicitUrl: explicitUrlRaw,
+      explicitUrlVerifiedSandbox: false,
+      explicitUrlVerifiedLive: false,
+      urlValid: false,
+      error:
+        'Incohérence SasPay : SASPAY_ENVIRONMENT est requis (valeurs autorisées : "sandbox" ou "live").',
+    };
+  }
+
+  if (declaredEnvironment === 'invalid') {
+    return {
+      declaredEnvironment,
+      environment: 'unconfigured',
+      baseUrl: '',
+      explicitUrl: explicitUrlRaw,
+      explicitUrlVerifiedSandbox: false,
+      explicitUrlVerifiedLive: false,
+      urlValid: false,
+      error: `Incohérence SasPay : SASPAY_ENVIRONMENT invalide ("${rawEnvOriginal.slice(0, 32)}"). Valeurs autorisées : "sandbox" ou "live".`,
+    };
+  }
+
+  const expectedHost =
+    declaredEnvironment === 'sandbox' ? SASPAY_SANDBOX_HOST : SASPAY_LIVE_HOST;
+  const defaultBaseUrl =
+    declaredEnvironment === 'sandbox'
+      ? MOBILE_MONEY_PROVIDER_CAPABILITIES.saspay.defaultSandboxBaseUrl ||
+        SASPAY_SANDBOX_DEFAULT_BASE_URL
+      : MOBILE_MONEY_PROVIDER_CAPABILITIES.saspay.defaultProductionBaseUrl ||
+        SASPAY_LIVE_DEFAULT_BASE_URL;
+
+  if (!explicitUrlRaw) {
+    return {
+      declaredEnvironment,
+      environment: declaredEnvironment,
+      baseUrl: defaultBaseUrl,
+      explicitUrl: '',
+      explicitUrlVerifiedSandbox: false,
+      explicitUrlVerifiedLive: false,
+      urlValid: true,
+    };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(explicitUrlRaw);
+  } catch {
+    return {
+      declaredEnvironment,
+      environment: declaredEnvironment,
+      baseUrl: '',
+      explicitUrl: explicitUrlRaw,
+      explicitUrlVerifiedSandbox: false,
+      explicitUrlVerifiedLive: false,
+      urlValid: false,
+      error: 'Incohérence SasPay : SASPAY_API_BASE_URL est une URL invalide.',
+    };
+  }
+
+  if (parsed.protocol !== 'https:') {
+    return {
+      declaredEnvironment,
+      environment: declaredEnvironment,
+      baseUrl: '',
+      explicitUrl: explicitUrlRaw,
+      explicitUrlVerifiedSandbox: false,
+      explicitUrlVerifiedLive: false,
+      urlValid: false,
+      error: 'Incohérence SasPay : SASPAY_API_BASE_URL doit obligatoirement utiliser HTTPS.',
+    };
+  }
+
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    return {
+      declaredEnvironment,
+      environment: declaredEnvironment,
+      baseUrl: '',
+      explicitUrl: explicitUrlRaw,
+      explicitUrlVerifiedSandbox: false,
+      explicitUrlVerifiedLive: false,
+      urlValid: false,
+      error:
+        'Incohérence SasPay : SASPAY_API_BASE_URL ne doit contenir ni identifiants, ni paramètres de requête, ni fragment.',
+    };
+  }
+
+  if (parsed.port && parsed.port !== '443') {
+    return {
+      declaredEnvironment,
+      environment: declaredEnvironment,
+      baseUrl: '',
+      explicitUrl: explicitUrlRaw,
+      explicitUrlVerifiedSandbox: false,
+      explicitUrlVerifiedLive: false,
+      urlValid: false,
+      error: 'Incohérence SasPay : port HTTPS non standard interdit pour SASPAY_API_BASE_URL.',
+    };
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  const normalizedPath = parsed.pathname.replace(/\/+$/, '');
+
+  if (declaredEnvironment === 'live' && host === SASPAY_SANDBOX_HOST) {
+    return {
+      declaredEnvironment,
+      environment: 'live',
+      baseUrl: '',
+      explicitUrl: explicitUrlRaw,
+      explicitUrlVerifiedSandbox: false,
+      explicitUrlVerifiedLive: false,
+      urlValid: false,
+      error: `Incohérence SasPay : SASPAY_ENVIRONMENT=live mais SASPAY_API_BASE_URL pointe vers l'hôte sandbox (${SASPAY_SANDBOX_HOST}).`,
+    };
+  }
+
+  if (declaredEnvironment === 'sandbox' && host === SASPAY_LIVE_HOST) {
+    return {
+      declaredEnvironment,
+      environment: 'sandbox',
+      baseUrl: '',
+      explicitUrl: explicitUrlRaw,
+      explicitUrlVerifiedSandbox: false,
+      explicitUrlVerifiedLive: false,
+      urlValid: false,
+      error: `Incohérence SasPay : SASPAY_ENVIRONMENT=sandbox mais SASPAY_API_BASE_URL pointe vers l'hôte live (${SASPAY_LIVE_HOST}).`,
+    };
+  }
+
+  if (host !== expectedHost) {
+    return {
+      declaredEnvironment,
+      environment: declaredEnvironment,
+      baseUrl: '',
+      explicitUrl: explicitUrlRaw,
+      explicitUrlVerifiedSandbox: false,
+      explicitUrlVerifiedLive: false,
+      urlValid: false,
+      error: `Incohérence SasPay : pour SASPAY_ENVIRONMENT=${declaredEnvironment}, l'hôte attendu est exactement ${expectedHost}.`,
+    };
+  }
+
+  if (normalizedPath !== '/api/v1') {
+    return {
+      declaredEnvironment,
+      environment: declaredEnvironment,
+      baseUrl: '',
+      explicitUrl: explicitUrlRaw,
+      explicitUrlVerifiedSandbox: false,
+      explicitUrlVerifiedLive: false,
+      urlValid: false,
+      error: 'Incohérence SasPay : SASPAY_API_BASE_URL doit se terminer exactement par /api/v1.',
+    };
+  }
+
+  const canonicalUrl = `https://${host}${normalizedPath}`;
+  return {
+    declaredEnvironment,
+    environment: declaredEnvironment,
+    baseUrl: canonicalUrl,
+    explicitUrl: canonicalUrl,
+    explicitUrlVerifiedSandbox:
+      declaredEnvironment === 'sandbox' && canonicalUrl === SASPAY_SANDBOX_DEFAULT_BASE_URL,
+    explicitUrlVerifiedLive:
+      declaredEnvironment === 'live' && canonicalUrl === SASPAY_LIVE_DEFAULT_BASE_URL,
+    urlValid: true,
+  };
+}
+
 export function resolveSasPayBaseUrl(env: NodeJS.ProcessEnv = process.env): {
   baseUrl: string;
   environment: 'sandbox' | 'live';
 } {
-  const explicitUrl = (env.SASPAY_API_BASE_URL || '').trim().replace(/\/+$/, '');
-  const rawEnv = String(env.SASPAY_ENVIRONMENT || '').trim().toLowerCase();
-  if (explicitUrl) {
-    const isSandbox = explicitUrl.includes('sandbox');
-    return {
-      baseUrl: explicitUrl,
-      environment: rawEnv === 'live' || rawEnv === 'production' ? 'live' : isSandbox ? 'sandbox' : 'live',
-    };
-  }
-  if (rawEnv === 'live' || rawEnv === 'production') {
-    return {
-      baseUrl: MOBILE_MONEY_PROVIDER_CAPABILITIES.saspay.defaultProductionBaseUrl,
-      environment: 'live',
-    };
-  }
+  const validated = validateSasPayEnvironmentAndUrl(env);
   return {
-    baseUrl:
-      MOBILE_MONEY_PROVIDER_CAPABILITIES.saspay.defaultSandboxBaseUrl ||
-      'https://sandbox-api.saspay.me/api/v1',
-    environment: 'sandbox',
+    baseUrl: validated.baseUrl,
+    environment: validated.environment === 'live' ? 'live' : 'sandbox',
   };
 }
 

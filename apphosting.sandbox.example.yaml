@@ -90,11 +90,11 @@ env:
     value: mtn_bj
     availability:
       - RUNTIME
-  - variable: SASPAY_API_KEY
+  - variable: SASPAY_SANDBOX_API_KEY
     secret: SASPAY_SANDBOX_API_KEY
     availability:
       - RUNTIME
-  - variable: SASPAY_WEBHOOK_SECRET
+  - variable: SASPAY_SANDBOX_WEBHOOK_SECRET
     secret: SASPAY_SANDBOX_WEBHOOK_SECRET
     availability:
       - RUNTIME

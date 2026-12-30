@@ -23,6 +23,8 @@ import {
   isBeninPhoneNumber,
   MOBILE_MONEY_PROVIDER_CAPABILITIES,
   resolveSasPayBaseUrl,
+  validateSasPayEnvironmentAndUrl,
+  type SasPayDeclaredEnvironment,
 } from './mobileMoneyAdapters';
 
 export type PayoutProviderMode = 'simulator' | 'saspay' | 'kkiapay' | 'mtn_momo' | 'wave';
@@ -960,12 +962,24 @@ export async function verifyPayoutStatusS2S(
 // PAYOUT volontairement isolé (liste blanche IP marchand requise).
 // =========================================================================
 
+export type SasPayCredentialSource =
+  | 'sandbox_dedicated'
+  | 'live_dedicated'
+  | 'sandbox_legacy_temp'
+  | 'none';
+
 export interface SasPayConfig {
   ready: boolean;
   environment: 'sandbox' | 'live';
+  declaredEnvironment: SasPayDeclaredEnvironment;
   baseUrl: string;
   apiKey: string;
   webhookSecret: string;
+  apiKeyEnvVar?: string;
+  webhookSecretEnvVar?: string;
+  credentialSource: SasPayCredentialSource;
+  legacySandboxFallbackActive: boolean;
+  warnings: string[];
   enabledNetworks: string[];
   payoutSupported: false;
   missingEnvVars: string[];
@@ -975,54 +989,234 @@ export interface SasPayConfig {
 export function evaluateSasPayConfig(
   env: NodeJS.ProcessEnv = process.env
 ): SasPayConfig {
-  const { baseUrl, environment } = resolveSasPayBaseUrl(env);
-  const apiKey = (env.SASPAY_API_KEY || '').trim();
-  const webhookSecret = (env.SASPAY_WEBHOOK_SECRET || '').trim();
+  const envCheck = validateSasPayEnvironmentAndUrl(env);
   const enabledNetworks = getSasPayEnabledNetworks(env);
+  const warnings: string[] = [];
   const missingEnvVars: string[] = [];
 
-  if (!baseUrl || !/^https:\/\//i.test(baseUrl)) {
-    missingEnvVars.push('SASPAY_API_BASE_URL (HTTPS requis)');
-  }
-  if (!apiKey) {
-    missingEnvVars.push('SASPAY_API_KEY');
-  }
-  if (!webhookSecret || webhookSecret.length < 16) {
-    missingEnvVars.push('SASPAY_WEBHOOK_SECRET (>= 16 caractères)');
-  }
-
-  const rawEnv = String(env.SASPAY_ENVIRONMENT || '').trim().toLowerCase();
-  const explicitUrl = (env.SASPAY_API_BASE_URL || '').trim().toLowerCase();
-  const urlLooksSandbox = explicitUrl.includes('sandbox');
-
-  let mismatchReason: string | undefined;
-  if (explicitUrl) {
-    if ((rawEnv === 'live' || rawEnv === 'production') && urlLooksSandbox) {
-      mismatchReason =
-        'Incohérence SasPay : SASPAY_ENVIRONMENT=live mais SASPAY_API_BASE_URL pointe vers un hôte sandbox.';
-    } else if (rawEnv === 'sandbox' && !urlLooksSandbox) {
-      mismatchReason =
-        'Incohérence SasPay : SASPAY_ENVIRONMENT=sandbox mais SASPAY_API_BASE_URL ne pointe pas vers un hôte sandbox.';
+  if (!envCheck.urlValid) {
+    if (envCheck.declaredEnvironment === 'missing' || envCheck.declaredEnvironment === 'invalid') {
+      missingEnvVars.push('SASPAY_ENVIRONMENT (sandbox | live)');
+    } else {
+      missingEnvVars.push('SASPAY_API_BASE_URL');
     }
+    return {
+      ready: false,
+      environment: envCheck.environment === 'live' ? 'live' : 'sandbox',
+      declaredEnvironment: envCheck.declaredEnvironment,
+      baseUrl: '',
+      apiKey: '',
+      webhookSecret: '',
+      credentialSource: 'none',
+      legacySandboxFallbackActive: false,
+      warnings,
+      enabledNetworks,
+      payoutSupported: false,
+      missingEnvVars,
+      invalidReason:
+        envCheck.error ||
+        'Incohérence SasPay : configuration SASPAY_ENVIRONMENT / SASPAY_API_BASE_URL invalide.',
+    };
   }
 
-  const ready = missingEnvVars.length === 0 && !mismatchReason;
+  const sandboxKey = (env.SASPAY_SANDBOX_API_KEY || '').trim();
+  const sandboxSecret = (env.SASPAY_SANDBOX_WEBHOOK_SECRET || '').trim();
+  const liveKey = (env.SASPAY_LIVE_API_KEY || '').trim();
+  const liveSecret = (env.SASPAY_LIVE_WEBHOOK_SECRET || '').trim();
+  const legacyKey = (env.SASPAY_API_KEY || '').trim();
+  const legacySecret = (env.SASPAY_WEBHOOK_SECRET || '').trim();
+
+  const crossEnvCollisionError =
+    (sandboxKey && liveKey && sandboxKey === liveKey) ||
+    (sandboxSecret && liveSecret && sandboxSecret === liveSecret)
+      ? 'Incohérence SasPay : les identifiants Sandbox et Live ne doivent jamais être identiques.'
+      : undefined;
+
+  if (envCheck.declaredEnvironment === 'live') {
+    if (sandboxKey || sandboxSecret) {
+      warnings.push(
+        'Variables SASPAY_SANDBOX_* détectées et ignorées en mode live. Conservez une isolation stricte par environnement.'
+      );
+    }
+    if (legacyKey || legacySecret) {
+      warnings.push(
+        'Variables génériques SASPAY_API_KEY / SASPAY_WEBHOOK_SECRET ignorées en mode live. Utilisez exclusivement SASPAY_LIVE_API_KEY et SASPAY_LIVE_WEBHOOK_SECRET.'
+      );
+    }
+
+    if (!liveKey) {
+      missingEnvVars.push('SASPAY_LIVE_API_KEY');
+    }
+    if (!liveSecret || liveSecret.length < 16) {
+      missingEnvVars.push('SASPAY_LIVE_WEBHOOK_SECRET (>= 16 caractères)');
+    }
+
+    const ready = missingEnvVars.length === 0 && !crossEnvCollisionError;
+    return {
+      ready,
+      environment: 'live',
+      declaredEnvironment: 'live',
+      baseUrl: envCheck.baseUrl,
+      apiKey: ready ? liveKey : '',
+      webhookSecret: ready ? liveSecret : '',
+      apiKeyEnvVar: 'SASPAY_LIVE_API_KEY',
+      webhookSecretEnvVar: 'SASPAY_LIVE_WEBHOOK_SECRET',
+      credentialSource: ready ? 'live_dedicated' : 'none',
+      legacySandboxFallbackActive: false,
+      warnings,
+      enabledNetworks,
+      payoutSupported: false,
+      missingEnvVars,
+      ...(ready
+        ? {}
+        : {
+            invalidReason:
+              crossEnvCollisionError ||
+              `Intégration SasPay Live non configurée (${missingEnvVars.join(', ')}).`,
+          }),
+    };
+  }
+
+  // Mode sandbox strictement déclaré et URL validée sur sandbox-api.saspay.me
+  if (liveKey || liveSecret) {
+    warnings.push(
+      'Variables SASPAY_LIVE_* détectées et ignorées en mode sandbox. Conservez une isolation stricte par environnement.'
+    );
+  }
+
+  const hasAnyDedicatedSandbox = Boolean(sandboxKey || sandboxSecret);
+  const hasAnyLegacy = Boolean(legacyKey || legacySecret);
+
+  if (hasAnyDedicatedSandbox) {
+    if (hasAnyLegacy) {
+      warnings.push(
+        'Variables génériques SASPAY_API_KEY / SASPAY_WEBHOOK_SECRET ignorées car les variables dédiées SASPAY_SANDBOX_* sont présentes.'
+      );
+    }
+    if (!sandboxKey) {
+      missingEnvVars.push('SASPAY_SANDBOX_API_KEY');
+    }
+    if (!sandboxSecret || sandboxSecret.length < 16) {
+      missingEnvVars.push('SASPAY_SANDBOX_WEBHOOK_SECRET (>= 16 caractères)');
+    }
+
+    const ready = missingEnvVars.length === 0 && !crossEnvCollisionError;
+    return {
+      ready,
+      environment: 'sandbox',
+      declaredEnvironment: 'sandbox',
+      baseUrl: envCheck.baseUrl,
+      apiKey: ready ? sandboxKey : '',
+      webhookSecret: ready ? sandboxSecret : '',
+      apiKeyEnvVar: 'SASPAY_SANDBOX_API_KEY',
+      webhookSecretEnvVar: 'SASPAY_SANDBOX_WEBHOOK_SECRET',
+      credentialSource: ready ? 'sandbox_dedicated' : 'none',
+      legacySandboxFallbackActive: false,
+      warnings,
+      enabledNetworks,
+      payoutSupported: false,
+      missingEnvVars,
+      ...(ready
+        ? {}
+        : {
+            invalidReason:
+              crossEnvCollisionError ||
+              `Intégration SasPay Sandbox non configurée (${missingEnvVars.join(', ')}).`,
+          }),
+    };
+  }
+
+  // Compatibilité temporaire Sandbox uniquement :
+  // autorisée seulement si SASPAY_ENVIRONMENT=sandbox, URL explicite vérifiée
+  // https://sandbox-api.saspay.me/api/v1, et aucune variable SASPAY_SANDBOX_* présente.
+  if (hasAnyLegacy) {
+    const legacyCollisionError =
+      (legacyKey && liveKey && legacyKey === liveKey) ||
+      (legacySecret && liveSecret && legacySecret === liveSecret)
+        ? 'Incohérence SasPay : les identifiants Sandbox (compatibilité temporaire) ne doivent jamais être identiques aux identifiants Live.'
+        : undefined;
+
+    if (!envCheck.explicitUrlVerifiedSandbox) {
+      missingEnvVars.push('SASPAY_SANDBOX_API_KEY');
+      missingEnvVars.push('SASPAY_SANDBOX_WEBHOOK_SECRET (>= 16 caractères)');
+      return {
+        ready: false,
+        environment: 'sandbox',
+        declaredEnvironment: 'sandbox',
+        baseUrl: envCheck.baseUrl,
+        apiKey: '',
+        webhookSecret: '',
+        apiKeyEnvVar: 'SASPAY_SANDBOX_API_KEY',
+        webhookSecretEnvVar: 'SASPAY_SANDBOX_WEBHOOK_SECRET',
+        credentialSource: 'none',
+        legacySandboxFallbackActive: false,
+        warnings,
+        enabledNetworks,
+        payoutSupported: false,
+        missingEnvVars,
+        invalidReason:
+          'Compatibilité temporaire SASPAY_API_KEY / SASPAY_WEBHOOK_SECRET refusée : définissez explicitement SASPAY_API_BASE_URL=https://sandbox-api.saspay.me/api/v1 ou migrez vers SASPAY_SANDBOX_API_KEY et SASPAY_SANDBOX_WEBHOOK_SECRET.',
+      };
+    }
+
+    if (!legacyKey) {
+      missingEnvVars.push('SASPAY_SANDBOX_API_KEY (ou compatibilité temporaire SASPAY_API_KEY)');
+    }
+    if (!legacySecret || legacySecret.length < 16) {
+      missingEnvVars.push(
+        'SASPAY_SANDBOX_WEBHOOK_SECRET (>= 16 caractères, ou compatibilité temporaire SASPAY_WEBHOOK_SECRET)'
+      );
+    }
+
+    const ready = missingEnvVars.length === 0 && !legacyCollisionError;
+    if (ready) {
+      warnings.push(
+        'Compatibilité temporaire Sandbox active (SASPAY_API_KEY / SASPAY_WEBHOOK_SECRET) : migrez vers SASPAY_SANDBOX_API_KEY et SASPAY_SANDBOX_WEBHOOK_SECRET puis retirez les variables génériques.'
+      );
+    }
+    return {
+      ready,
+      environment: 'sandbox',
+      declaredEnvironment: 'sandbox',
+      baseUrl: envCheck.baseUrl,
+      apiKey: ready ? legacyKey : '',
+      webhookSecret: ready ? legacySecret : '',
+      apiKeyEnvVar: 'SASPAY_API_KEY',
+      webhookSecretEnvVar: 'SASPAY_WEBHOOK_SECRET',
+      credentialSource: ready ? 'sandbox_legacy_temp' : 'none',
+      legacySandboxFallbackActive: ready,
+      warnings,
+      enabledNetworks,
+      payoutSupported: false,
+      missingEnvVars,
+      ...(ready
+        ? {}
+        : {
+            invalidReason:
+              legacyCollisionError ||
+              `Intégration SasPay Sandbox non configurée (${missingEnvVars.join(', ')}).`,
+          }),
+    };
+  }
+
+  missingEnvVars.push('SASPAY_SANDBOX_API_KEY');
+  missingEnvVars.push('SASPAY_SANDBOX_WEBHOOK_SECRET (>= 16 caractères)');
   return {
-    ready,
-    environment,
-    baseUrl,
-    apiKey,
-    webhookSecret,
+    ready: false,
+    environment: 'sandbox',
+    declaredEnvironment: 'sandbox',
+    baseUrl: envCheck.baseUrl,
+    apiKey: '',
+    webhookSecret: '',
+    apiKeyEnvVar: 'SASPAY_SANDBOX_API_KEY',
+    webhookSecretEnvVar: 'SASPAY_SANDBOX_WEBHOOK_SECRET',
+    credentialSource: 'none',
+    legacySandboxFallbackActive: false,
+    warnings,
     enabledNetworks,
     payoutSupported: false,
     missingEnvVars,
-    ...(ready
-      ? {}
-      : {
-          invalidReason:
-            mismatchReason ||
-            `Intégration SasPay non configurée (${missingEnvVars.join(', ')}).`,
-        }),
+    invalidReason: `Intégration SasPay Sandbox non configurée (${missingEnvVars.join(', ')}).`,
   };
 }
 
@@ -1102,7 +1296,7 @@ export async function createSasPayCheckoutSessionOnServer(params: {
           ok: false,
           status: 502,
           code: 'SASPAY_AUTH_FAILED',
-          error: 'Authentification SasPay refusée. Vérifiez SASPAY_API_KEY côté serveur.',
+          error: `Authentification SasPay refusée. Vérifiez ${cfg.apiKeyEnvVar || (cfg.environment === 'live' ? 'SASPAY_LIVE_API_KEY' : 'SASPAY_SANDBOX_API_KEY')} côté serveur.`,
         };
       }
       return {
@@ -1207,10 +1401,12 @@ export async function verifySasPayPaymentS2S(params: {
 }): Promise<SasPayS2sVerifyResult> {
   const env = params.env || process.env;
   const cfg = evaluateSasPayConfig(env);
-  if (!cfg.apiKey || !cfg.baseUrl || !/^https:\/\//i.test(cfg.baseUrl)) {
+  if (!cfg.ready) {
     return {
       verified: false,
-      error: 'Configuration API SasPay manquante pour la vérification serveur.',
+      error:
+        cfg.invalidReason ||
+        'Configuration API SasPay manquante ou incohérente pour la vérification serveur.',
     };
   }
   const cleanId = String(params.paymentId || '').trim();
@@ -1298,12 +1494,12 @@ export async function fetchSasPayMerchantRates(params?: {
 }): Promise<SasPayMerchantRatesResult> {
   const env = params?.env || process.env;
   const cfg = evaluateSasPayConfig(env);
-  if (!cfg.apiKey || !cfg.baseUrl || !/^https:\/\//i.test(cfg.baseUrl)) {
+  if (!cfg.ready) {
     return {
       ok: false,
       status: 503,
       code: 'SASPAY_NOT_CONFIGURED',
-      error: 'SasPay n’est pas encore configuré côté serveur.',
+      error: cfg.invalidReason || 'SasPay n’est pas encore configuré côté serveur.',
     };
   }
 
@@ -1427,12 +1623,12 @@ export async function listSasPayCheckoutSessionsOnServer(params?: {
 }> {
   const env = params?.env || process.env;
   const cfg = evaluateSasPayConfig(env);
-  if (!cfg.apiKey || !cfg.baseUrl || !/^https:\/\//i.test(cfg.baseUrl)) {
+  if (!cfg.ready) {
     return {
       ok: false,
       status: 503,
       code: 'SASPAY_NOT_CONFIGURED',
-      error: 'SasPay n’est pas encore configuré côté serveur.',
+      error: cfg.invalidReason || 'SasPay n’est pas encore configuré côté serveur.',
     };
   }
 
@@ -1514,12 +1710,12 @@ export async function getSasPayCheckoutSessionOnServer(params: {
 }> {
   const env = params.env || process.env;
   const cfg = evaluateSasPayConfig(env);
-  if (!cfg.apiKey || !cfg.baseUrl || !/^https:\/\//i.test(cfg.baseUrl)) {
+  if (!cfg.ready) {
     return {
       ok: false,
       status: 503,
       code: 'SASPAY_NOT_CONFIGURED',
-      error: 'SasPay n’est pas encore configuré côté serveur.',
+      error: cfg.invalidReason || 'SasPay n’est pas encore configuré côté serveur.',
     };
   }
   const cleanId = String(params.sessionId || '').trim();
@@ -1603,12 +1799,12 @@ export async function getSasPayCheckoutSessionStatusOnServer(params: {
 }> {
   const env = params.env || process.env;
   const cfg = evaluateSasPayConfig(env);
-  if (!cfg.apiKey || !cfg.baseUrl || !/^https:\/\//i.test(cfg.baseUrl)) {
+  if (!cfg.ready) {
     return {
       ok: false,
       status: 503,
       code: 'SASPAY_NOT_CONFIGURED',
-      error: 'SasPay n’est pas encore configuré côté serveur.',
+      error: cfg.invalidReason || 'SasPay n’est pas encore configuré côté serveur.',
     };
   }
   const cleanId = String(params.sessionId || '').trim();
@@ -1686,12 +1882,12 @@ export async function cancelSasPayCheckoutSessionOnServer(params: {
 }> {
   const env = params.env || process.env;
   const cfg = evaluateSasPayConfig(env);
-  if (!cfg.apiKey || !cfg.baseUrl || !/^https:\/\//i.test(cfg.baseUrl)) {
+  if (!cfg.ready) {
     return {
       ok: false,
       status: 503,
       code: 'SASPAY_NOT_CONFIGURED',
-      error: 'SasPay n’est pas encore configuré côté serveur.',
+      error: cfg.invalidReason || 'SasPay n’est pas encore configuré côté serveur.',
     };
   }
   const cleanId = String(params.sessionId || '').trim();

@@ -31,8 +31,8 @@ const SASPAY_ENV: NodeJS.ProcessEnv = {
   NODE_ENV: 'test',
   SASPAY_ENVIRONMENT: 'sandbox',
   SASPAY_API_BASE_URL: 'https://sandbox-api.saspay.me/api/v1',
-  SASPAY_API_KEY: 'sk_test_saspay_admin_secret_123456',
-  SASPAY_WEBHOOK_SECRET: 'whsec_test_saspay_admin_secret_9876543210',
+  SASPAY_SANDBOX_API_KEY: 'sk_test_saspay_admin_secret_123456',
+  SASPAY_SANDBOX_WEBHOOK_SECRET: 'whsec_test_saspay_admin_secret_9876543210',
   SASPAY_ENABLED_NETWORKS: 'mtn_bj',
   APP_URL: 'https://livralink.oxy-dev.cc',
 };
@@ -363,7 +363,7 @@ test('Admin Checkout lifecycle: create standalone, verify S2S, webhook update, c
     headers: {
       'x-webhook-event': 'transaction.created',
       'x-webhook-timestamp': String(nowSec),
-      'x-webhook-signature': signSasPayWebhook(createdRaw, SASPAY_ENV.SASPAY_WEBHOOK_SECRET!, nowSec),
+      'x-webhook-signature': signSasPayWebhook(createdRaw, SASPAY_ENV.SASPAY_SANDBOX_WEBHOOK_SECRET!, nowSec),
     },
     env: SASPAY_ENV,
     nowMs,
@@ -389,7 +389,7 @@ test('Admin Checkout lifecycle: create standalone, verify S2S, webhook update, c
     headers: {
       'x-webhook-event': 'transaction.success',
       'x-webhook-timestamp': String(nowSec),
-      'x-webhook-signature': signSasPayWebhook(successRaw, SASPAY_ENV.SASPAY_WEBHOOK_SECRET!, nowSec),
+      'x-webhook-signature': signSasPayWebhook(successRaw, SASPAY_ENV.SASPAY_SANDBOX_WEBHOOK_SECRET!, nowSec),
     },
     env: SASPAY_ENV,
     nowMs,
@@ -423,7 +423,7 @@ test('Admin Checkout lifecycle: create standalone, verify S2S, webhook update, c
     headers: {
       'x-webhook-event': 'webhook.test',
       'x-webhook-timestamp': String(nowSec),
-      'x-webhook-signature': signSasPayWebhook(testRaw, SASPAY_ENV.SASPAY_WEBHOOK_SECRET!, nowSec),
+      'x-webhook-signature': signSasPayWebhook(testRaw, SASPAY_ENV.SASPAY_SANDBOX_WEBHOOK_SECRET!, nowSec),
     },
     env: SASPAY_ENV,
     nowMs,
@@ -443,7 +443,7 @@ test('Admin Checkout lifecycle: create standalone, verify S2S, webhook update, c
     headers: {
       'x-webhook-event': 'settlement.success',
       'x-webhook-timestamp': String(nowSec),
-      'x-webhook-signature': signSasPayWebhook(settleRaw, SASPAY_ENV.SASPAY_WEBHOOK_SECRET!, nowSec),
+      'x-webhook-signature': signSasPayWebhook(settleRaw, SASPAY_ENV.SASPAY_SANDBOX_WEBHOOK_SECRET!, nowSec),
     },
     env: SASPAY_ENV,
     nowMs,
@@ -453,7 +453,7 @@ test('Admin Checkout lifecycle: create standalone, verify S2S, webhook update, c
     headers: {
       'x-webhook-event': 'settlement.success',
       'x-webhook-timestamp': String(nowSec),
-      'x-webhook-signature': signSasPayWebhook(settleRaw, SASPAY_ENV.SASPAY_WEBHOOK_SECRET!, nowSec),
+      'x-webhook-signature': signSasPayWebhook(settleRaw, SASPAY_ENV.SASPAY_SANDBOX_WEBHOOK_SECRET!, nowSec),
     },
     env: SASPAY_ENV,
     nowMs,
@@ -524,8 +524,8 @@ test('Admin Checkout lifecycle: create standalone, verify S2S, webhook update, c
   assert.equal(overview.kpis.failedOrCancelledSessions, 1);
   assert.equal(overview.kpis.testWebhooksReceived, 1);
   const serializedOverview = JSON.stringify(overview);
-  assert.equal(serializedOverview.includes(SASPAY_ENV.SASPAY_API_KEY!), false);
-  assert.equal(serializedOverview.includes(SASPAY_ENV.SASPAY_WEBHOOK_SECRET!), false);
+  assert.equal(serializedOverview.includes(SASPAY_ENV.SASPAY_SANDBOX_API_KEY!), false);
+  assert.equal(serializedOverview.includes(SASPAY_ENV.SASPAY_SANDBOX_WEBHOOK_SECRET!), false);
 });
 
 test('Server and Admin UI contract: raw body parser covers /api/webhooks/saspay and AdminConsole mounts AdminSasPayPanel', () => {
@@ -545,6 +545,7 @@ test('Server and Admin UI contract: raw body parser covers /api/webhooks/saspay 
   assert.equal(panelSrc.includes('SASPAY_API_KEY='), false);
   assert.ok(serverSrc.includes('SASPAY_IAM_DENIED_MESSAGE'));
   assert.ok(serverSrc.includes("code: 'IAM_PERMISSION_DENIED'"));
+  assert.equal(serverSrc.includes('process.env.SASPAY_WEBHOOK_SECRET || process.env.MOBILE_MONEY_WEBHOOK_SECRET'), false);
 });
 
 test('getAdminSasPayOverview degrades gracefully on Firestore PERMISSION_DENIED and null db without leaking secrets', async () => {
@@ -590,8 +591,8 @@ test('getAdminSasPayOverview degrades gracefully on Firestore PERMISSION_DENIED 
   assert.deepEqual(deniedOverview.sessions, []);
   assert.deepEqual(deniedOverview.recentWebhooks, []);
   const serialized = JSON.stringify(deniedOverview);
-  assert.equal(serialized.includes(SASPAY_ENV.SASPAY_API_KEY!), false);
-  assert.equal(serialized.includes(SASPAY_ENV.SASPAY_WEBHOOK_SECRET!), false);
+  assert.equal(serialized.includes(SASPAY_ENV.SASPAY_SANDBOX_API_KEY!), false);
+  assert.equal(serialized.includes(SASPAY_ENV.SASPAY_SANDBOX_WEBHOOK_SECRET!), false);
 
   const nullDbOverview = await getAdminSasPayOverview(null, {
     env: SASPAY_ENV,
