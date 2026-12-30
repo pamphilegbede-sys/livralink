@@ -824,25 +824,70 @@ test('Faille #6 — Suite complète de sécurité paiements Mobile Money (14 vec
     assert.equal(spoofConfirmSim.status, 403);
     assert.equal((await spoofConfirmSim.json()).code, 'SIMULATED_PAYMENT_FORBIDDEN');
 
-    // Sans PSP configuré côté serveur, toute confirmation client échoue en 403 CLIENT_PAYMENT_CONFIRMATION_FORBIDDEN
-    const savedBase = process.env.MOBILE_MONEY_API_BASE_URL;
-    delete process.env.MOBILE_MONEY_API_BASE_URL;
-    try {
-      const noPspConfirm = await fetch(`${baseUrl}/api/payments/ORDER_PAY_B/confirm`, {
+  // Sans PSP configuré côté serveur, toute confirmation client échoue en 403.
+  // Neutralise temporairement les configurations classique et SasPay.
+  const isolatedPspEnvKeys = [
+    'PAYOUT_PROVIDER_MODE',
+    'MOBILE_MONEY_API_BASE_URL',
+    'MOBILE_MONEY_API_KEY',
+    'MOBILE_MONEY_WEBHOOK_SECRET',
+    'SASPAY_ENVIRONMENT',
+    'SASPAY_API_BASE_URL',
+    'SASPAY_API_KEY',
+    'SASPAY_WEBHOOK_SECRET',
+    'SASPAY_SANDBOX_API_KEY',
+    'SASPAY_SANDBOX_WEBHOOK_SECRET',
+    'SASPAY_LIVE_API_KEY',
+    'SASPAY_LIVE_WEBHOOK_SECRET',
+  ] as const;
+
+  const savedPspEnv = new Map<
+    (typeof isolatedPspEnvKeys)[number],
+    string | undefined
+  >(
+    isolatedPspEnvKeys.map((key) => [key, process.env[key]])
+  );
+
+  try {
+    for (const key of isolatedPspEnvKeys) {
+      delete process.env[key];
+    }
+
+    process.env.PAYOUT_PROVIDER_MODE = 'simulator';
+
+    const noPspConfirm = await fetch(
+      `${baseUrl}/api/payments/ORDER_PAY_B/confirm`,
+      {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer vendor-tok' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer vendor-tok',
+        },
         body: JSON.stringify({
           paymentStatus: 'paid',
           providerReference: 'FEDA_TX_S2S_DIRECT',
         }),
-      });
-      assert.equal(noPspConfirm.status, 403);
-      assert.equal((await noPspConfirm.json()).code, 'CLIENT_PAYMENT_CONFIRMATION_FORBIDDEN');
-    } finally {
-      process.env.MOBILE_MONEY_API_BASE_URL = savedBase;
-    }
+      }
+    );
 
-    assert.equal(db.docs.get('deliveries/ORDER_PAY_B')?.paymentStatus, 'unpaid');
+    assert.equal(noPspConfirm.status, 403);
+    assert.equal(
+      (await noPspConfirm.json()).code,
+      'CLIENT_PAYMENT_CONFIRMATION_FORBIDDEN'
+    );
+  } finally {
+    for (const key of isolatedPspEnvKeys) {
+      const previousValue = savedPspEnv.get(key);
+
+      if (previousValue === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = previousValue;
+      }
+    }
+  }
+
+      assert.equal(db.docs.get('deliveries/ORDER_PAY_B')?.paymentStatus, 'unpaid');
   });
 
   // 8. Tentative de modification directe du statut Firestore (règles + frontend)
