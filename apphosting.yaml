@@ -68,10 +68,10 @@ env:
 # 1. firebase apphosting:secrets:set GMAIL_SMTP_PASS
 # 2. firebase apphosting:secrets:grantaccess GMAIL_SMTP_PASS --backend <BACKEND>
 # 3. Décommenter le bloc ci-dessous avant le déploiement :
-#  - variable: GMAIL_SMTP_PASS
-#    secret: GMAIL_SMTP_PASS
-#    availability:
-#      - RUNTIME
+  - variable: GMAIL_SMTP_PASS
+    secret: GMAIL_SMTP_PASS
+    availability:
+      - RUNTIME
 #
 # Secrets RUNTIME & variables complémentaires à provisionner manuellement dans Google Cloud Secret Manager
 # (`firebase apphosting:secrets:set <NOM>` puis `firebase apphosting:secrets:grantaccess <NOM> --backend <BACKEND>`) :

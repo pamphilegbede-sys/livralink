@@ -1,16 +1,22 @@
+
 import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
-import { getAuth, Auth } from 'firebase/auth';
+import { getAuth, Auth, connectAuthEmulator } from 'firebase/auth';
 import {
   initializeFirestore,
   getFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
+  connectFirestoreEmulator,
   Firestore,
   setLogLevel,
   doc,
   getDocFromServer,
 } from 'firebase/firestore';
-import { getStorage, FirebaseStorage } from 'firebase/storage';
+import {
+  getStorage,
+  FirebaseStorage,
+  connectStorageEmulator,
+} from 'firebase/storage';
 import appletConfig from '../../firebase-applet-config.json';
 
 // Silence non-critical network / offline timeout warnings in preview environments
@@ -18,12 +24,24 @@ try {
   setLogLevel('silent');
 } catch {}
 
-// Firebase configuration from provisioned project or environment variables
+// Emulator mode is available only in local Vite development
+// and requires an explicit opt-in.
+const useFirebaseEmulators =
+  import.meta.env.DEV &&
+  import.meta.env.VITE_FIREBASE_USE_EMULATORS === 'true';
+
+const emulatorProjectId = 'demo-livralink-p0-test';
+
+// Firebase configuration
 export const firebaseConfig = {
   apiKey: (appletConfig as any)?.apiKey || import.meta.env?.VITE_FIREBASE_API_KEY || '',
   authDomain: (appletConfig as any)?.authDomain || import.meta.env?.VITE_FIREBASE_AUTH_DOMAIN || 'gen-lang-client-0654978401.firebaseapp.com',
-  projectId: (appletConfig as any)?.projectId || import.meta.env?.VITE_FIREBASE_PROJECT_ID || 'gen-lang-client-0654978401',
-  storageBucket: (appletConfig as any)?.storageBucket || import.meta.env?.VITE_FIREBASE_STORAGE_BUCKET || 'gen-lang-client-0654978401.firebasestorage.app',
+  projectId: useFirebaseEmulators
+    ? emulatorProjectId
+    : (appletConfig as any)?.projectId || import.meta.env?.VITE_FIREBASE_PROJECT_ID || 'gen-lang-client-0654978401',
+  storageBucket: useFirebaseEmulators
+    ? `${emulatorProjectId}.firebasestorage.app`
+    : (appletConfig as any)?.storageBucket || import.meta.env?.VITE_FIREBASE_STORAGE_BUCKET || 'gen-lang-client-0654978401.firebasestorage.app',
   messagingSenderId: (appletConfig as any)?.messagingSenderId || import.meta.env?.VITE_FIREBASE_MESSAGING_SENDER_ID || '246764611458',
   appId: (appletConfig as any)?.appId || import.meta.env?.VITE_FIREBASE_APP_ID || '1:246764611458:web:0a0b8caabbf011afb0519b',
   measurementId: (appletConfig as any)?.measurementId || import.meta.env?.VITE_FIREBASE_MEASUREMENT_ID || '',
@@ -31,6 +49,7 @@ export const firebaseConfig = {
 
 // Initialize Firebase singleton
 let firebaseApp: FirebaseApp;
+
 if (!getApps().length) {
   try {
     firebaseApp = initializeApp(firebaseConfig);
@@ -45,9 +64,17 @@ if (!getApps().length) {
 export const app = firebaseApp;
 export const auth: Auth = getAuth(app);
 
-// Initialize Firestore with persistent IndexedDB cache (multi-tab) + long-polling resilience
-const firestoreDbId = (appletConfig as any)?.firestoreDatabaseId;
-const targetDbId = firestoreDbId && firestoreDbId !== '(default)' ? firestoreDbId : undefined;
+// Initialize Firestore.
+// In emulator mode, always use the default database.
+const firestoreDbId = useFirebaseEmulators
+  ? undefined
+  : (appletConfig as any)?.firestoreDatabaseId;
+
+const targetDbId =
+  firestoreDbId && firestoreDbId !== '(default)'
+    ? firestoreDbId
+    : undefined;
+
 let firestoreDb: Firestore;
 
 try {
@@ -65,9 +92,7 @@ try {
   try {
     firestoreDb = initializeFirestore(
       app,
-      {
-        experimentalForceLongPolling: true,
-      },
+      { experimentalForceLongPolling: true },
       targetDbId
     );
   } catch {
@@ -77,12 +102,30 @@ try {
 
 export const db: Firestore = firestoreDb;
 export const storage: FirebaseStorage = getStorage(app);
+
+// Connect all Firebase client services to local emulators.
+// This must happen before application components make Firebase requests.
+if (useFirebaseEmulators) {
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099', {
+    disableWarnings: true,
+  });
+
+  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  connectStorageEmulator(storage, '127.0.0.1', 9199);
+
+  console.info(
+    `[FIREBASE-CLIENT] Émulateurs locaux actifs — projet ${emulatorProjectId}`
+  );
+} else {
+  console.info('[FIREBASE-CLIENT] Configuration Firebase habituelle active.');
+}
+
 try {
   storage.maxUploadRetryTime = 30000;
   storage.maxOperationRetryTime = 30000;
 } catch {}
 
-// Validate Connection to Firestore asynchronously without blocking app render
+// Validate Firestore connection asynchronously without blocking app render
 async function testFirestoreConnection() {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
@@ -92,6 +135,7 @@ async function testFirestoreConnection() {
     }
   }
 }
+
 testFirestoreConnection();
 
 // Helper to check if project credentials have been configured
