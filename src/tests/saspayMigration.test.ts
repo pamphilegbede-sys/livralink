@@ -1082,3 +1082,269 @@ test('SasPay strict Sandbox/Live separation: all 12 mandatory scenarios + anti-b
   assert.equal(ratesMisconf.ok, false);
   assert.equal(ratesMisconf.code, 'SASPAY_NOT_CONFIGURED');
 });
+
+test('SasPay hardening A-C: event header/body consistency, failed/cancelled S2S validation, 8s timeout, and dedup fast-path', async () => {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const nowMs = nowSec * 1000;
+  const db = new InMemoryFirestore();
+
+  await db.doc('deliveries/ORD_HARD_1').set({
+    id: 'ORD_HARD_1',
+    merchantId: 'vendor_h1',
+    customerPaymentMode: 'full_online',
+    itemValueCOD: 4000,
+    deliveryFee: 1000,
+    onlinePayableFCFA: 5000,
+    paymentStatus: 'unpaid',
+    status: 'en_attente',
+  });
+
+  // A1. Header and body event mismatch -> 400 WEBHOOK_EVENT_MISMATCH
+  const mismatchRaw = JSON.stringify({
+    event: 'transaction.success',
+    event_id: 'evt_mismatch_1',
+    data: { id: 'pay_h_mismatch', status: 'SUCCESS', amount: '5000.00', currency: 'XOF', metadata: { orderDocId: 'ORD_HARD_1' } },
+  });
+  const mismatchRes = await handleMobileMoneyWebhook(db, {
+    rawBody: mismatchRaw,
+    headers: {
+      'x-webhook-event': 'transaction.created',
+      'x-webhook-timestamp': String(nowSec),
+      'x-webhook-signature': signSasPayWebhook(mismatchRaw, SASPAY_SANDBOX_WEBHOOK_SECRET, nowSec),
+    },
+    env: SASPAY_ENV,
+    nowMs,
+  });
+  assert.equal(mismatchRes.ok, false);
+  assert.equal(mismatchRes.status, 400);
+  assert.equal(mismatchRes.code, 'WEBHOOK_EVENT_MISMATCH');
+
+  // A2. Missing X-Webhook-Event header when signed JSON body contains event -> accepted via HMAC-signed body event
+  const noHeaderCreatedRaw = JSON.stringify({
+    event: 'transaction.created',
+    event_id: 'evt_no_hdr_1',
+    data: { id: 'pay_h_nohdr', status: 'PENDING', amount: '5000.00', currency: 'XOF', metadata: { orderDocId: 'ORD_HARD_1' } },
+  });
+  const noHeaderRes = await handleMobileMoneyWebhook(db, {
+    rawBody: noHeaderCreatedRaw,
+    headers: {
+      'x-webhook-timestamp': String(nowSec),
+      'x-webhook-signature': signSasPayWebhook(noHeaderCreatedRaw, SASPAY_SANDBOX_WEBHOOK_SECRET, nowSec),
+    },
+    env: SASPAY_ENV,
+    nowMs,
+  });
+  assert.equal(noHeaderRes.ok, true);
+  assert.equal(noHeaderRes.status, 200);
+  assert.equal(noHeaderRes.code, 'EVENT_ACKNOWLEDGED_NO_CREDIT');
+
+  // A3. Missing body.event even if unsigned header is present -> rejected 400 MISSING_EVENT_TYPE
+  const noBodyEventRaw = JSON.stringify({
+    event_id: 'evt_no_body_evt_1',
+    data: { id: 'pay_h_nobody', status: 'SUCCESS', amount: '5000.00', currency: 'XOF', metadata: { orderDocId: 'ORD_HARD_1' } },
+  });
+  const noBodyEventRes = await handleMobileMoneyWebhook(db, {
+    rawBody: noBodyEventRaw,
+    headers: {
+      'x-webhook-event': 'transaction.success',
+      'x-webhook-timestamp': String(nowSec),
+      'x-webhook-signature': signSasPayWebhook(noBodyEventRaw, SASPAY_SANDBOX_WEBHOOK_SECRET, nowSec),
+    },
+    env: SASPAY_ENV,
+    nowMs,
+  });
+  assert.equal(noBodyEventRes.ok, false);
+  assert.equal(noBodyEventRes.status, 400);
+  assert.equal(noBodyEventRes.code, 'MISSING_EVENT_TYPE');
+
+  // B1. transaction.failed + S2S approved -> rejected 422 S2S_STATUS_MISMATCH (order stays unpaid)
+  const failedRaw = JSON.stringify({
+    event: 'transaction.failed',
+    event_id: 'evt_fail_vs_approved',
+    data: { id: 'pay_h_fail1', status: 'FAILED', amount: '5000.00', currency: 'XOF', metadata: { orderDocId: 'ORD_HARD_1' } },
+  });
+  const failVsApproved = await handleMobileMoneyWebhook(db, {
+    rawBody: failedRaw,
+    headers: {
+      'x-webhook-event': 'transaction.failed',
+      'x-webhook-timestamp': String(nowSec),
+      'x-webhook-signature': signSasPayWebhook(failedRaw, SASPAY_SANDBOX_WEBHOOK_SECRET, nowSec),
+    },
+    env: SASPAY_ENV,
+    nowMs,
+    httpGet: async () =>
+      new Response(JSON.stringify({ data: { id: 'pay_h_fail1', status: 'SUCCESS', amount: '5000.00', currency: 'XOF', metadata: { orderDocId: 'ORD_HARD_1' } } }), { status: 200 }),
+  });
+  assert.equal(failVsApproved.ok, false);
+  assert.equal(failVsApproved.status, 422);
+  assert.equal(failVsApproved.code, 'S2S_STATUS_MISMATCH');
+  assert.equal((await db.doc('deliveries/ORD_HARD_1').get()).data()?.paymentStatus, 'unpaid');
+
+  // B2. transaction.failed + S2S pending -> rejected 422 S2S_STATUS_MISMATCH
+  const failVsPending = await handleMobileMoneyWebhook(db, {
+    rawBody: failedRaw,
+    headers: {
+      'x-webhook-event': 'transaction.failed',
+      'x-webhook-timestamp': String(nowSec),
+      'x-webhook-signature': signSasPayWebhook(failedRaw, SASPAY_SANDBOX_WEBHOOK_SECRET, nowSec),
+    },
+    env: SASPAY_ENV,
+    nowMs,
+    httpGet: async () =>
+      new Response(JSON.stringify({ data: { id: 'pay_h_fail1', status: 'PENDING', amount: '5000.00', currency: 'XOF', metadata: { orderDocId: 'ORD_HARD_1' } } }), { status: 200 }),
+  });
+  assert.equal(failVsPending.ok, false);
+  assert.equal(failVsPending.status, 422);
+  assert.equal(failVsPending.code, 'S2S_STATUS_MISMATCH');
+
+  // B3. transaction.success missing amount or currency -> strictly rejected 422
+  const successNoAmtRaw = JSON.stringify({
+    event: 'transaction.success',
+    event_id: 'evt_succ_no_amt',
+    data: { id: 'pay_h_noamt', status: 'SUCCESS', currency: 'XOF', metadata: { orderDocId: 'ORD_HARD_1' } },
+  });
+  const succNoAmt = await handleMobileMoneyWebhook(db, {
+    rawBody: successNoAmtRaw,
+    headers: {
+      'x-webhook-event': 'transaction.success',
+      'x-webhook-timestamp': String(nowSec),
+      'x-webhook-signature': signSasPayWebhook(successNoAmtRaw, SASPAY_SANDBOX_WEBHOOK_SECRET, nowSec),
+    },
+    env: SASPAY_ENV,
+    nowMs,
+  });
+  assert.equal(succNoAmt.ok, false);
+  assert.equal(succNoAmt.status, 422);
+  assert.equal(succNoAmt.code, 'INVALID_AMOUNT');
+
+  const successNoCurRaw = JSON.stringify({
+    event: 'transaction.success',
+    event_id: 'evt_succ_no_cur',
+    data: { id: 'pay_h_nocur', status: 'SUCCESS', amount: '5000.00', metadata: { orderDocId: 'ORD_HARD_1' } },
+  });
+  const succNoCur = await handleMobileMoneyWebhook(db, {
+    rawBody: successNoCurRaw,
+    headers: {
+      'x-webhook-event': 'transaction.success',
+      'x-webhook-timestamp': String(nowSec),
+      'x-webhook-signature': signSasPayWebhook(successNoCurRaw, SASPAY_SANDBOX_WEBHOOK_SECRET, nowSec),
+    },
+    env: SASPAY_ENV,
+    nowMs,
+  });
+  assert.equal(succNoCur.ok, false);
+  assert.equal(succNoCur.status, 422);
+  assert.equal(succNoCur.code, 'INVALID_CURRENCY');
+
+  // B4. transaction.cancelled without amount/currency -> accepted ONLY when S2S confirms cancelled, XOF & exact amount
+  const cancelNoFieldsRaw = JSON.stringify({
+    event: 'transaction.cancelled',
+    event_id: 'evt_cancel_nofields',
+    data: { id: 'pay_h_cancel1', status: 'CANCELLED', metadata: { orderDocId: 'ORD_HARD_1' } },
+  });
+  const cancelBadS2s = await handleMobileMoneyWebhook(db, {
+    rawBody: cancelNoFieldsRaw,
+    headers: {
+      'x-webhook-event': 'transaction.cancelled',
+      'x-webhook-timestamp': String(nowSec),
+      'x-webhook-signature': signSasPayWebhook(cancelNoFieldsRaw, SASPAY_SANDBOX_WEBHOOK_SECRET, nowSec),
+    },
+    env: SASPAY_ENV,
+    nowMs,
+    httpGet: async () =>
+      new Response(JSON.stringify({ data: { id: 'pay_h_cancel1', status: 'CANCELLED', amount: '5000.00', currency: 'EUR', metadata: { orderDocId: 'ORD_HARD_1' } } }), { status: 200 }),
+  });
+  assert.equal(cancelBadS2s.ok, false);
+  assert.equal(cancelBadS2s.status, 422);
+  assert.equal(cancelBadS2s.code, 'S2S_CURRENCY_MISMATCH');
+
+  const cancelOkS2s = await handleMobileMoneyWebhook(db, {
+    rawBody: cancelNoFieldsRaw,
+    headers: {
+      'x-webhook-event': 'transaction.cancelled',
+      'x-webhook-timestamp': String(nowSec),
+      'x-webhook-signature': signSasPayWebhook(cancelNoFieldsRaw, SASPAY_SANDBOX_WEBHOOK_SECRET, nowSec),
+    },
+    env: SASPAY_ENV,
+    nowMs,
+    httpGet: async () =>
+      new Response(JSON.stringify({ data: { id: 'pay_h_cancel1', status: 'CANCELLED', amount: '5000.00', currency: 'XOF', metadata: { orderDocId: 'ORD_HARD_1' } } }), { status: 200 }),
+  });
+  assert.equal(cancelOkS2s.ok, true);
+  assert.equal(cancelOkS2s.status, 200);
+  assert.equal(cancelOkS2s.paymentStatus, 'failed');
+  assert.equal((await db.doc('deliveries/ORD_HARD_1').get()).data()?.paymentStatus, 'failed');
+
+  // C1 & C2. Webhook S2S timeout is 8000ms (interactive default stays 12000ms) + fast-path dedup avoids S2S call
+  const capturedTimeouts: number[] = [];
+  const origTimeout = AbortSignal.timeout;
+  (AbortSignal as any).timeout = (ms: number) => {
+    capturedTimeouts.push(ms);
+    return origTimeout.call(AbortSignal, ms);
+  };
+  try {
+    // Interactive default check
+    await verifySasPayPaymentS2S({
+      paymentId: 'pay_h_timeout_int',
+      env: SASPAY_ENV,
+      httpGet: async () => new Response(JSON.stringify({ data: { id: 'pay_h_timeout_int', status: 'SUCCESS', amount: '5000.00', currency: 'XOF' } }), { status: 200 }),
+    });
+    assert.equal(capturedTimeouts[0], 12_000);
+
+    // Webhook call check + dedup fast-path
+    let s2sCalls = 0;
+    const validSuccessRaw = JSON.stringify({
+      event: 'transaction.success',
+      event_id: 'evt_hard_succ_1',
+      data: { id: 'pay_h_succ_1', status: 'SUCCESS', amount: '5000.00', currency: 'XOF', metadata: { orderDocId: 'ORD_HARD_1' } },
+    });
+    const succHeaders = {
+      'x-webhook-event': 'transaction.success',
+      'x-webhook-timestamp': String(nowSec),
+      'x-webhook-signature': signSasPayWebhook(validSuccessRaw, SASPAY_SANDBOX_WEBHOOK_SECRET, nowSec),
+    };
+    const countedGet = async () => {
+      s2sCalls += 1;
+      return new Response(JSON.stringify({ data: { id: 'pay_h_succ_1', status: 'SUCCESS', amount: '5000.00', currency: 'XOF', metadata: { orderDocId: 'ORD_HARD_1' } } }), { status: 200 });
+    };
+
+    const s1 = await handleMobileMoneyWebhook(db, { rawBody: validSuccessRaw, headers: succHeaders, env: SASPAY_ENV, nowMs, httpGet: countedGet });
+    assert.equal(s1.ok, true);
+    assert.equal(s1.duplicate, false);
+    assert.equal(s1.paymentStatus, 'paid');
+    assert.equal(s2sCalls, 1);
+    assert.equal(capturedTimeouts[1], 8_000);
+    assert.equal((await db.doc('deliveries/ORD_HARD_1').get()).data()?.paymentStatus, 'paid');
+
+    // Replay same webhook -> 200 duplicate: true with ZERO additional S2S calls
+    const s2 = await handleMobileMoneyWebhook(db, { rawBody: validSuccessRaw, headers: succHeaders, env: SASPAY_ENV, nowMs, httpGet: countedGet });
+    assert.equal(s2.ok, true);
+    assert.equal(s2.status, 200);
+    assert.equal(s2.duplicate, true);
+    assert.equal(s2sCalls, 1);
+
+    // Late transaction.failed for already paid order -> never downgrades to failed
+    const lateFailRaw = JSON.stringify({
+      event: 'transaction.failed',
+      event_id: 'evt_hard_late_fail',
+      data: { id: 'pay_h_succ_1', status: 'FAILED', amount: '5000.00', currency: 'XOF', metadata: { orderDocId: 'ORD_HARD_1' } },
+    });
+    const lateFailRes = await handleMobileMoneyWebhook(db, {
+      rawBody: lateFailRaw,
+      headers: {
+        'x-webhook-event': 'transaction.failed',
+        'x-webhook-timestamp': String(nowSec),
+        'x-webhook-signature': signSasPayWebhook(lateFailRaw, SASPAY_SANDBOX_WEBHOOK_SECRET, nowSec),
+      },
+      env: SASPAY_ENV,
+      nowMs,
+      httpGet: async () => new Response(JSON.stringify({ data: { id: 'pay_h_succ_1', status: 'FAILED', amount: '5000.00', currency: 'XOF', metadata: { orderDocId: 'ORD_HARD_1' } } }), { status: 200 }),
+    });
+    assert.equal(lateFailRes.ok, true);
+    assert.equal(lateFailRes.duplicate, true);
+    assert.equal((await db.doc('deliveries/ORD_HARD_1').get()).data()?.paymentStatus, 'paid');
+  } finally {
+    (AbortSignal as any).timeout = origTimeout;
+  }
+});
+

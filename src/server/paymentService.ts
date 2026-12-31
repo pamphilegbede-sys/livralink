@@ -8,6 +8,7 @@ import {
   isSimulatedProviderReference,
   MobileMoneyHttpGetter,
   MobileMoneyHttpPoster,
+  SASPAY_WEBHOOK_S2S_TIMEOUT_MS,
   verifyOfficialMobileMoneyWebhook,
   verifySasPayPaymentS2S,
   verifyTransactionWithMobileMoneyApi,
@@ -84,6 +85,20 @@ function getWebhookEventDocId(provider: string, dedupKey: string): string {
 function cleanOrderIdToDocId(rawOrderId: unknown): string {
   if (typeof rawOrderId !== 'string') return '';
   return rawOrderId.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+}
+
+function readWebhookHeaderCaseInsensitive(
+  headers: Record<string, string | string[] | undefined>,
+  headerName: string
+): string {
+  const target = headerName.toLowerCase();
+  for (const [key, value] of Object.entries(headers || {})) {
+    if (key.toLowerCase() === target) {
+      if (Array.isArray(value)) return String(value[0] || '').trim();
+      return String(value || '').trim();
+    }
+  }
+  return '';
 }
 
 /**
@@ -270,13 +285,41 @@ export async function handleMobileMoneyWebhook(
     : parsed.entity && typeof parsed.entity === 'object'
       ? parsed.entity
       : parsed;
-  const eventType = String(
+  const effectiveWebhookProvider = sigCheck.provider || (treatAsSasPayWebhook ? 'saspay' : readiness.mode);
+  const headerEvent = readWebhookHeaderCaseInsensitive(headers, 'x-webhook-event').toLowerCase();
+  const bodyEvent = String(
     parsed.event || parsed.type || parsed.eventType || parsed.name || dataObj.event || extracted.eventName || ''
   )
     .trim()
     .toLowerCase();
+
+  if (effectiveWebhookProvider === 'saspay') {
+    if (headerEvent && bodyEvent && headerEvent !== bodyEvent) {
+      onAnomaly?.(
+        'WEBHOOK_EVENT_MISMATCH',
+        `Incohérence SasPay X-Webhook-Event (${headerEvent}) != body.event (${bodyEvent})`
+      );
+      return {
+        ok: false,
+        status: 400,
+        code: 'WEBHOOK_EVENT_MISMATCH',
+        provider: effectiveWebhookProvider,
+        error: 'Incohérence entre l’en-tête X-Webhook-Event et le champ event du corps JSON.',
+      };
+    }
+    if (!bodyEvent) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'MISSING_EVENT_TYPE',
+        provider: effectiveWebhookProvider,
+        error: 'Type d’événement SasPay absent du corps JSON signé.',
+      };
+    }
+  }
+
+  const eventType = bodyEvent;
   const eventId = String(parsed.eventId || parsed.id || parsed.event_id || '').trim().slice(0, 128);
-  const effectiveWebhookProvider = sigCheck.provider || (treatAsSasPayWebhook ? 'saspay' : readiness.mode);
   const providerReference = String(
     effectiveWebhookProvider === 'saspay'
       ? dataObj.providerReference ||
@@ -541,6 +584,7 @@ export async function handleMobileMoneyWebhook(
     }
 
     if (matchedSessionRef && matchedSessionData?.operationType === 'admin_checkout') {
+      const sessionIdValue = String(matchedSessionData.sessionId || '');
       const dedupKey = eventId || `admchk_${providerReference}_${eventType}`;
       const eventDocRef = db.collection(COLLECTIONS.WEBHOOK_EVENTS).doc(getWebhookEventDocId(provider, dedupKey));
       const existingEvt = await eventDocRef.get();
@@ -551,9 +595,30 @@ export async function handleMobileMoneyWebhook(
           duplicate: true,
           type: 'admin_checkout',
           eventType,
-          sessionId: String(matchedSessionData.sessionId || ''),
+          sessionId: sessionIdValue,
           provider,
           providerReference,
+        };
+      }
+
+      if (
+        matchedSessionData.providerTransactionId &&
+        String(matchedSessionData.providerTransactionId).trim() !== providerReference
+      ) {
+        onAnomaly?.(
+          'ADMIN_CHECKOUT_TX_ID_MISMATCH',
+          `Session admin ${sessionIdValue}: txId attendu=${matchedSessionData.providerTransactionId}, reçu=${providerReference}`
+        );
+        return {
+          ok: false,
+          status: 409,
+          code: 'PROVIDER_TX_ID_MISMATCH',
+          type: 'admin_checkout',
+          eventType,
+          sessionId: sessionIdValue,
+          provider,
+          providerReference,
+          error: 'L’identifiant de transaction fournisseur ne correspond pas à cette session checkout.',
         };
       }
 
@@ -561,6 +626,7 @@ export async function handleMobileMoneyWebhook(
         paymentId: providerReference,
         env,
         httpGet,
+        timeoutMs: SASPAY_WEBHOOK_S2S_TIMEOUT_MS,
       });
       if (!verifyRes.verified) {
         return {
@@ -602,6 +668,37 @@ export async function handleMobileMoneyWebhook(
         };
       }
 
+      if (eventType === 'transaction.success' && verifyRes.status !== 'approved') {
+        return {
+          ok: false,
+          status: 422,
+          code: 'S2S_STATUS_MISMATCH',
+          type: 'admin_checkout',
+          eventType,
+          sessionId: sessionIdValue,
+          provider,
+          providerReference,
+          error: `Statut S2S SasPay incohérent avec transaction.success (${verifyRes.rawStatus || verifyRes.status || 'inconnu'}).`,
+        };
+      }
+      if (
+        (eventType === 'transaction.failed' || eventType === 'transaction.cancelled') &&
+        verifyRes.status !== 'failed' &&
+        verifyRes.status !== 'cancelled'
+      ) {
+        return {
+          ok: false,
+          status: 422,
+          code: 'S2S_STATUS_MISMATCH',
+          type: 'admin_checkout',
+          eventType,
+          sessionId: sessionIdValue,
+          provider,
+          providerReference,
+          error: `Statut S2S SasPay incohérent avec ${eventType} (${verifyRes.rawStatus || verifyRes.status || 'inconnu'}).`,
+        };
+      }
+
       const newSessionStatus =
         verifyRes.status === 'approved'
           ? 'approved'
@@ -611,43 +708,131 @@ export async function handleMobileMoneyWebhook(
               ? 'failed'
               : 'pending';
 
-      await matchedSessionRef.update({
-        status: newSessionStatus,
-        ...(newSessionStatus === 'approved' ? { paidAt: nowMs, paidAtIso: new Date(nowMs).toISOString() } : {}),
-        verifiedAt: nowMs,
-        webhookReceivedAt: nowMs,
-        updatedAt: nowMs,
-      });
+      return db.runTransaction(async (tx: any) => {
+        const [txEventSnap, txSessionSnap] = await Promise.all([
+          tx.get(eventDocRef),
+          tx.get(matchedSessionRef),
+        ]);
 
-      await eventDocRef.set({
-        id: eventDocRef.id,
-        provider,
-        type: 'admin_checkout',
-        eventType,
-        eventId: dedupKey,
-        sessionId: String(matchedSessionData.sessionId || ''),
-        providerReference,
-        amountFCFA: verifyRes.amountFCFA,
-        currency: 'XOF',
-        status: 'processed',
-        processed: true,
-        paymentStatus: newSessionStatus === 'approved' ? 'paid' : newSessionStatus,
-        signatureVerified: true,
-        processedAt: nowMs,
-        createdAt: nowMs,
-      });
+        if (txEventSnap?.exists && txEventSnap.data()?.processed === true) {
+          return {
+            ok: true as const,
+            status: 200,
+            duplicate: true,
+            type: 'admin_checkout' as const,
+            eventType,
+            sessionId: sessionIdValue,
+            provider,
+            providerReference,
+          };
+        }
 
-      return {
-        ok: true,
-        status: 200,
-        duplicate: false,
-        type: 'admin_checkout',
-        eventType,
-        sessionId: String(matchedSessionData.sessionId || ''),
-        paymentStatus: newSessionStatus === 'approved' ? 'paid' : 'failed',
-        provider,
-        providerReference,
-      };
+        if (!txSessionSnap?.exists) {
+          return {
+            ok: false as const,
+            status: 404,
+            code: 'SESSION_NOT_FOUND',
+            type: 'admin_checkout' as const,
+            eventType,
+            sessionId: sessionIdValue,
+            provider,
+            providerReference,
+            error: 'Session checkout introuvable.',
+          };
+        }
+
+        const freshSession = txSessionSnap.data() || {};
+        if (
+          freshSession.providerTransactionId &&
+          String(freshSession.providerTransactionId).trim() !== providerReference
+        ) {
+          onAnomaly?.(
+            'ADMIN_CHECKOUT_TX_ID_MISMATCH',
+            `Session admin ${sessionIdValue}: txId attendu=${freshSession.providerTransactionId}, reçu=${providerReference}`
+          );
+          return {
+            ok: false as const,
+            status: 409,
+            code: 'PROVIDER_TX_ID_MISMATCH',
+            type: 'admin_checkout' as const,
+            eventType,
+            sessionId: sessionIdValue,
+            provider,
+            providerReference,
+            error: 'L’identifiant de transaction fournisseur ne correspond pas à cette session checkout.',
+          };
+        }
+
+        if (freshSession.status === 'approved') {
+          tx.set(eventDocRef, {
+            id: eventDocRef.id,
+            provider,
+            type: 'admin_checkout',
+            eventType,
+            eventId: dedupKey,
+            sessionId: sessionIdValue,
+            providerReference,
+            amountFCFA: verifyRes.amountFCFA,
+            currency: 'XOF',
+            status: 'duplicate_terminal',
+            processed: true,
+            paymentStatus: 'paid',
+            signatureVerified: true,
+            processedAt: nowMs,
+            createdAt: nowMs,
+          });
+          return {
+            ok: true as const,
+            status: 200,
+            duplicate: true,
+            alreadyTerminal: true,
+            type: 'admin_checkout' as const,
+            eventType,
+            sessionId: sessionIdValue,
+            paymentStatus: 'paid' as const,
+            provider,
+            providerReference,
+          };
+        }
+
+        tx.update(matchedSessionRef, {
+          status: newSessionStatus,
+          ...(newSessionStatus === 'approved' ? { paidAt: nowMs, paidAtIso: new Date(nowMs).toISOString() } : {}),
+          verifiedAt: nowMs,
+          webhookReceivedAt: nowMs,
+          updatedAt: nowMs,
+        });
+
+        tx.set(eventDocRef, {
+          id: eventDocRef.id,
+          provider,
+          type: 'admin_checkout',
+          eventType,
+          eventId: dedupKey,
+          sessionId: sessionIdValue,
+          providerReference,
+          amountFCFA: verifyRes.amountFCFA,
+          currency: 'XOF',
+          status: 'processed',
+          processed: true,
+          paymentStatus: newSessionStatus === 'approved' ? 'paid' : newSessionStatus,
+          signatureVerified: true,
+          processedAt: nowMs,
+          createdAt: nowMs,
+        });
+
+        return {
+          ok: true as const,
+          status: 200,
+          duplicate: false,
+          type: 'admin_checkout' as const,
+          eventType,
+          sessionId: sessionIdValue,
+          paymentStatus: newSessionStatus === 'approved' ? ('paid' as const) : ('failed' as const),
+          provider,
+          providerReference,
+        };
+      });
     }
   }
 
@@ -1743,30 +1928,6 @@ export async function handleMobileMoneyWebhook(
     };
   }
 
-  const currency = String(dataObj.currency || parsed.currency || '').trim().toUpperCase();
-  if (currency !== 'XOF') {
-    onAnomaly?.(
-      'PAYMENT_INVALID_CURRENCY',
-      `Devise non conforme rejetée sur webhook (${currency || 'ABSENTE'}) pour ${cleanOrderDocId}`
-    );
-    return {
-      ok: false,
-      status: 422,
-      code: 'INVALID_CURRENCY',
-      error: `Devise invalide (${currency || 'absente'}). Seule la devise XOF (FCFA) est acceptée.`,
-    };
-  }
-
-  const rawAmount = Number(dataObj.amountFCFA ?? dataObj.amount ?? parsed.amountFCFA ?? parsed.amount);
-  if (!Number.isFinite(rawAmount) || !Number.isInteger(rawAmount) || rawAmount <= 0 || rawAmount > 50_000_000) {
-    return {
-      ok: false,
-      status: 422,
-      code: 'INVALID_AMOUNT',
-      error: 'Montant de transaction webhook invalide.',
-    };
-  }
-
   const rawStatus = String(dataObj.status || eventType || '').trim().toLowerCase();
   const outcome: 'paid' | 'failed' | null = [
     'payment.succeeded',
@@ -1804,11 +1965,76 @@ export async function handleMobileMoneyWebhook(
     };
   }
 
+  const currency = String(dataObj.currency || parsed.currency || '').trim().toUpperCase();
+  const hasBodyCurrency = currency.length > 0;
+  const allowMissingFieldsForSasPayFailure = provider === 'saspay' && outcome === 'failed';
+
+  if (hasBodyCurrency ? currency !== 'XOF' : !allowMissingFieldsForSasPayFailure) {
+    onAnomaly?.(
+      'PAYMENT_INVALID_CURRENCY',
+      `Devise non conforme rejetée sur webhook (${currency || 'ABSENTE'}) pour ${cleanOrderDocId}`
+    );
+    return {
+      ok: false,
+      status: 422,
+      code: 'INVALID_CURRENCY',
+      error: `Devise invalide (${currency || 'absente'}). Seule la devise XOF (FCFA) est acceptée.`,
+    };
+  }
+
+  const rawAmountField = dataObj.amountFCFA ?? dataObj.amount ?? parsed.amountFCFA ?? parsed.amount;
+  const hasBodyAmount =
+    rawAmountField !== undefined && rawAmountField !== null && String(rawAmountField).trim() !== '';
+  const rawAmount = hasBodyAmount ? Number(rawAmountField) : NaN;
+  const bodyAmountValid =
+    hasBodyAmount &&
+    Number.isFinite(rawAmount) &&
+    Number.isInteger(rawAmount) &&
+    rawAmount > 0 &&
+    rawAmount <= 50_000_000;
+
+  if (hasBodyAmount ? !bodyAmountValid : !allowMissingFieldsForSasPayFailure) {
+    return {
+      ok: false,
+      status: 422,
+      code: 'INVALID_AMOUNT',
+      error: 'Montant de transaction webhook invalide.',
+    };
+  }
+
+  const dedupSeed = eventId || `${providerReference}:${outcome}:${cleanOrderDocId}`;
+  const eventDedupId = getWebhookEventDocId(provider, dedupSeed);
+  const paymentDocId = getPaymentDocId(provider, providerReference);
+
+  const eventRef = db.collection(COLLECTIONS.WEBHOOK_EVENTS).doc(eventDedupId);
+  const paymentRef = db.collection(COLLECTIONS.PAYMENTS).doc(paymentDocId);
+  const deliveryRef = db.collection(COLLECTIONS.DELIVERIES).doc(cleanOrderDocId);
+  const escrowRef = db.collection(FINANCIAL_COLLECTIONS.ORDER_ESCROW_LEDGER).doc(`esc_${cleanOrderDocId}`);
+  const settlementRef = db.collection(FINANCIAL_COLLECTIONS.PSP_SETTLEMENT_TRACKING).doc(`stl_ord_${cleanOrderDocId}`);
+
+  // Fast-path dedup before calling external S2S API (authoritative check remains inside db.runTransaction)
+  const fastEventSnap = await eventRef.get();
+  if (fastEventSnap?.exists) {
+    return {
+      ok: true,
+      status: 200,
+      duplicate: true,
+      orderDocId: cleanOrderDocId,
+      paymentId: paymentDocId,
+      paymentStatus: outcome,
+      provider,
+      providerReference,
+    };
+  }
+
+  let certifiedAmountFCFA = rawAmount;
+
   if (provider === 'saspay') {
     const saspayVerify = await verifySasPayPaymentS2S({
       paymentId: providerReference,
       env,
       httpGet,
+      timeoutMs: SASPAY_WEBHOOK_S2S_TIMEOUT_MS,
     });
     if (!saspayVerify.verified) {
       return {
@@ -1829,11 +2055,14 @@ export async function handleMobileMoneyWebhook(
     if (
       typeof saspayVerify.amountFCFA !== 'number' ||
       !Number.isFinite(saspayVerify.amountFCFA) ||
-      saspayVerify.amountFCFA !== rawAmount
+      !Number.isInteger(saspayVerify.amountFCFA) ||
+      saspayVerify.amountFCFA <= 0 ||
+      saspayVerify.amountFCFA > 50_000_000 ||
+      (hasBodyAmount && saspayVerify.amountFCFA !== rawAmount)
     ) {
       onAnomaly?.(
         'PAYMENT_S2S_AMOUNT_MISMATCH',
-        `Montant S2S SasPay (${saspayVerify.amountFCFA}) != webhook (${rawAmount}) sur ${cleanOrderDocId}`
+        `Montant S2S SasPay (${saspayVerify.amountFCFA}) != webhook (${hasBodyAmount ? rawAmount : 'ABSENT'}) sur ${cleanOrderDocId}`
       );
       return {
         ok: false,
@@ -1862,6 +2091,23 @@ export async function handleMobileMoneyWebhook(
         error: `SasPay indique un statut non confirmé (${saspayVerify.rawStatus || saspayVerify.status || 'inconnu'}).`,
       };
     }
+    if (
+      outcome === 'failed' &&
+      saspayVerify.status !== 'failed' &&
+      saspayVerify.status !== 'cancelled'
+    ) {
+      onAnomaly?.(
+        'PAYMENT_S2S_STATUS_MISMATCH',
+        `Webhook ${eventType || rawStatus} contredit par S2S SasPay (${saspayVerify.rawStatus || saspayVerify.status || 'inconnu'}) sur ${cleanOrderDocId}`
+      );
+      return {
+        ok: false,
+        status: 422,
+        code: 'S2S_STATUS_MISMATCH',
+        error: `SasPay indique un statut incompatible avec un échec (${saspayVerify.rawStatus || saspayVerify.status || 'inconnu'}).`,
+      };
+    }
+    certifiedAmountFCFA = saspayVerify.amountFCFA;
   } else {
     const baseUrl = (env.MOBILE_MONEY_API_BASE_URL || '').trim();
     const apiKey = (env.MOBILE_MONEY_API_KEY || '').trim();
@@ -1940,16 +2186,6 @@ export async function handleMobileMoneyWebhook(
     }
   }
 
-  const dedupSeed = eventId || `${providerReference}:${outcome}:${cleanOrderDocId}`;
-  const eventDedupId = getWebhookEventDocId(provider, dedupSeed);
-  const paymentDocId = getPaymentDocId(provider, providerReference);
-
-  const eventRef = db.collection(COLLECTIONS.WEBHOOK_EVENTS).doc(eventDedupId);
-  const paymentRef = db.collection(COLLECTIONS.PAYMENTS).doc(paymentDocId);
-  const deliveryRef = db.collection(COLLECTIONS.DELIVERIES).doc(cleanOrderDocId);
-  const escrowRef = db.collection(FINANCIAL_COLLECTIONS.ORDER_ESCROW_LEDGER).doc(`esc_${cleanOrderDocId}`);
-  const settlementRef = db.collection(FINANCIAL_COLLECTIONS.PSP_SETTLEMENT_TRACKING).doc(`stl_ord_${cleanOrderDocId}`);
-
   const txResult = await db.runTransaction(async (tx) => {
     const [eventSnap, paymentSnap, deliverySnap, escrowSnap, settlementSnap] = await Promise.all([
       tx.get(eventRef),
@@ -2006,6 +2242,29 @@ export async function handleMobileMoneyWebhook(
           paymentStatus: 'paid' as const,
         };
       }
+      if (existingPay.status === 'paid' && outcome === 'failed') {
+        tx.set(eventRef, {
+          id: eventDedupId,
+          provider,
+          type: 'order_payment',
+          eventType,
+          eventId: dedupSeed,
+          providerReference,
+          orderDocId: cleanOrderDocId,
+          paymentId: paymentDocId,
+          status: 'duplicate_terminal',
+          processedAt: nowMs,
+        });
+        return {
+          ok: true as const,
+          status: 200,
+          duplicate: true,
+          alreadyTerminal: true,
+          orderDocId: cleanOrderDocId,
+          paymentId: paymentDocId,
+          paymentStatus: 'paid' as const,
+        };
+      }
     }
 
     if (!deliverySnap.exists) {
@@ -2029,16 +2288,16 @@ export async function handleMobileMoneyWebhook(
     }
     const expectedAmount = paymentBreakdown.onlinePayableFCFA;
 
-    if (!Number.isFinite(expectedAmount) || expectedAmount <= 0 || rawAmount !== expectedAmount) {
+    if (!Number.isFinite(expectedAmount) || expectedAmount <= 0 || certifiedAmountFCFA !== expectedAmount) {
       onAnomaly?.(
         'PAYMENT_AMOUNT_MISMATCH',
-        `Montant webhook (${rawAmount} FCFA) != attendu (${expectedAmount} FCFA) sur ${cleanOrderDocId}`
+        `Montant certifié (${certifiedAmountFCFA} FCFA) != attendu (${expectedAmount} FCFA) sur ${cleanOrderDocId}`
       );
       return {
         ok: false as const,
         status: 422,
         code: 'AMOUNT_MISMATCH',
-        error: `Montant encaissé (${rawAmount} FCFA) différent du montant certifié de la commande (${expectedAmount} FCFA).`,
+        error: `Montant encaissé (${certifiedAmountFCFA} FCFA) différent du montant certifié de la commande (${expectedAmount} FCFA).`,
       };
     }
 
@@ -2065,7 +2324,7 @@ export async function handleMobileMoneyWebhook(
       ...(deliveryData.clientId ? { clientId: String(deliveryData.clientId) } : {}),
       provider,
       providerReference,
-      amountFCFA: rawAmount,
+      amountFCFA: certifiedAmountFCFA,
       currency: 'XOF',
       status: outcome,
       verifiedByWebhook: true,
@@ -2085,7 +2344,7 @@ export async function handleMobileMoneyWebhook(
         orderDisplayId: String(deliveryData.id || `#${cleanOrderDocId}`),
         merchantId: String(deliveryData.merchantId || ''),
         customerPaymentMode: stagedMode,
-        paidAmountFCFA: rawAmount,
+        paidAmountFCFA: certifiedAmountFCFA,
         productAmountFCFA: stagedMode === 'full_online' ? paymentBreakdown.itemValueCOD : 0,
         deliveryFeeFCFA: paymentBreakdown.deliveryFeeFCFA,
         paymentId: paymentDocId,
@@ -2100,7 +2359,7 @@ export async function handleMobileMoneyWebhook(
         paymentStatus: 'paid',
         paidAt: nowMs,
         paidAtIso: nowIso,
-        paidAmountFCFA: rawAmount,
+        paidAmountFCFA: certifiedAmountFCFA,
         onlinePayableFCFA: expectedAmount,
         cashToCollectByCourierFCFA: 0,
         productPaidExternally: paymentBreakdown.productPaidExternally,
@@ -2123,7 +2382,7 @@ export async function handleMobileMoneyWebhook(
           recipientId: deliveryData.merchantId,
           type: 'payment_confirmed',
           title: `Paiement confirmé (${deliveryData.id || cleanOrderDocId})`,
-          message: `Encaissement certifié de ${rawAmount.toLocaleString('fr-FR')} FCFA via ${provider.toUpperCase()} (Réf : ${providerReference}).`,
+          message: `Encaissement certifié de ${certifiedAmountFCFA.toLocaleString('fr-FR')} FCFA via ${provider.toUpperCase()} (Réf : ${providerReference}).`,
           orderId: String(deliveryData.id || `#${cleanOrderDocId}`),
           orderDocId: cleanOrderDocId,
           isRead: false,
@@ -3415,22 +3674,33 @@ export async function verifyAdminSasPayCheckoutSession(
     };
   }
 
+  let effectiveStatus =
+    s2s.status === 'approved'
+      ? 'approved'
+      : s2s.status === 'cancelled'
+        ? 'cancelled'
+        : s2s.status === 'failed'
+          ? 'failed'
+          : s2s.status === 'pending'
+            ? 'pending'
+            : 'unknown';
+
   if (snap?.exists) {
-    const nextStatus =
-      s2s.status === 'approved'
-        ? 'approved'
-        : s2s.status === 'cancelled'
-          ? 'cancelled'
-          : s2s.status === 'failed'
-            ? 'failed'
-            : s2s.status === 'pending'
-              ? 'pending'
-              : 'unknown';
-    await docRef.update({
-      status: nextStatus,
-      ...(nextStatus === 'approved' ? { paidAt: nowMs, paidAtIso: new Date(nowMs).toISOString() } : {}),
-      verifiedAt: nowMs,
-      updatedAt: nowMs,
+    effectiveStatus = await db.runTransaction(async (tx: any) => {
+      const freshSnap = await tx.get(docRef);
+      if (!freshSnap?.exists) return effectiveStatus;
+      const freshData = freshSnap.data() || {};
+      // Terminal-state guard: never downgrade an already approved session
+      if (freshData.status === 'approved') {
+        return 'approved';
+      }
+      tx.update(docRef, {
+        status: effectiveStatus,
+        ...(effectiveStatus === 'approved' ? { paidAt: nowMs, paidAtIso: new Date(nowMs).toISOString() } : {}),
+        verifiedAt: nowMs,
+        updatedAt: nowMs,
+      });
+      return effectiveStatus;
     });
   }
 
@@ -3439,21 +3709,21 @@ export async function verifyAdminSasPayCheckoutSession(
     status: 200,
     sessionId: cleanSessionId,
     sessionStatus:
-      s2s.status === 'approved'
+      effectiveStatus === 'approved'
         ? 'PAID'
-        : s2s.status === 'cancelled'
+        : effectiveStatus === 'cancelled'
           ? 'CANCELLED'
-          : s2s.status === 'failed'
+          : effectiveStatus === 'failed'
             ? 'FAILED'
-            : s2s.status === 'pending'
+            : effectiveStatus === 'pending'
               ? 'PENDING'
               : 'UNKNOWN',
     paymentStatus:
-      s2s.status === 'approved'
+      effectiveStatus === 'approved'
         ? 'paid'
-        : s2s.status === 'pending'
+        : effectiveStatus === 'pending'
           ? 'pending'
-          : s2s.status === 'failed' || s2s.status === 'cancelled'
+          : effectiveStatus === 'failed' || effectiveStatus === 'cancelled'
             ? 'failed'
             : 'unknown',
     providerReference: s2s.providerReference || verifyId,

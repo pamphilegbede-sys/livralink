@@ -603,3 +603,225 @@ test('getAdminSasPayOverview degrades gracefully on Firestore PERMISSION_DENIED 
   assert.deepEqual(nullDbOverview.sessions, []);
 });
 
+test('admin_checkout atomicity: concurrent success, no downgrade after approved, tx id mismatch 409, and rollback on write error', async () => {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const nowMs = nowSec * 1000;
+  const baseDb = createFakeFirestore({
+    [`${PAYMENT_SESSIONS_COLLECTION}/ps_cs_adm_atomic`]: {
+      id: 'ps_cs_adm_atomic',
+      sessionId: 'cs_adm_atomic',
+      providerTransactionId: 'pay_adm_atomic_1',
+      operationType: 'admin_checkout',
+      amountFCFA: 15000,
+      currency: 'XOF',
+      status: 'pending',
+      createdAt: nowMs,
+      updatedAt: nowMs,
+    },
+  });
+
+  // Serialize runTransaction to mirror real Firestore optimistic concurrency isolation
+  let txQueue = Promise.resolve();
+  let failNextCommit = false;
+  const db: any = {
+    ...baseDb,
+    store: baseDb.store,
+    runTransaction: async (fn: (tx: any) => Promise<any>) => {
+      const prev = txQueue;
+      let release!: () => void;
+      txQueue = new Promise<void>((r) => {
+        release = r;
+      });
+      await prev;
+      try {
+        const stagedSets = new Map<string, Record<string, any>>();
+        const stagedUpdates = new Map<string, Record<string, any>>();
+        const tx = {
+          get: async (ref: any) => ref.get(),
+          set: (ref: any, data: Record<string, any>) => {
+            stagedSets.set(ref.path, structuredClone(data));
+          },
+          update: (ref: any, patch: Record<string, any>) => {
+            stagedUpdates.set(ref.path, structuredClone(patch));
+          },
+          delete: (ref: any) => {
+            baseDb.store.delete(ref.path);
+          },
+        };
+        const result = await fn(tx);
+        if (failNextCommit) {
+          failNextCommit = false;
+          throw new Error('SIMULATED_FIRESTORE_COMMIT_FAILURE');
+        }
+        for (const [docPath, patch] of stagedUpdates.entries()) {
+          const existing = baseDb.store.get(docPath);
+          if (!existing) throw new Error(`Document not found in tx: ${docPath}`);
+          baseDb.store.set(docPath, { ...structuredClone(existing), ...patch });
+        }
+        for (const [docPath, data] of stagedSets.entries()) {
+          baseDb.store.set(docPath, data);
+        }
+        return result;
+      } finally {
+        release();
+      }
+    },
+  };
+
+  // D1. Mismatched providerTransactionId -> 409 PROVIDER_TX_ID_MISMATCH
+  const mismatchTxRaw = JSON.stringify({
+    event: 'transaction.success',
+    event_id: 'evt_adm_tx_mismatch',
+    data: {
+      id: 'pay_adm_WRONG_ID',
+      amount: '15000.00',
+      currency: 'XOF',
+      status: 'SUCCESS',
+      metadata: { operationType: 'admin_checkout', sessionId: 'cs_adm_atomic' },
+    },
+  });
+  const mismatchTxRes = await handleMobileMoneyWebhook(db, {
+    rawBody: mismatchTxRaw,
+    headers: {
+      'x-webhook-event': 'transaction.success',
+      'x-webhook-timestamp': String(nowSec),
+      'x-webhook-signature': signSasPayWebhook(mismatchTxRaw, SASPAY_ENV.SASPAY_SANDBOX_WEBHOOK_SECRET!, nowSec),
+    },
+    env: SASPAY_ENV,
+    nowMs,
+  });
+  assert.equal(mismatchTxRes.ok, false);
+  assert.equal(mismatchTxRes.status, 409);
+  assert.equal(mismatchTxRes.code, 'PROVIDER_TX_ID_MISMATCH');
+
+  // D2. Firestore commit error inside transaction -> ZERO partial update
+  const successRaw = JSON.stringify({
+    event: 'transaction.success',
+    event_id: 'evt_adm_atomic_ok',
+    data: {
+      id: 'pay_adm_atomic_1',
+      amount: '15000.00',
+      currency: 'XOF',
+      status: 'SUCCESS',
+      metadata: { operationType: 'admin_checkout', sessionId: 'cs_adm_atomic' },
+    },
+  });
+  const successHeaders = {
+    'x-webhook-event': 'transaction.success',
+    'x-webhook-timestamp': String(nowSec),
+    'x-webhook-signature': signSasPayWebhook(successRaw, SASPAY_ENV.SASPAY_SANDBOX_WEBHOOK_SECRET!, nowSec),
+  };
+  const s2sSuccessGet = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      data: {
+        id: 'pay_adm_atomic_1',
+        amount: '15000.00',
+        currency: 'XOF',
+        status: 'SUCCESS',
+        metadata: { operationType: 'admin_checkout', sessionId: 'cs_adm_atomic' },
+      },
+    }),
+  });
+
+  failNextCommit = true;
+  await assert.rejects(
+    () =>
+      handleMobileMoneyWebhook(db, {
+        rawBody: successRaw,
+        headers: successHeaders,
+        env: SASPAY_ENV,
+        nowMs,
+        httpGet: s2sSuccessGet,
+      }),
+    /SIMULATED_FIRESTORE_COMMIT_FAILURE/
+  );
+  assert.equal(db.store.get(`${PAYMENT_SESSIONS_COLLECTION}/ps_cs_adm_atomic`)?.status, 'pending');
+  const webhookCountAfterRollback = Array.from(baseDb.store.keys()).filter((k) => k.startsWith('webhook_events/')).length;
+  assert.equal(webhookCountAfterRollback, 0);
+
+  // D3. Two concurrent transaction.success webhooks -> exactly one effective write, one duplicate: true
+  const [r1, r2] = await Promise.all([
+    handleMobileMoneyWebhook(db, {
+      rawBody: successRaw,
+      headers: successHeaders,
+      env: SASPAY_ENV,
+      nowMs,
+      httpGet: s2sSuccessGet,
+    }),
+    handleMobileMoneyWebhook(db, {
+      rawBody: successRaw,
+      headers: successHeaders,
+      env: SASPAY_ENV,
+      nowMs,
+      httpGet: s2sSuccessGet,
+    }),
+  ]);
+  assert.equal(r1.ok, true);
+  assert.equal(r2.ok, true);
+  assert.equal([r1.duplicate, r2.duplicate].filter((d) => d === false).length, 1);
+  assert.equal([r1.duplicate, r2.duplicate].filter((d) => d === true).length, 1);
+  assert.equal(db.store.get(`${PAYMENT_SESSIONS_COLLECTION}/ps_cs_adm_atomic`)?.status, 'approved');
+
+  // D4. Late transaction.failed webhook after approved -> never downgrades status
+  const lateFailRaw = JSON.stringify({
+    event: 'transaction.failed',
+    event_id: 'evt_adm_late_fail',
+    data: {
+      id: 'pay_adm_atomic_1',
+      amount: '15000.00',
+      currency: 'XOF',
+      status: 'FAILED',
+      metadata: { operationType: 'admin_checkout', sessionId: 'cs_adm_atomic' },
+    },
+  });
+  const lateFailRes = await handleMobileMoneyWebhook(db, {
+    rawBody: lateFailRaw,
+    headers: {
+      'x-webhook-event': 'transaction.failed',
+      'x-webhook-timestamp': String(nowSec),
+      'x-webhook-signature': signSasPayWebhook(lateFailRaw, SASPAY_ENV.SASPAY_SANDBOX_WEBHOOK_SECRET!, nowSec),
+    },
+    env: SASPAY_ENV,
+    nowMs,
+    httpGet: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        data: {
+          id: 'pay_adm_atomic_1',
+          amount: '15000.00',
+          currency: 'XOF',
+          status: 'FAILED',
+          metadata: { operationType: 'admin_checkout', sessionId: 'cs_adm_atomic' },
+        },
+      }),
+    }),
+  });
+  assert.equal(lateFailRes.ok, true);
+  assert.equal(lateFailRes.duplicate, true);
+  assert.equal(lateFailRes.alreadyTerminal, true);
+  assert.equal(db.store.get(`${PAYMENT_SESSIONS_COLLECTION}/ps_cs_adm_atomic`)?.status, 'approved');
+
+  // D5. verifyAdminSasPayCheckoutSession also never downgrades an already approved session
+  const verifyDowngradeAttempt = await verifyAdminSasPayCheckoutSession(db, {
+    adminUid: 'admin_1',
+    sessionId: 'cs_adm_atomic',
+    env: SASPAY_ENV,
+    nowMs,
+    httpGet: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        data: { id: 'pay_adm_atomic_1', amount: '15000.00', currency: 'XOF', status: 'FAILED' },
+      }),
+    }),
+  });
+  assert.equal(verifyDowngradeAttempt.ok, true);
+  assert.equal(verifyDowngradeAttempt.paymentStatus, 'paid');
+  assert.equal(verifyDowngradeAttempt.sessionStatus, 'PAID');
+  assert.equal(db.store.get(`${PAYMENT_SESSIONS_COLLECTION}/ps_cs_adm_atomic`)?.status, 'approved');
+});
+
+

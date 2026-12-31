@@ -1394,10 +1394,14 @@ export interface SasPayS2sVerifyResult {
   error?: string;
 }
 
+export const SASPAY_S2S_DEFAULT_TIMEOUT_MS = 12_000;
+export const SASPAY_WEBHOOK_S2S_TIMEOUT_MS = 8_000;
+
 export async function verifySasPayPaymentS2S(params: {
   paymentId: string;
   env?: NodeJS.ProcessEnv;
   httpGet?: MobileMoneyHttpGetter;
+  timeoutMs?: number;
 }): Promise<SasPayS2sVerifyResult> {
   const env = params.env || process.env;
   const cfg = evaluateSasPayConfig(env);
@@ -1423,12 +1427,17 @@ export async function verifySasPayPaymentS2S(params: {
     paymentId: cleanId,
   });
 
+  const effectiveTimeoutMs =
+    typeof params.timeoutMs === 'number' && Number.isFinite(params.timeoutMs) && params.timeoutMs > 0
+      ? Math.min(SASPAY_S2S_DEFAULT_TIMEOUT_MS, Math.max(100, Math.round(params.timeoutMs)))
+      : SASPAY_S2S_DEFAULT_TIMEOUT_MS;
+
   try {
     const getter: MobileMoneyHttpGetter = params.httpGet || ((url, init) => fetch(url, init));
     const res = await getter(plan.url, {
       method: 'GET',
       headers: plan.headers,
-      signal: AbortSignal.timeout(12_000),
+      signal: AbortSignal.timeout(effectiveTimeoutMs),
     });
     if (!res.ok) {
       return {

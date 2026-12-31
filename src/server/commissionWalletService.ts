@@ -15,6 +15,7 @@ import {
   evaluateSasPayConfig,
   MobileMoneyHttpGetter,
   MobileMoneyHttpPoster,
+  SASPAY_WEBHOOK_S2S_TIMEOUT_MS,
   verifySasPayPaymentS2S,
 } from './mobileMoneyProvider';
 import type { P0FirestoreLike } from './p0Security';
@@ -677,6 +678,7 @@ export async function verifyAndCreditCommissionTopup(
     paymentId: txIdToVerify,
     env,
     httpGet,
+    ...(source === 'webhook' ? { timeoutMs: SASPAY_WEBHOOK_S2S_TIMEOUT_MS } : {}),
   });
 
   if (!s2s.verified) {
