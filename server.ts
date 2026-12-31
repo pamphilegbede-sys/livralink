@@ -248,7 +248,15 @@ app.use((req, res, next) => {
     return next();
   }
   const acceptEncoding = String(req.headers['accept-encoding'] || '');
-  if (!acceptEncoding.includes('br')) {
+  const reqPath = req.path || '';
+  const isStreamingModuleOrAsset =
+    reqPath.startsWith('/src/') ||
+    reqPath.startsWith('/node_modules/') ||
+    reqPath.startsWith('/@') ||
+    reqPath.startsWith('/assets/') ||
+    reqPath === '/firebase-applet-config.json' ||
+    /\.(?:m?js|tsx?|css|map)$/i.test(reqPath);
+  if (!acceptEncoding.includes('br') || isStreamingModuleOrAsset) {
     return gzipCompression(req, res, next);
   }
 

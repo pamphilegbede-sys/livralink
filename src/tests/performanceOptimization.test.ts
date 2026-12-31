@@ -604,7 +604,7 @@ test('Firestore quota handling, undefined-free snapshots, and bounded courier re
   });
 });
 
-test('Node.js runtime safety: no unguarded import.meta.env.DEV accesses and guarded Firestore startup probe', async () => {
+test('Node.js / Vite / Firebase runtime compatibility non-regression suite', async () => {
   const rootDir = process.cwd();
   const guardedFiles = [
     'src/firebase/config.ts',
@@ -612,6 +612,7 @@ test('Node.js runtime safety: no unguarded import.meta.env.DEV accesses and guar
     'src/utils/serviceWorkerRegistration.ts',
   ];
 
+  // 1. No unguarded direct import.meta.env.DEV or import.meta.env.VITE_FIREBASE_* accesses.
   for (const relPath of guardedFiles) {
     const content = fs.readFileSync(path.join(rootDir, relPath), 'utf8');
     assert.equal(
@@ -619,20 +620,112 @@ test('Node.js runtime safety: no unguarded import.meta.env.DEV accesses and guar
       false,
       `${relPath} must not access unguarded import.meta.env.DEV (breaks Node.js/tsx)`
     );
+    assert.equal(
+      /import\.meta\.env\??\.VITE_FIREBASE_/.test(content),
+      false,
+      `${relPath} must read VITE_FIREBASE_* through centralized viteEnv helper`
+    );
   }
 
+  // 2. Centralized viteEnv helper: safe defaults when import.meta.env is absent, normal reading when provided.
+  const viteEnvMod = await import('../config/viteEnv');
+  assert.equal(viteEnvMod.isViteDev(), false);
+  assert.equal(viteEnvMod.getViteEnvVar('VITE_FIREBASE_PROJECT_ID', 'fallback-id'), 'fallback-id');
+  assert.equal(viteEnvMod.shouldUseFirebaseEmulators(), false);
+
+  assert.equal(viteEnvMod.isViteDev({ DEV: true }), true);
+  assert.equal(viteEnvMod.isViteDev({ DEV: false }), false);
+  assert.equal(viteEnvMod.isViteDev({ DEV: 'true' }), false);
+  assert.equal(
+    viteEnvMod.getViteEnvVar('VITE_FIREBASE_PROJECT_ID', 'fallback-id', {
+      VITE_FIREBASE_PROJECT_ID: 'custom-project',
+    }),
+    'custom-project'
+  );
+
+  // 3. Emulators require BOTH Vite DEV === true AND explicit VITE_FIREBASE_USE_EMULATORS === 'true'.
+  assert.equal(viteEnvMod.shouldUseFirebaseEmulators({ DEV: false, VITE_FIREBASE_USE_EMULATORS: 'true' }), false);
+  assert.equal(viteEnvMod.shouldUseFirebaseEmulators({ DEV: true, VITE_FIREBASE_USE_EMULATORS: 'false' }), false);
+  assert.equal(viteEnvMod.shouldUseFirebaseEmulators({ DEV: true }), false);
+  assert.equal(viteEnvMod.shouldUseFirebaseEmulators({ DEV: true, VITE_FIREBASE_USE_EMULATORS: 'true' }), true);
+
+  // 4. Firestore startup diagnostic probe runs in browsers (dev/prod) and stays disabled in Node.js/test.
+  assert.equal(viteEnvMod.shouldRunFirestoreStartupProbe(), false);
+  assert.equal(viteEnvMod.shouldRunFirestoreStartupProbe({ hasWindow: false, nodeEnv: 'production' }), false);
+  assert.equal(viteEnvMod.shouldRunFirestoreStartupProbe({ hasWindow: true, nodeEnv: 'test' }), false);
+  assert.equal(viteEnvMod.shouldRunFirestoreStartupProbe({ hasWindow: true, nodeEnv: 'development' }), true);
+  assert.equal(viteEnvMod.shouldRunFirestoreStartupProbe({ hasWindow: true, nodeEnv: 'production' }), true);
+
+  // 5. Firebase config preserves production config, singleton, emulator ports, and demo project ID.
   const fbConfigContent = fs.readFileSync(path.join(rootDir, 'src/firebase/config.ts'), 'utf8');
-  assert.match(fbConfigContent, /typeof import\.meta !== 'undefined'/);
-  assert.match(fbConfigContent, /typeof window !== 'undefined'[\s\S]*testFirestoreConnection\(\)/);
-
-  const swContent = fs.readFileSync(path.join(rootDir, 'src/utils/serviceWorkerRegistration.ts'), 'utf8');
-  assert.match(swContent, /const IS_DEV = typeof import\.meta !== 'undefined'/);
-
-  const hookContent = fs.readFileSync(path.join(rootDir, 'src/hooks/useVersionUpdate.ts'), 'utf8');
-  assert.match(hookContent, /const IS_DEV = typeof import\.meta !== 'undefined'/);
+  assert.match(fbConfigContent, /shouldUseFirebaseEmulators\(\)/);
+  assert.match(fbConfigContent, /connectAuthEmulator\(auth,\s*'http:\/\/127\.0\.0\.1:9099'/);
+  assert.match(fbConfigContent, /connectFirestoreEmulator\(db,\s*'127\.0\.0\.1',\s*8080\)/);
+  assert.match(fbConfigContent, /connectStorageEmulator\(storage,\s*'127\.0\.0\.1',\s*9199\)/);
+  assert.match(fbConfigContent, /if \(shouldRunFirestoreStartupProbe\(\)\)\s*\{\s*testFirestoreConnection\(\);/);
+  assert.equal(viteEnvMod.EMULATOR_PROJECT_ID, 'demo-livralink-p0-test');
 
   const fbMod = await import('../firebase/config');
-  assert.ok(fbMod.firebaseConfig && typeof fbMod.firebaseConfig.projectId === 'string');
-  assert.equal(typeof fbMod.isCustomFirebaseConfigured, 'function');
+  assert.equal(fbMod.firebaseConfig.projectId, 'gen-lang-client-0654978401');
+  assert.equal(fbMod.firebaseConfig.storageBucket, 'gen-lang-client-0654978401.firebasestorage.app');
+  assert.equal(fbMod.isCustomFirebaseConfigured(), true);
+
+  // 6. Direct Node.js imports of useVersionUpdate and serviceWorkerRegistration succeed cleanly.
+  const hookMod = await import('../hooks/useVersionUpdate');
+  assert.equal(typeof hookMod.useVersionUpdate, 'function');
+
+  const swMod = await import('../utils/serviceWorkerRegistration');
+  assert.equal((await swMod.registerServiceWorkerWithWorkbox()).isRegistered, false);
+  assert.equal(await swMod.checkForSWUpdate(), false);
+  assert.equal(swMod.isSWUpdateWaiting(), false);
+  await swMod.applySWUpdate();
+
+  // 7. Update notification listener registration and unsubscribe work safely without DOM.
+  let notified = false;
+  const unsubscribe = swMod.onSWUpdateAvailable((waiting) => {
+    if (waiting) notified = true;
+  });
+  assert.equal(typeof unsubscribe, 'function');
+  assert.equal(notified, false);
+  unsubscribe();
+
+  // 8. In Vite dev mode, Service Worker stays disabled and unregisters stale registrations.
+  const prevWindow = (globalThis as any).window;
+  const prevNavigator = (globalThis as any).navigator;
+  let unregisteredCount = 0;
+  try {
+    (globalThis as any).window = {};
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: {
+        serviceWorker: {
+          getRegistrations: async () => [
+            {
+              unregister: async () => {
+                unregisteredCount += 1;
+                return true;
+              },
+            },
+          ],
+        },
+      },
+    });
+    const devStatus = await swMod.registerServiceWorkerWithWorkbox({ env: { DEV: true } });
+    assert.equal(devStatus.isRegistered, false);
+    assert.equal(devStatus.wbInstance, null);
+    assert.equal(devStatus.registration, null);
+    assert.equal(unregisteredCount, 1);
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as any).window;
+    } else {
+      (globalThis as any).window = prevWindow;
+    }
+    if (prevNavigator === undefined) {
+      delete (globalThis as any).navigator;
+    } else {
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: prevNavigator });
+    }
+  }
 });
 

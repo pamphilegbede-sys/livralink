@@ -1,6 +1,5 @@
-import { Workbox } from 'workbox-window';
-
-const IS_DEV = typeof import.meta !== 'undefined' && Boolean((import.meta as any).env?.DEV);
+import type { Workbox } from 'workbox-window';
+import { isViteDev, type ViteEnvMap } from '../config/viteEnv';
 
 export interface ServiceWorkerRegistrationStatus {
   isRegistered: boolean;
@@ -40,14 +39,18 @@ const notifyUpdateListeners = (waiting: boolean) => {
  * Registers the Service Worker using workbox-window for robust lifecycle management
  * and background notification/push capabilities.
  */
-export const registerServiceWorkerWithWorkbox = async (): Promise<ServiceWorkerRegistrationStatus> => {
+export const registerServiceWorkerWithWorkbox = async (options?: {
+  env?: ViteEnvMap;
+}): Promise<ServiceWorkerRegistrationStatus> => {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
     return { isRegistered: false, wbInstance: null, registration: null };
   }
 
+  const devMode = isViteDev(options?.env);
+
   // Never register or keep a Service Worker active in Vite dev mode: stale SW caches
   // or dev-sw interception can break dynamic ES module fetches (`/src/components/...`).
-  if (IS_DEV) {
+  if (devMode) {
     try {
       const regs = await navigator.serviceWorker.getRegistrations();
       await Promise.all(regs.map((r) => r.unregister().catch(() => false)));
@@ -58,35 +61,43 @@ export const registerServiceWorkerWithWorkbox = async (): Promise<ServiceWorkerR
   }
 
   try {
-    const wb = new Workbox('/sw.js');
+    const workboxModule = await import('workbox-window');
+    const WorkboxCtor =
+      workboxModule.Workbox ??
+      (workboxModule as { default?: { Workbox?: typeof Workbox } }).default?.Workbox;
+    if (!WorkboxCtor) {
+      return { isRegistered: false, wbInstance: null, registration: null };
+    }
+
+    const wb = new WorkboxCtor('/sw.js');
     activeWorkboxInstance = wb;
 
     wb.addEventListener('installed', (event) => {
       if (event.isUpdate) {
-        if (IS_DEV) {
+        if (devMode) {
           console.log('Mise à jour du Service Worker LivraLink détectée et installée.');
         }
         notifyUpdateListeners(true);
-      } else if (IS_DEV) {
+      } else if (devMode) {
         console.log('Service Worker LivraLink initialisé avec succès via workbox-window.');
       }
     });
 
     wb.addEventListener('waiting', () => {
-      if (IS_DEV) {
+      if (devMode) {
         console.log('Un nouveau Service Worker LivraLink attend d\'être activé.');
       }
       notifyUpdateListeners(true);
     });
 
     wb.addEventListener('controlling', () => {
-      if (IS_DEV) {
+      if (devMode) {
         console.log('Service Worker LivraLink a pris le contrôle de la page.');
       }
     });
 
     wb.addEventListener('activated', () => {
-      if (IS_DEV) {
+      if (devMode) {
         console.log('Service Worker LivraLink activé et opérationnel.');
       }
     });
@@ -100,7 +111,7 @@ export const registerServiceWorkerWithWorkbox = async (): Promise<ServiceWorkerR
         if (installingWorker) {
           installingWorker.addEventListener('statechange', () => {
             if (installingWorker.state === 'installed' && navigator.serviceWorker.controller) {
-              if (IS_DEV) {
+              if (devMode) {
                 console.log('Nouvelle version du Service Worker prête à être activée.');
               }
               notifyUpdateListeners(true);
@@ -189,6 +200,10 @@ export const applySWUpdate = async (): Promise<void> => {
   // Also notify any waiting registration directly
   if (activeRegistration?.waiting) {
     activeRegistration.waiting.postMessage({ type: 'SKIP_WAITING' });
+  }
+
+  if (typeof window === 'undefined') {
+    return;
   }
 
   // Safely delete outdated caches before reloading

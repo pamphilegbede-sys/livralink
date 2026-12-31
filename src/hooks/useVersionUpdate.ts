@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { onSWUpdateAvailable, checkForSWUpdate, applySWUpdate } from '../utils/serviceWorkerRegistration';
+import { isViteDev } from '../config/viteEnv';
 
 export interface VersionInfo {
   version: string;
@@ -8,7 +9,6 @@ export interface VersionInfo {
 }
 
 const LOCAL_CLIENT_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.4.0';
-const IS_DEV = typeof import.meta !== 'undefined' && Boolean((import.meta as any).env?.DEV);
 
 export function useVersionUpdate() {
   const [isUpdateAvailable, setIsUpdateAvailable] = useState<boolean>(false);
@@ -20,6 +20,10 @@ export function useVersionUpdate() {
 
   // Check version from server endpoint
   const checkServerVersion = useCallback(async (): Promise<boolean> => {
+    if (typeof fetch !== 'function') {
+      return false;
+    }
+
     // Avoid double-checking within 5 seconds
     const now = Date.now();
     if (now - lastCheckTimeRef.current < 5000) {
@@ -50,7 +54,7 @@ export function useVersionUpdate() {
       if (data && data.version) {
         // If server version is different from the bundle version running in this tab
         if (data.version !== LOCAL_CLIENT_VERSION) {
-          if (IS_DEV) {
+          if (isViteDev()) {
             console.log(`[Version Manager] Nouvelle version détectée sur le serveur: ${data.version} (actuelle: ${LOCAL_CLIENT_VERSION})`);
           }
           setLatestVersionInfo(data);
@@ -71,7 +75,7 @@ export function useVersionUpdate() {
   useEffect(() => {
     const unsubscribe = onSWUpdateAvailable((hasWaitingWorker) => {
       if (hasWaitingWorker) {
-        if (IS_DEV) {
+        if (isViteDev()) {
           console.log('[Version Manager] Service Worker en attente d\'activation détecté.');
         }
         setIsUpdateAvailable(true);
@@ -83,6 +87,9 @@ export function useVersionUpdate() {
 
   // Set up periodic and event-driven version checks
   useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') {
+      return;
+    }
     // 1. Initial check shortly after app loads (after 3 seconds)
     const initialTimer = setTimeout(() => {
       checkServerVersion();
@@ -125,27 +132,36 @@ export function useVersionUpdate() {
   // Apply update cleanly
   const applyUpdate = useCallback(async () => {
     setIsUpdating(true);
-    const lastAutoUpdate = sessionStorage.getItem('livralink_auto_update_ts');
-    if (lastAutoUpdate && Date.now() - parseInt(lastAutoUpdate, 10) < 30000) {
-      if (IS_DEV) {
-        console.log('[Version Manager] Auto-update debounce active to prevent reload loop.');
+    const hasSessionStorage = typeof window !== 'undefined' && typeof sessionStorage !== 'undefined';
+    if (hasSessionStorage) {
+      try {
+        const lastAutoUpdate = sessionStorage.getItem('livralink_auto_update_ts');
+        if (lastAutoUpdate && Date.now() - parseInt(lastAutoUpdate, 10) < 30000) {
+          if (isViteDev()) {
+            console.log('[Version Manager] Auto-update debounce active to prevent reload loop.');
+          }
+          setIsUpdating(false);
+          return;
+        }
+        sessionStorage.setItem('livralink_auto_update_ts', String(Date.now()));
+      } catch {
+        // Ignore storage quota / privacy mode errors and proceed with update.
       }
-      setIsUpdating(false);
-      return;
     }
-    sessionStorage.setItem('livralink_auto_update_ts', String(Date.now()));
     try {
       await applySWUpdate();
     } catch (e) {
       console.warn('[Apply Update Notice] Direct reload fallback:', e);
-      window.location.reload();
+      if (typeof window !== 'undefined') {
+        window.location.reload();
+      }
     }
   }, []);
 
   // Automatically apply update when detected without prompting user
   useEffect(() => {
     if (isUpdateAvailable && !isDismissed) {
-      if (IS_DEV) {
+      if (isViteDev()) {
         console.log('[Version Manager] Application automatique de la nouvelle version en arrière-plan...');
       }
       applyUpdate();

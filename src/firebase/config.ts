@@ -18,6 +18,12 @@ import {
   connectStorageEmulator,
 } from 'firebase/storage';
 import appletConfig from '../../firebase-applet-config.json';
+import {
+  EMULATOR_PROJECT_ID,
+  getViteEnvVar,
+  shouldRunFirestoreStartupProbe,
+  shouldUseFirebaseEmulators,
+} from '../config/viteEnv';
 
 // Silence non-critical network / offline timeout warnings in preview environments
 try {
@@ -26,25 +32,31 @@ try {
 
 // Emulator mode is available only in local Vite development
 // and requires an explicit opt-in.
-const useFirebaseEmulators =
-  import.meta.env.DEV &&
-  import.meta.env.VITE_FIREBASE_USE_EMULATORS === 'true';
+const useFirebaseEmulators = shouldUseFirebaseEmulators();
 
-const emulatorProjectId = 'demo-livralink-p0-test';
+const emulatorProjectId = EMULATOR_PROJECT_ID;
 
 // Firebase configuration
 export const firebaseConfig = {
-  apiKey: (appletConfig as any)?.apiKey || import.meta.env?.VITE_FIREBASE_API_KEY || '',
-  authDomain: (appletConfig as any)?.authDomain || import.meta.env?.VITE_FIREBASE_AUTH_DOMAIN || 'gen-lang-client-0654978401.firebaseapp.com',
+  apiKey: (appletConfig as any)?.apiKey || getViteEnvVar('VITE_FIREBASE_API_KEY'),
+  authDomain:
+    (appletConfig as any)?.authDomain ||
+    getViteEnvVar('VITE_FIREBASE_AUTH_DOMAIN', 'gen-lang-client-0654978401.firebaseapp.com'),
   projectId: useFirebaseEmulators
     ? emulatorProjectId
-    : (appletConfig as any)?.projectId || import.meta.env?.VITE_FIREBASE_PROJECT_ID || 'gen-lang-client-0654978401',
+    : (appletConfig as any)?.projectId ||
+      getViteEnvVar('VITE_FIREBASE_PROJECT_ID', 'gen-lang-client-0654978401'),
   storageBucket: useFirebaseEmulators
     ? `${emulatorProjectId}.firebasestorage.app`
-    : (appletConfig as any)?.storageBucket || import.meta.env?.VITE_FIREBASE_STORAGE_BUCKET || 'gen-lang-client-0654978401.firebasestorage.app',
-  messagingSenderId: (appletConfig as any)?.messagingSenderId || import.meta.env?.VITE_FIREBASE_MESSAGING_SENDER_ID || '246764611458',
-  appId: (appletConfig as any)?.appId || import.meta.env?.VITE_FIREBASE_APP_ID || '1:246764611458:web:0a0b8caabbf011afb0519b',
-  measurementId: (appletConfig as any)?.measurementId || import.meta.env?.VITE_FIREBASE_MEASUREMENT_ID || '',
+    : (appletConfig as any)?.storageBucket ||
+      getViteEnvVar('VITE_FIREBASE_STORAGE_BUCKET', 'gen-lang-client-0654978401.firebasestorage.app'),
+  messagingSenderId:
+    (appletConfig as any)?.messagingSenderId ||
+    getViteEnvVar('VITE_FIREBASE_MESSAGING_SENDER_ID', '246764611458'),
+  appId:
+    (appletConfig as any)?.appId ||
+    getViteEnvVar('VITE_FIREBASE_APP_ID', '1:246764611458:web:0a0b8caabbf011afb0519b'),
+  measurementId: (appletConfig as any)?.measurementId || getViteEnvVar('VITE_FIREBASE_MEASUREMENT_ID'),
 };
 
 // Initialize Firebase singleton
@@ -136,7 +148,9 @@ async function testFirestoreConnection() {
   }
 }
 
-testFirestoreConnection();
+if (shouldRunFirestoreStartupProbe()) {
+  testFirestoreConnection();
+}
 
 // Helper to check if project credentials have been configured
 export const isCustomFirebaseConfigured = (): boolean => {
