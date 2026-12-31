@@ -202,7 +202,12 @@ if (fs.existsSync(envPath)) {
   dotenv.config();
 }
 
-console.log('[SERVER INIT] Gmail SMTP User configuré:', (process.env.GMAIL_SMTP_USER || process.env.SMTP_USER) ? 'OUI' : 'NON');
+console.log(
+  '[SERVER INIT] Gmail SMTP User configuré:',
+  (process.env.GMAIL_SMTP_USER || process.env.SMTP_USER)
+    ? 'OUI (variable env)'
+    : 'NON (repli sur l’adresse officielle par défaut)'
+);
 
 export const app = express();
 app.disable('x-powered-by');

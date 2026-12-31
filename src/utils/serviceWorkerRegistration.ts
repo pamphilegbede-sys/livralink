@@ -1,5 +1,7 @@
 import { Workbox } from 'workbox-window';
 
+const IS_DEV = typeof import.meta !== 'undefined' && Boolean((import.meta as any).env?.DEV);
+
 export interface ServiceWorkerRegistrationStatus {
   isRegistered: boolean;
   wbInstance: Workbox | null;
@@ -45,7 +47,7 @@ export const registerServiceWorkerWithWorkbox = async (): Promise<ServiceWorkerR
 
   // Never register or keep a Service Worker active in Vite dev mode: stale SW caches
   // or dev-sw interception can break dynamic ES module fetches (`/src/components/...`).
-  if (import.meta.env.DEV) {
+  if (IS_DEV) {
     try {
       const regs = await navigator.serviceWorker.getRegistrations();
       await Promise.all(regs.map((r) => r.unregister().catch(() => false)));
@@ -61,30 +63,30 @@ export const registerServiceWorkerWithWorkbox = async (): Promise<ServiceWorkerR
 
     wb.addEventListener('installed', (event) => {
       if (event.isUpdate) {
-        if (import.meta.env.DEV) {
+        if (IS_DEV) {
           console.log('Mise à jour du Service Worker LivraLink détectée et installée.');
         }
         notifyUpdateListeners(true);
-      } else if (import.meta.env.DEV) {
+      } else if (IS_DEV) {
         console.log('Service Worker LivraLink initialisé avec succès via workbox-window.');
       }
     });
 
     wb.addEventListener('waiting', () => {
-      if (import.meta.env.DEV) {
+      if (IS_DEV) {
         console.log('Un nouveau Service Worker LivraLink attend d\'être activé.');
       }
       notifyUpdateListeners(true);
     });
 
     wb.addEventListener('controlling', () => {
-      if (import.meta.env.DEV) {
+      if (IS_DEV) {
         console.log('Service Worker LivraLink a pris le contrôle de la page.');
       }
     });
 
     wb.addEventListener('activated', () => {
-      if (import.meta.env.DEV) {
+      if (IS_DEV) {
         console.log('Service Worker LivraLink activé et opérationnel.');
       }
     });
@@ -98,7 +100,7 @@ export const registerServiceWorkerWithWorkbox = async (): Promise<ServiceWorkerR
         if (installingWorker) {
           installingWorker.addEventListener('statechange', () => {
             if (installingWorker.state === 'installed' && navigator.serviceWorker.controller) {
-              if (import.meta.env.DEV) {
+              if (IS_DEV) {
                 console.log('Nouvelle version du Service Worker prête à être activée.');
               }
               notifyUpdateListeners(true);

@@ -8,6 +8,7 @@ export interface VersionInfo {
 }
 
 const LOCAL_CLIENT_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.4.0';
+const IS_DEV = typeof import.meta !== 'undefined' && Boolean((import.meta as any).env?.DEV);
 
 export function useVersionUpdate() {
   const [isUpdateAvailable, setIsUpdateAvailable] = useState<boolean>(false);
@@ -49,7 +50,7 @@ export function useVersionUpdate() {
       if (data && data.version) {
         // If server version is different from the bundle version running in this tab
         if (data.version !== LOCAL_CLIENT_VERSION) {
-          if (import.meta.env.DEV) {
+          if (IS_DEV) {
             console.log(`[Version Manager] Nouvelle version détectée sur le serveur: ${data.version} (actuelle: ${LOCAL_CLIENT_VERSION})`);
           }
           setLatestVersionInfo(data);
@@ -70,7 +71,7 @@ export function useVersionUpdate() {
   useEffect(() => {
     const unsubscribe = onSWUpdateAvailable((hasWaitingWorker) => {
       if (hasWaitingWorker) {
-        if (import.meta.env.DEV) {
+        if (IS_DEV) {
           console.log('[Version Manager] Service Worker en attente d\'activation détecté.');
         }
         setIsUpdateAvailable(true);
@@ -126,7 +127,7 @@ export function useVersionUpdate() {
     setIsUpdating(true);
     const lastAutoUpdate = sessionStorage.getItem('livralink_auto_update_ts');
     if (lastAutoUpdate && Date.now() - parseInt(lastAutoUpdate, 10) < 30000) {
-      if (import.meta.env.DEV) {
+      if (IS_DEV) {
         console.log('[Version Manager] Auto-update debounce active to prevent reload loop.');
       }
       setIsUpdating(false);
@@ -144,7 +145,7 @@ export function useVersionUpdate() {
   // Automatically apply update when detected without prompting user
   useEffect(() => {
     if (isUpdateAvailable && !isDismissed) {
-      if (import.meta.env.DEV) {
+      if (IS_DEV) {
         console.log('[Version Manager] Application automatique de la nouvelle version en arrière-plan...');
       }
       applyUpdate();

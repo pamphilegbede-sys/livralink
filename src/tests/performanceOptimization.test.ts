@@ -604,3 +604,35 @@ test('Firestore quota handling, undefined-free snapshots, and bounded courier re
   });
 });
 
+test('Node.js runtime safety: no unguarded import.meta.env.DEV accesses and guarded Firestore startup probe', async () => {
+  const rootDir = process.cwd();
+  const guardedFiles = [
+    'src/firebase/config.ts',
+    'src/hooks/useVersionUpdate.ts',
+    'src/utils/serviceWorkerRegistration.ts',
+  ];
+
+  for (const relPath of guardedFiles) {
+    const content = fs.readFileSync(path.join(rootDir, relPath), 'utf8');
+    assert.equal(
+      /import\.meta\.env\.DEV/.test(content),
+      false,
+      `${relPath} must not access unguarded import.meta.env.DEV (breaks Node.js/tsx)`
+    );
+  }
+
+  const fbConfigContent = fs.readFileSync(path.join(rootDir, 'src/firebase/config.ts'), 'utf8');
+  assert.match(fbConfigContent, /typeof import\.meta !== 'undefined'/);
+  assert.match(fbConfigContent, /typeof window !== 'undefined'[\s\S]*testFirestoreConnection\(\)/);
+
+  const swContent = fs.readFileSync(path.join(rootDir, 'src/utils/serviceWorkerRegistration.ts'), 'utf8');
+  assert.match(swContent, /const IS_DEV = typeof import\.meta !== 'undefined'/);
+
+  const hookContent = fs.readFileSync(path.join(rootDir, 'src/hooks/useVersionUpdate.ts'), 'utf8');
+  assert.match(hookContent, /const IS_DEV = typeof import\.meta !== 'undefined'/);
+
+  const fbMod = await import('../firebase/config');
+  assert.ok(fbMod.firebaseConfig && typeof fbMod.firebaseConfig.projectId === 'string');
+  assert.equal(typeof fbMod.isCustomFirebaseConfigured, 'function');
+});
+
